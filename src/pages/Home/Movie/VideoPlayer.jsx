@@ -13,7 +13,7 @@ import { useMovieBoxStream } from '../../../hooks/useMovieBoxStream';
 const ArtPlayerComponent = lazy(() => import('../../../components/ArtPlayerComponent'));
 
 // ─── Loading skeleton ─────────────────────────────────────────────────────────
-function PlayerSkeleton({ message = 'Finding stream…' }) {
+function PlayerSkeleton() {
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/95 gap-4 z-10">
       <div className="relative">
@@ -22,14 +22,9 @@ function PlayerSkeleton({ message = 'Finding stream…' }) {
           <HiSparkles className="text-red-500 text-sm animate-pulse" />
         </div>
       </div>
-      <p className="text-gray-400 text-sm font-medium tracking-wide">{message}</p>
     </div>
   );
 }
-
-PlayerSkeleton.propTypes = {
-  message: PropTypes.string,
-};
 
 // ─── Error state ──────────────────────────────────────────────────────────────
 function PlayerError({ error }) {
@@ -61,14 +56,14 @@ const VideoPlayer = ({ movieId, title, year, defaultLang = 'en' }) => {
     <div className="w-full flex flex-col gap-3">
       {/* ── Player Container ── */}
       <div className="relative w-full aspect-video bg-black rounded-xl overflow-hidden ring-1 ring-white/10 shadow-[0_0_40px_rgba(0,0,0,0.5)]">
-        {loading && <PlayerSkeleton message="Resolving stream from MovieBox…" />}
+        {loading && <PlayerSkeleton />}
 
         {!loading && error && (
           <PlayerError error={`MovieBox: ${error}`} />
         )}
 
         {!loading && !error && streamUrl && (
-          <Suspense fallback={<PlayerSkeleton message="Loading player…" />}>
+          <Suspense fallback={<PlayerSkeleton />}>
             <ArtPlayerComponent
               key={streamUrl}
               url={streamUrl}
