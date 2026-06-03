@@ -149,20 +149,21 @@ function generateClientInfo() {
   return { userAgent, clientInfo };
 }
 
-const { userAgent: USER_AGENT, clientInfo: CLIENT_INFO } = generateClientInfo();
+const SUBTITLE_USER_AGENT = 'com.community.oneroom/50020045 (Linux; U; Android 13; en_US; 22101316G; Build/TQ2A.230405.003; Cronet/135.0.7012.3)';
 
 // ─── Signed header builder ────────────────────────────────────────────────────
 
 function buildSignedHeaders(method, url, accept = 'application/json', contentType = 'application/json', body = null, includePlayMode = false, authToken = null) {
   const ts = Date.now();
+  const { userAgent, clientInfo } = generateClientInfo();
   const headers = {
-    'User-Agent':      USER_AGENT,
+    'User-Agent':      userAgent,
     'Accept':          accept,
     'Content-Type':    contentType,
     'Connection':      'keep-alive',
     'X-Client-Token':  generateXClientToken(ts),
     'x-tr-signature':  generateXTrSignature(method, accept, contentType, url, body, false, ts),
-    'X-Client-Info':   CLIENT_INFO,
+    'X-Client-Info':   clientInfo,
     'X-Client-Status': '0',
   };
   if (authToken)      headers['Authorization'] = `Bearer ${authToken}`;
@@ -307,7 +308,7 @@ async function handleSubtitleProxy(subtitleUrl, res) {
     const upstream = await fetch(subtitleUrl, {
       headers: {
         'Referer':     'https://movie-box.co/',
-        'User-Agent':  USER_AGENT,
+        'User-Agent':  SUBTITLE_USER_AGENT,
         'Accept':      '*/*',
         'Origin':      'https://movie-box.co',
       },
