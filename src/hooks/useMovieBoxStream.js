@@ -164,15 +164,21 @@ export function useMovieBoxStream({ title, year, type = 'movie', season = 1, epi
           }
         }
 
-        // Build quality array – highest res first, marked as default
-        const qualities = uniqueQualities.map((q, idx) => ({
-          ...q,
-          default: idx === 0,
-        }));
-
-        // Primary URL = highest quality
-        const streamUrl    = qualities[0].url;
+        // Primary URL = highest quality (which is uniqueQualities[0].url since uniqueQualities is highest-res first)
+        const streamUrl    = uniqueQualities[0]?.url || null;
         const streamFormat = 'mp4';
+
+        // Build quality array – sorted in ascending order of resolution (lowest first)
+        const qualities = [...uniqueQualities]
+          .sort((a, b) => {
+            const resA = Number(a.label.replace('p', '')) || 0;
+            const resB = Number(b.label.replace('p', '')) || 0;
+            return resA - resB;
+          })
+          .map(q => ({
+            ...q,
+            default: q.url === streamUrl,
+          }));
 
         // 3️⃣ Subtitles from highest-res resource
         let subtitles = sorted[0].extCaptions ?? [];
