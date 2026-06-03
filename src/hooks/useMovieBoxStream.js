@@ -20,7 +20,15 @@ const API_BASE = '/api/moviebox';
 async function mbFetch(params) {
   const qs  = new URLSearchParams(params).toString();
   const res = await fetch(`${API_BASE}?${qs}`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) {
+    try {
+      const json = await res.json();
+      if (json && json.error) {
+        throw new Error(`${json.error} (${res.status})`);
+      }
+    } catch (_) {}
+    throw new Error(`HTTP ${res.status}`);
+  }
   const json = await res.json();
   if (!json.ok) throw new Error(json.error ?? 'API error');
   return json.data;
