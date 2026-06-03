@@ -233,7 +233,7 @@ async function handleSearch(q, type) {
 
 async function handleResources(subjectId, se = 0, ep = 0) {
   const data = await apiRequest(RESOURCE_PATH, {
-    params: { subjectId, se, ep, page: 1, perPage: 100 },
+    params: { subjectId, se, ep, page: 1, perPage: 20 },
     includePlayMode: false,
   });
 
