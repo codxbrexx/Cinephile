@@ -61,7 +61,7 @@ const VideoPlayer = ({ tvId, title, year, season = 1, episode = 1, defaultLang =
         {loading && <PlayerSkeleton />}
 
         {!loading && error && (
-          <PlayerError error={`MovieBox: ${error}`} />
+          <PlayerError error={`Error: ${error}`} />
         )}
 
         {!loading && !error && streamUrl && (

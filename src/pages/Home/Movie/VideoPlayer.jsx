@@ -59,7 +59,7 @@ const VideoPlayer = ({ movieId, title, year, defaultLang = 'en' }) => {
         {loading && <PlayerSkeleton />}
 
         {!loading && error && (
-          <PlayerError error={`MovieBox: ${error}`} />
+          <PlayerError error={`Error: ${error}`} />
         )}
 
         {!loading && !error && streamUrl && (

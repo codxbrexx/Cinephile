@@ -120,7 +120,7 @@ export function useMovieBoxStream({ title, year, type = 'movie', season = 1, epi
         if (!best) throw new Error('Could not match title in search results.');
         
         if (targetLang === 'hi' && !(best.title || '').toLowerCase().includes('hindi')) {
-          throw new Error('Hindi version is not available for this title on MovieBox.');
+          throw new Error('Hindi version is not available for this title.');
         }
 
         const subjectId = best.subjectId;
