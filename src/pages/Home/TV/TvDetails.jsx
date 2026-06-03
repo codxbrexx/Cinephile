@@ -458,11 +458,11 @@ const TvDetails = ({ tvId: tvIdProp }) => {
   return (
     <div className="min-h-screen bg-[#07080a] text-gray-200 selection:bg-red-500/30">
       <SEO
-        title={`${tv.name}${year ? ` (${year})` : ''} — Watch Free on WeFlix`}
+        title={`${tv.name}${year ? ` (${year})` : ''} — Watch Free on Cinephile`}
         description={
           tv.overview
-            ? `${tv.overview.slice(0, 150).trim()}… Stream ${tv.name} free on WeFlix.`
-            : `Stream ${tv.name} free on WeFlix.`
+            ? `${tv.overview.slice(0, 150).trim()}… Stream ${tv.name} free on Cinephile.`
+            : `Stream ${tv.name} free on Cinephile.`
         }
         image={
           tv.backdrop_path
@@ -892,7 +892,7 @@ const TvDetails = ({ tvId: tvIdProp }) => {
             <span>Developed by <span className="text-gray-300 font-medium">Muntazir Ali</span></span>
           </div>
           <div className="flex items-center gap-2">
-            <span>© {new Date().getFullYear()} WeFlix</span>
+            <span>© {new Date().getFullYear()} Cinephile</span>
             <span className="mx-2 opacity-50">|</span>
             <span>
               Data by{' '}

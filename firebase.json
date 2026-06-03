@@ -3,7 +3,7 @@
     "providers": {
       "emailPassword": true,
       "googleSignIn": {
-        "oAuthBrandDisplayName": "WeFlix",
+        "oAuthBrandDisplayName": "Cinephile",
         "supportEmail": "phyominthein.leo@gmail.com"
       }
     }

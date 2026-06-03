@@ -518,8 +518,8 @@ function SearchPage() {
         title={debouncedQuery ? `"${debouncedQuery}" - Search Results` : 'Search & Browse Movies & TV Shows'}
         description={
           debouncedQuery
-            ? `Search results for "${debouncedQuery}" on WeFlix.`
-            : 'Search and browse movies & TV shows by genre, year, and rating on WeFlix.'
+            ? `Search results for "${debouncedQuery}" on Cinephile.`
+            : 'Search and browse movies & TV shows by genre, year, and rating on Cinephile.'
         }
       />
       {/* Mobile-aware sticky top bar */}

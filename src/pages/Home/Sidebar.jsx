@@ -22,7 +22,7 @@ const NAV_ITEMS = [
 
 // Read cached auth flag from localStorage for instant render
 const getCachedUser = () => {
-  try { return JSON.parse(localStorage.getItem('weflix_user')) ?? null; } catch { return null; }
+  try { return JSON.parse(localStorage.getItem('cinephile_user')) ?? null; } catch { return null; }
 };
 
 function Sidebar({ activePage, onNavigate, selectedGenreId, onGenreSelect, onOpenAuthModal }) {
@@ -32,9 +32,9 @@ function Sidebar({ activePage, onNavigate, selectedGenreId, onGenreSelect, onOpe
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       if (currentUser) {
         const cached = { uid: currentUser.uid, displayName: currentUser.displayName, email: currentUser.email };
-        localStorage.setItem('weflix_user', JSON.stringify(cached));
+        localStorage.setItem('cinephile_user', JSON.stringify(cached));
       } else {
-        localStorage.removeItem('weflix_user');
+        localStorage.removeItem('cinephile_user');
       }
       setUser(currentUser);
     });
@@ -79,7 +79,7 @@ function Sidebar({ activePage, onNavigate, selectedGenreId, onGenreSelect, onOpe
           <FaPlay className="text-white text-[15px] ml-0.5" />
         </div>
         <div className="flex flex-col leading-tight whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-200 delay-100">
-          <span className="text-white font-black text-[20px] tracking-tight">WeFlix</span>
+          <span className="text-white font-black text-[20px] tracking-tight">Cinephile</span>
           <span className="text-red-400/70 text-[10px] font-semibold tracking-[0.22em] uppercase mt-0.5">Streaming</span>
         </div>
       </button>

@@ -158,7 +158,7 @@ function ParentComponent() {
               <span>Developed by <span className="text-gray-400 font-semibold">Muntazir Ali</span></span>
             </div>
             <div className="flex items-center gap-3">
-              <span>© {new Date().getFullYear()} WeFlix</span>
+              <span>© {new Date().getFullYear()} Cinephile</span>
               <span>·</span>
               <span>
                 Data by{' '}

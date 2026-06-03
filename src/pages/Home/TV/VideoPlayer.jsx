@@ -1,5 +1,5 @@
 /**
- * TV VideoPlayer  –  WeFlix
+ * TV VideoPlayer  –  Cinephile
  *
  * Priority:
  *   1. MovieBox / aoneroom.com  →  native ArtPlayer (DASH or MP4)

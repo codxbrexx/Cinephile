@@ -9,7 +9,7 @@ const WatchlistContext = createContext(null);
 
 // Read cached auth user written by Sidebar (same key)
 const getCachedAuthUser = () => {
-  try { return JSON.parse(localStorage.getItem('weflix_user')) ?? null; } catch { return null; }
+  try { return JSON.parse(localStorage.getItem('cinephile_user')) ?? null; } catch { return null; }
 };
 
 export function WatchlistProvider({ children }) {

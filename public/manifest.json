@@ -1,6 +1,6 @@
 {
-  "name": "WeFlix",
-  "short_name": "WeFlix",
+  "name": "Cinephile",
+  "short_name": "Cinephile",
   "description": "Stream Movies & TV Shows Free",
   "start_url": "/",
   "display": "standalone",
@@ -8,7 +8,7 @@
   "theme_color": "#000000",
   "icons": [
     {
-      "src": "/weflix.svg",
+      "src": "/cinephile.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"

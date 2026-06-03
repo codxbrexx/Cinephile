@@ -72,10 +72,10 @@ function Series() {
         title={genre ? `${genre.name} TV Shows` : 'TV Shows'}
         description={
           genre
-            ? `Stream ${genre.name} TV shows free on WeFlix. Watch the best ${genre.name.toLowerCase()} series, from binge-worthy dramas to must-watch hits.`
-            : 'Stream trending TV shows and series free on WeFlix. Discover the most popular, top-rated, and newest shows across all genres.'
+            ? `Stream ${genre.name} TV shows free on Cinephile. Watch the best ${genre.name.toLowerCase()} series, from binge-worthy dramas to must-watch hits.`
+            : 'Stream trending TV shows and series free on Cinephile. Discover the most popular, top-rated, and newest shows across all genres.'
         }
-        url={`https://www.weflix.app${buildBrowsePath('tv', genreId)}`}
+        url={`https://www.cinephile.app${buildBrowsePath('tv', genreId)}`}
       />
       {/* Sticky context header */}
       <div className="sticky top-0 z-40 backdrop-blur-md bg-[#0b0f18]/80 border-b border-white/[0.06]">

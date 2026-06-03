@@ -1,10 +1,10 @@
-# WeFlix — Movie & TV Streaming App
+# Cinephile — Movie & TV Streaming App
 
 A modern movie and TV show streaming discovery app built with **React 18**, **Vite**, and **Tailwind CSS**. Browse trending content, filter by genre, search across titles, and watch directly in-browser — all powered by the TMDB API.
 
 ## Preview
 
-![WeFlix Preview](public/preview.png)
+![Cinephile Preview](public/preview.png)
 
 ---
 
@@ -56,8 +56,8 @@ A modern movie and TV show streaming discovery app built with **React 18**, **Vi
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/kweephyo-pmt/WeFlix_v2.git
-   cd weflix_v2
+   git clone https://github.com/kweephyo-pmt/Cinephile_v2.git
+   cd cinephile_v2
    ```
 
 2. **Install dependencies:**
