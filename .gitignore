@@ -25,3 +25,13 @@ dist-ssr
 *.sw?
 
 .codegpt
+.vercel
+.env*
+
+# Temporary/scratch files and local API repos
+Moviebox-API/
+moviebox-api/
+temp-sdk-inspect/
+artifacts/
+details_output.json
+scratch_*.js

@@ -39,13 +39,18 @@ function ParentComponent() {
   };
 
   const activePage =
-    location.pathname === '/'                  ? 'home'
-    : location.pathname.startsWith('/movies')  ? 'movies'
-    : location.pathname.startsWith('/series')  ? 'series'
-    : location.pathname.startsWith('/search')  ? 'search'
-    : location.pathname.startsWith('/watchlist') ? 'watchlist'
-    : location.pathname.startsWith('/movie/')  ? 'movies'
-    : location.pathname.startsWith('/tv/')     ? 'series'
+    location.pathname === '/'                       ? 'home'
+    : location.pathname.startsWith('/movies')       ? 'movies'
+    : location.pathname.startsWith('/series')       ? 'series'
+    : location.pathname.startsWith('/search')       ? 'search'
+    : location.pathname.startsWith('/watchlist')    ? 'watchlist'
+    : location.pathname.startsWith('/movie/')       ? 'movies'
+    : location.pathname.startsWith('/tv/')          ? 'series'
+    : location.pathname.startsWith('/watch/')       ? 'home'
+    : location.pathname === '/moviebox'             ? 'home'
+    : location.pathname.startsWith('/moviebox/movies') ? 'movies'
+    : location.pathname.startsWith('/moviebox/tv')  ? 'series'
+    : location.pathname.startsWith('/moviebox/')    ? 'home'
     : 'home';
 
   const handleScroll = useCallback(() => {
@@ -112,10 +117,10 @@ function ParentComponent() {
 
   const handleNavigation = (page) => {
     window.scrollTo({ top: 0, behavior: 'auto' });
-    if (page === 'home')        navigate('/');
-    else if (page === 'movies') navigate('/movies');
-    else if (page === 'series') navigate('/series');
-    else                        navigate(`/${page}`);
+    if (page === 'home' || page === 'moviebox')             navigate('/');
+    else if (page === 'movies' || page === 'moviebox-movies') navigate('/movies');
+    else if (page === 'series' || page === 'moviebox-tv')     navigate('/series');
+    else                                                    navigate(`/${page}`);
   };
 
   const handleGenreSelect = (genreId) => {
@@ -159,13 +164,6 @@ function ParentComponent() {
             </div>
             <div className="flex items-center gap-3">
               <span>© {new Date().getFullYear()} Cinephile</span>
-              <span>·</span>
-              <span>
-                Data by{' '}
-                <a href="https://www.themoviedb.org" target="_blank" rel="noopener noreferrer" className="text-gray-500 hover:text-white underline underline-offset-2 transition-colors">
-                  TMDB
-                </a>
-              </span>
             </div>
           </div>
         </footer>}

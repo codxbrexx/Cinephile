@@ -3,6 +3,10 @@
  * MovieBox / aoneroom.com streaming API (v3).
  *
  * Routes (via ?action=…):
+ *   home         ?action=home
+ *   tabcontent   ?action=tabcontent&tabId=<Movie|TV|0>
+ *   detail       ?action=detail&slug=<detailPath>
+ *   suggest      ?action=suggest&q=<query>
  *   search       ?action=search&q=<title>&type=<movie|tv>
  *   resources    ?action=resources&id=<subjectId>&se=<season>&ep=<episode>
  *   playinfo     ?action=playinfo&id=<subjectId>&se=<season>&ep=<episode>
@@ -10,15 +14,16 @@
  */
 
 import crypto from 'crypto';
+import { spawn } from 'child_process';
 
 // ─── Constants (sourced from moviebox_api v3/constants.py + v3/urls.py) ──────
 
 const HOST_POOL = [
-  'https://api6.aoneroom.com',
-  'https://api5.aoneroom.com',
+  'https://api.inmoviebox.com',
   'https://api4.aoneroom.com',
   'https://api3.aoneroom.com',
-  'https://api.inmoviebox.com',
+  'https://api6.aoneroom.com',
+  'https://api5.aoneroom.com',
 ];
 
 // Base64-encoded HMAC-MD5 secret keys (from library source)
@@ -29,6 +34,14 @@ const SEARCH_PATH         = '/wefeed-mobile-bff/subject-api/search';
 const RESOURCE_PATH       = '/wefeed-mobile-bff/subject-api/resource';
 const PLAY_INFO_PATH      = '/wefeed-mobile-bff/subject-api/play-info';
 const EXT_CAPTIONS_PATH   = '/wefeed-mobile-bff/subject-api/get-ext-captions';
+const TAB_OPERATING_PATH  = '/wefeed-mobile-bff/tab-operating';
+
+const H5_BASE             = 'https://h5-api.aoneroom.com';
+const H5_HOME_PATH        = '/wefeed-h5api-bff/home';
+const H5_SUGGEST_PATH     = '/wefeed-h5api-bff/subject/search-suggest';
+const H5_DETAIL_PATH      = '/wefeed-h5api-bff/page-api/subject/detail';
+
+const MOVIEBOX_BASE_URL   = 'https://moviebox.ph';
 
 const RETRY_STATUS_CODES  = new Set([403, 407, 429, 500, 502, 503, 504]);
 
@@ -101,51 +114,60 @@ function generateXTrSignature(method, accept, contentType, url, body = null, use
 
 function randomChoice(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 function randomHex(len) { return [...Array(len)].map(() => Math.floor(Math.random() * 16).toString(16)).join(''); }
-function randomUUID() { return crypto.randomUUID(); }
 
 function generateClientInfo() {
-  const androidVersions = [
-    { version: '11', build: 'RP1A.200720.011' },
-    { version: '12', build: 'S1B.220414.015' },
-    { version: '13', build: 'TQ2A.230405.003' },
-  ];
-  const devices = [
-    { model: '23078RKD5C', brand: 'Redmi' },
-    { model: '2201117TY',  brand: 'Redmi' },
-    { model: '22101316G',  brand: 'Redmi' },
-  ];
-  const versionCodes = [50020042, 50020043, 50020044, 50020045];
   const timezones    = ['Asia/Kolkata', 'Asia/Shanghai', 'America/New_York', 'Europe/London'];
-
-  const android     = randomChoice(androidVersions);
-  const device      = randomChoice(devices);
-  const versionCode = randomChoice(versionCodes);
-  const network     = randomChoice(['NETWORK_WIFI', 'NETWORK_MOBILE']);
   const timezone    = randomChoice(timezones);
-  const gaid        = randomUUID();
   const deviceId    = randomHex(32);
 
-  const userAgent = `com.community.oneroom/${versionCode} (Linux; U; Android ${android.version}; en_US; ${device.model}; Build/${android.build}; Cronet/135.0.7012.3)`;
+  // Web client info (for streaming endpoints)
+  const userAgent = 'com.community.oneroom/50020045 (Linux; U; Android 13; en_US; 22101316G; Build/TQ2A.230405.003; Cronet/135.0.7012.3)';
   const clientInfo = JSON.stringify({
-    package_name: 'com.community.oneroom',
-    version_name: '3.0.03.0529.03',
-    version_code: versionCode,
-    os: 'android',
-    os_version: android.version,
-    install_ch: 'ps',
+    package_name: 'web',
+    version_name: '1.0.0',
+    version_code: 1,
+    os: 'web',
+    os_version: '1.0',
+    install_ch: 'web',
     device_id: deviceId,
-    install_store: 'ps',
-    gaid,
-    brand: device.brand,
-    model: device.model,
+    install_store: 'web',
+    gaid: '',
+    brand: 'browser',
+    model: 'chrome',
     system_language: 'en',
-    net: network,
+    net: 'NETWORK_WIFI',
     region: 'US',
     timezone,
     sp_code: '40401',
-    'X-Play-Mode': '0',
   });
 
+  return { userAgent, clientInfo };
+}
+
+function generateMobileClientInfo() {
+  // Android mobile client info (required for tab-operating API)
+  const timezones = ['Asia/Kolkata', 'Asia/Shanghai', 'America/New_York', 'Europe/London'];
+  const timezone  = randomChoice(timezones);
+  const deviceId  = randomHex(32);
+  const userAgent = 'com.community.oneroom/50020045 (Linux; U; Android 13; en_US; 22101316G; Build/TQ2A.230405.003; Cronet/135.0.7012.3)';
+  const clientInfo = JSON.stringify({
+    package_name: 'com.community.oneroom',
+    version_name: '5.2.4',
+    version_code: 50020045,
+    os: 'android',
+    os_version: '13',
+    install_ch: 'googleplay',
+    device_id: deviceId,
+    install_store: 'googleplay',
+    gaid: '00000000-0000-0000-0000-000000000000',
+    brand: 'google',
+    model: 'Pixel 7 Pro',
+    system_language: 'en',
+    net: 'NETWORK_WIFI',
+    region: 'US',
+    timezone,
+    sp_code: '40401',
+  });
   return { userAgent, clientInfo };
 }
 
@@ -232,12 +254,31 @@ async function handleSearch(q, type) {
 }
 
 async function handleResources(subjectId, se = 0, ep = 0) {
-  const data = await apiRequest(RESOURCE_PATH, {
-    params: { subjectId, se, ep, page: 1, perPage: 20 },
-    includePlayMode: false,
+  const [page1, page2, page3] = await Promise.all([
+    apiRequest(RESOURCE_PATH, { params: { subjectId, se, ep, page: 1, perPage: 20 }, includePlayMode: false }),
+    apiRequest(RESOURCE_PATH, { params: { subjectId, se, ep, page: 2, perPage: 20 }, includePlayMode: false }),
+    apiRequest(RESOURCE_PATH, { params: { subjectId, se, ep, page: 3, perPage: 20 }, includePlayMode: false }),
+  ]).catch(err => {
+    console.error('[handleResources] parallel fetch error:', err);
+    return [null, null, null];
   });
 
-  const list = (data.list ?? []).map(r => ({
+  const allItems = [
+    ...(page1?.list ?? []),
+    ...(page2?.list ?? []),
+    ...(page3?.list ?? []),
+  ];
+
+  const seenIds = new Set();
+  const uniqueItems = [];
+  for (const r of allItems) {
+    if (r && r.resourceId && !seenIds.has(r.resourceId)) {
+      seenIds.add(r.resourceId);
+      uniqueItems.push(r);
+    }
+  }
+
+  const list = uniqueItems.map(r => ({
     resourceId:   r.resourceId,
     resourceLink: r.resourceLink,
     resolution:   r.resolution,
@@ -289,6 +330,279 @@ async function handleCaptions(subjectId, resourceId) {
   }));
 
   return captions;
+}
+
+// ─── H5 API helpers (no signing needed) ──────────────────────────────────────
+
+async function h5Get(path, params = {}) {
+  const qs = new URLSearchParams(params).toString();
+  const url = qs ? `${H5_BASE}${path}?${qs}` : `${H5_BASE}${path}`;
+  const res = await fetch(url, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
+      'Accept': 'application/json',
+    },
+  });
+  if (!res.ok) throw new Error(`H5 API error ${res.status} for ${path}`);
+  const json = await res.json();
+  if (json.code !== 0) throw new Error(`H5 API code ${json.code}: ${json.message}`);
+  return json.data ?? json;
+}
+
+async function h5Post(path, body) {
+  const url = `${H5_BASE}${path}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'User-Agent': 'Mozilla/5.0',
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`H5 API error ${res.status} for ${path}`);
+  const json = await res.json();
+  if (json.code !== 0) throw new Error(`H5 API code ${json.code}: ${json.message}`);
+  return json.data ?? json;
+}
+
+function processOperatingItem(op) {
+  if (op.banner) {
+    // Banner section
+    const items = (op.banner.items ?? []).filter(i => i.title && !i.title.includes('Communities')).map(item => ({
+      name:       item.title,
+      poster_url: item.image?.url ?? item.subject?.cover?.url ?? null,
+      url:        item.detailPath ? `${MOVIEBOX_BASE_URL}/detail/${item.detailPath}` : null,
+      slug:       item.detailPath ?? null,
+      subjectId:  item.subjectId ?? item.subject?.subjectId ?? null,
+      badge:      item.subject?.corner ?? null,
+      subjectType: item.subjectType ?? item.subject?.subjectType ?? 1,
+      year:       item.subject?.releaseDate ? String(item.subject.releaseDate).slice(0, 4) : null,
+      genres:     item.subject?.genre ? (Array.isArray(item.subject.genre) ? item.subject.genre : item.subject.genre.split(',').map(g => g.trim())) : [],
+      imdb:       item.subject?.imdbRatingValue ?? null,
+    }));
+    return { section: 'Banner', count: items.length, movies: items, more_url: null, type: 'BANNER' };
+  }
+
+  const subs = op.subjects ?? [];
+  const title = op.title ?? '';
+  if (!subs.length || !title) return null;
+
+  const movies = subs.map(sub => ({
+    name:       sub.title ?? sub.name ?? '',
+    poster_url: sub.cover?.url ?? sub.thumbnail ?? null,
+    url:        sub.detailPath ? `${MOVIEBOX_BASE_URL}/detail/${sub.detailPath}` : null,
+    slug:       sub.detailPath ?? null,
+    subjectId:  sub.subjectId ?? null,
+    badge:      sub.corner ?? null,
+    imdb:       sub.imdbRatingValue ?? null,
+    year:       sub.releaseDate ? String(sub.releaseDate).slice(0, 4) : null,
+    subjectType: sub.subjectType ?? 1,
+    genres:     sub.genre ? (Array.isArray(sub.genre) ? sub.genre : sub.genre.split(',').map(g => g.trim())) : [],
+  }));
+
+  return { section: title, count: movies.length, movies, more_url: null, type: op.type ?? 'SUBJECTS_MOVIE' };
+}
+
+const serverCache = {
+  home: null,
+  homeTime: 0,
+  tabs: {},
+  details: {},
+};
+const CACHE_TTL_HOME = 5 * 60 * 1000;    // 5 minutes
+const CACHE_TTL_TAB = 5 * 60 * 1000;     // 5 minutes
+const CACHE_TTL_DETAIL = 30 * 60 * 1000; // 30 minutes
+
+async function handleHome() {
+  const now = Date.now();
+  if (serverCache.home && (now - serverCache.homeTime < CACHE_TTL_HOME)) {
+    return serverCache.home;
+  }
+  const data = await h5Get(H5_HOME_PATH, { host: 'moviebox.ph' });
+  const ops = data.operatingList ?? [];
+  const sections = ops.map(processOperatingItem).filter(Boolean);
+  const result = { total_sections: sections.length, sections };
+  serverCache.home = result;
+  serverCache.homeTime = now;
+  return result;
+}
+
+// Map human-readable tab names to numeric IDs (discovered by API enumeration)
+const TAB_ID_MAP = {
+  'home':      0,
+  'all':       0,
+  'movie':     2,
+  'movies':    2,
+  'film':      2,
+  'tv':        5,
+  'tvseries':  5,
+  'series':    5,
+  'tvshow':    5,
+  'animation': 3,
+};
+
+async function handleTabContent(tabId = '0') {
+  // Resolve named tab → numeric ID
+  const resolved = TAB_ID_MAP[String(tabId).toLowerCase()] ?? Number(tabId) ?? 0;
+  const now = Date.now();
+  const cacheKey = String(resolved);
+  if (serverCache.tabs[cacheKey] && (now - serverCache.tabs[cacheKey].time < CACHE_TTL_TAB)) {
+    return serverCache.tabs[cacheKey].data;
+  }
+
+  // tab-operating requires Android mobile client headers
+  const qs = new URLSearchParams({ page: 1, tabId: resolved }).toString();
+  const pathAndQuery = `${TAB_OPERATING_PATH}?${qs}`;
+  const body = null;
+  const contentType = 'application/json';
+  const accept = 'application/json';
+
+  let lastErr = null;
+  for (const base of HOST_POOL) {
+    const url = `${base}${pathAndQuery}`;
+    const ts = Date.now();
+    const { userAgent, clientInfo } = generateMobileClientInfo();
+    const headers = {
+      'User-Agent':      userAgent,
+      'Accept':          accept,
+      'Content-Type':    contentType,
+      'Connection':      'keep-alive',
+      'X-Client-Token':  generateXClientToken(ts),
+      'x-tr-signature':  generateXTrSignature('GET', accept, contentType, url, body, false, ts),
+      'X-Client-Info':   clientInfo,
+      'X-Client-Status': '0',
+    };
+    try {
+      const res = await fetch(url, { method: 'GET', headers });
+      if (!RETRY_STATUS_CODES.has(res.status)) {
+        const json = await res.json();
+        if (json.code !== 0 && json.code !== undefined) throw new Error(`Tab API code ${json.code}: ${json.message}`);
+        const items = json.data?.items ?? [];
+        const sections = items.map(op => {
+          // Mobile tab-operating uses same structure but slightly different field names
+          if (op.type === 'BANNER') {
+            const bannerItems = (op.banner?.banners ?? []).map(b => ({
+              name:       b.subject?.title ?? b.content ?? '',
+              poster_url: b.image?.url ?? b.subject?.cover?.url ?? null,
+              url:        b.subject?.detailUrl ?? null,
+              slug:       b.deepLink?.split('/detail/')?.pop() ?? null,
+              subjectId:  b.subjectId ?? b.subject?.subjectId ?? null,
+              badge:      b.subject?.corner ?? null,
+              imdb:       b.subject?.imdbRatingValue ?? null,
+              year:       b.subject?.releaseDate ? String(b.subject.releaseDate).slice(0, 4) : null,
+              genres:     b.subject?.genre ?? [],
+              subjectType: b.subject?.subjectType ?? 1,
+            }));
+            return { section: 'Banner', count: bannerItems.length, movies: bannerItems, more_url: null, type: 'BANNER' };
+          }
+          const subs = op.subjects ?? [];
+          if (!subs.length || !op.title) return null;
+          const movies = subs.map(sub => ({
+            name:       sub.title ?? '',
+            poster_url: sub.cover?.url ?? null,
+            slug:       sub.detailUrl ? sub.detailUrl.toString().split('/detail/')?.pop() : null,
+            subjectId:  sub.subjectId ?? null,
+            badge:      sub.corner ?? null,
+            imdb:       sub.imdbRatingValue ?? null,
+            year:       sub.releaseDate ? String(sub.releaseDate).slice(0, 4) : null,
+            subjectType: sub.subjectType ?? 1,
+            genres:     Array.isArray(sub.genre) ? sub.genre : (sub.genre ?? '').split(',').map(g => g.trim()).filter(Boolean),
+          }));
+          return { section: op.title, count: movies.length, movies, more_url: null, type: op.type ?? 'SUBJECTS' };
+        }).filter(Boolean);
+        
+        const result = { total_sections: sections.length, sections };
+        serverCache.tabs[cacheKey] = { data: result, time: now };
+        return result;
+      }
+      lastErr = new Error(`HTTP ${res.status} from ${base}`);
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr ?? new Error('All hosts exhausted for tab-operating');
+}
+
+const SUBJECT_GET_PATH = '/wefeed-mobile-bff/subject-api/get';
+
+async function handleDetail(slug, subjectIdParam) {
+  const cacheKey = `${slug || ''}_${subjectIdParam || ''}`;
+  const now = Date.now();
+  if (serverCache.details[cacheKey] && (now - serverCache.details[cacheKey].time < CACHE_TTL_DETAIL)) {
+    return serverCache.details[cacheKey].data;
+  }
+
+  let rawDetail;
+  // Strategy 1: If subjectId is provided directly, use mobile subject-api/get
+  if (subjectIdParam) {
+    try {
+      rawDetail = await apiRequest(SUBJECT_GET_PATH, { params: { subjectId: subjectIdParam } });
+    } catch (e) {
+      // fall through to slug-based lookup
+    }
+  }
+
+  // Strategy 2: Try H5 with host param (some slugs work with it)
+  if (!rawDetail) {
+    try {
+      rawDetail = await h5Get(H5_DETAIL_PATH, { detailPath: slug, host: 'moviebox.ph' });
+    } catch (_) {}
+  }
+
+  // Strategy 3: Search by the human-readable part of the slug (strip trailing ID)
+  if (!rawDetail) {
+    try {
+      const titlePart = slug.replace(/-[a-zA-Z0-9]{8,}$/, '').replace(/-/g, ' ');
+      const results = await handleSearch(titlePart, 'movie');
+      const match = results.find(r => r.subjectId) ?? results[0];
+      if (match?.subjectId) {
+        rawDetail = await apiRequest(SUBJECT_GET_PATH, { params: { subjectId: match.subjectId } });
+      }
+    } catch (_) {}
+  }
+
+  if (!rawDetail) {
+    throw new Error(`Could not load details for '${slug}'. Please go back and try again.`);
+  }
+
+  const result = shapeSubjectDetail(slug, rawDetail);
+  serverCache.details[cacheKey] = { data: result, time: now };
+  return result;
+}
+
+function shapeSubjectDetail(slug, data) {
+  return {
+    slug,
+    subjectId:    data.subjectId ?? null,
+    subjectType:  data.subjectType ?? 1,
+    title:        data.title ?? '',
+    description:  data.description ?? data.introduction ?? '',
+    poster_url:   data.cover?.url ?? data.horizontalCover?.url ?? null,
+    release_date: data.releaseDate ?? null,
+    duration:     data.duration ?? null,
+    genres:       Array.isArray(data.genre)
+                    ? data.genre
+                    : (data.genre ?? '').split(',').map(g => g.trim()).filter(Boolean),
+    country:      data.countryName ?? null,
+    imdb:         data.imdbRatingValue ?? null,
+    badge:        data.corner ?? null,
+    dubs:         (data.dubs ?? []).map(d => ({
+                    subjectId: d.subjectId, langName: d.lanName, langCode: d.lanCode, original: d.original,
+                  })),
+    season_count: data.seasonNumbers ?? data.totalSeason ?? null,
+    has_resource: data.hasResource ?? false,
+  };
+}
+
+async function handleSuggest(q) {
+  try {
+    const data = await h5Post(H5_SUGGEST_PATH, { keyword: q, perPage: 10 });
+    const items = data.items ?? [];
+    return items.map(i => i.word).filter(Boolean);
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -348,6 +662,217 @@ async function handleSubtitleProxy(subtitleUrl, res) {
 }
 
 
+// ─── MPD Proxy ────────────────────────────────────────────────────────────────
+// Fetches the DASH manifest and rewrites relative segment URLs to absolute
+// signed URLs so the browser can fetch them without needing CloudFront cookies.
+
+function parseCloudfrontSignCookie(signCookie) {
+  const params = {};
+  if (signCookie) {
+    signCookie.split(';').forEach(part => {
+      const trimmed = part.trim();
+      if (!trimmed) return;
+      const idx = trimmed.indexOf('=');
+      if (idx === -1) return;
+      const key = trimmed.substring(0, idx).trim();
+      const val = trimmed.substring(idx + 1).trim();
+      if (key === 'CloudFront-Policy')       params['Policy']       = val;
+      else if (key === 'CloudFront-Signature')   params['Signature']    = val;
+      else if (key === 'CloudFront-Key-Pair-Id') params['Key-Pair-Id']  = val;
+    });
+  }
+  const qs = Object.entries(params)
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .join('&');
+  return { qs };
+}
+
+async function handleMpdProxy(mpdUrl, signCookie, res) {
+  try {
+    const { qs } = parseCloudfrontSignCookie(signCookie);
+
+    // Fetch the MPD with signed params appended as query string
+    let signedMpdUrl = mpdUrl;
+    if (qs) {
+      const sep = mpdUrl.includes('?') ? '&' : '?';
+      signedMpdUrl = `${mpdUrl}${sep}${qs}`;
+    }
+
+    console.log('[MPD Proxy] Fetching from upstream:', signedMpdUrl);
+
+    const upstream = await fetch(signedMpdUrl, {
+      headers: {
+        'Referer':    'https://movie-box.co/',
+        'User-Agent': SUBTITLE_USER_AGENT,
+        'Accept':     '*/*',
+        'Origin':     'https://movie-box.co',
+      },
+    });
+
+    console.log('[MPD Proxy] Upstream status:', upstream.status);
+
+    if (!upstream.ok) {
+      res.status(upstream.status).json({ ok: false, error: `Upstream MPD ${upstream.status}` });
+      return;
+    }
+
+    let xml = await upstream.text();
+    console.log('[MPD Proxy] Got XML, length:', xml.length);
+
+    // Base URL for resolving relative paths
+    const mpdBase = mpdUrl.substring(0, mpdUrl.lastIndexOf('/') + 1);
+    // XML-escaped query string for embedding in XML attributes
+    const qsXml = qs.replace(/&/g, '&amp;');
+
+    // Rewrite SegmentTemplate initialization and media attributes
+    xml = xml.replace(
+      /\b(initialization|media)="([^"]+)"/g,
+      (match, attr, tpl) => {
+        if (/^https?:\/\//i.test(tpl)) {
+          const sep = tpl.includes('?') ? '&amp;' : '?';
+          return `${attr}="${tpl}${qsXml ? sep + qsXml : ''}"`;
+        }
+        const absoluteTpl = `${mpdBase}${tpl}`;
+        const sep = absoluteTpl.includes('?') ? '&amp;' : '?';
+        return `${attr}="${absoluteTpl}${qsXml ? sep + qsXml : ''}"`;
+      }
+    );
+
+    // Rewrite BaseURL elements
+    xml = xml.replace(
+      /<BaseURL>([^<]+)<\/BaseURL>/g,
+      (match, url) => {
+        const absUrl = /^https?:\/\//i.test(url) ? url : `${mpdBase}${url}`;
+        const sep = absUrl.includes('?') ? '&' : '?';
+        return `<BaseURL>${absUrl}${qs ? sep + qs : ''}</BaseURL>`;
+      }
+    );
+
+    console.log('[MPD Proxy] Final XML length:', xml.length);
+
+    res.setHeader('Content-Type', 'application/dash+xml; charset=utf-8');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200);
+    if (typeof res.send === 'function') {
+      console.log('[MPD Proxy] Calling res.send');
+      res.send(xml);
+    } else {
+      console.log('[MPD Proxy] Calling res.end');
+      res.end(xml);
+    }
+  } catch (e) {
+    console.error('[MPD Proxy] Error:', e);
+    res.status(500).json({ ok: false, error: e.message });
+  }
+}
+
+async function handleHlsProxy(hlsUrl, signCookie, res) {
+  try {
+    const { qs } = parseCloudfrontSignCookie(signCookie);
+    let signedHlsUrl = hlsUrl;
+    if (qs) {
+      const sep = hlsUrl.includes('?') ? '&' : '?';
+      signedHlsUrl = `${hlsUrl}${sep}${qs}`;
+    }
+
+    console.log('[HLS Proxy] Fetching from upstream:', signedHlsUrl);
+
+    const upstream = await fetch(signedHlsUrl, {
+      headers: {
+        'Referer':    'https://movie-box.co/',
+        'User-Agent': SUBTITLE_USER_AGENT,
+        'Accept':     '*/*',
+        'Origin':     'https://movie-box.co',
+      },
+    });
+
+    if (!upstream.ok) {
+      res.status(upstream.status).json({ ok: false, error: `Upstream HLS ${upstream.status}` });
+      return;
+    }
+
+    let manifest = await upstream.text();
+    console.log('[HLS Proxy] Got manifest, length:', manifest.length);
+
+    // Base URL for resolving relative paths
+    const hlsBase = hlsUrl.substring(0, hlsUrl.lastIndexOf('/') + 1);
+
+    // Rewrite relative URLs inside the HLS manifest to absolute signed URLs
+    // A relative URL in HLS manifest is any line that does not start with # and is not empty.
+    const lines = manifest.split('\n');
+    const rewrittenLines = lines.map(line => {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) return line;
+      
+      // Resolve relative URL to absolute
+      const absUrl = /^https?:\/\//i.test(trimmed) ? trimmed : `${hlsBase}${trimmed}`;
+      const sep = absUrl.includes('?') ? '&' : '?';
+      return `${absUrl}${qs ? sep + qs : ''}`;
+    });
+
+    const finalManifest = rewrittenLines.join('\n');
+
+    res.setHeader('Content-Type', 'application/x-mpegURL; charset=utf-8');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200);
+    if (typeof res.send === 'function') {
+      res.send(finalManifest);
+    } else {
+      res.end(finalManifest);
+    }
+  } catch (e) {
+    console.error('[HLS Proxy] Error:', e);
+    res.status(500).json({ ok: false, error: e.message });
+  }
+}
+
+async function handleTranscode(url, req, res) {
+  try {
+    console.log('[Transcode] Starting real-time HEVC-to-H.264 transcoding for:', url);
+
+    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.status(200);
+
+    const ffmpeg = spawn('ffmpeg', [
+      '-loglevel', 'error',
+      '-headers', `Referer: https://movie-box.co/\r\nUser-Agent: ${SUBTITLE_USER_AGENT}\r\n`,
+      '-i', url,
+      '-c:v', 'libx264',
+      '-preset', 'ultrafast',
+      '-tune', 'zerolatency',
+      '-c:a', 'copy',
+      '-f', 'mp4',
+      '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
+      '-y',
+      '-'
+    ]);
+
+    // Pipe stdout to HTTP response stream
+    ffmpeg.stdout.pipe(res);
+
+    ffmpeg.stderr.on('data', (data) => {
+      console.error('[Transcode FFmpeg STDERR]:', data.toString());
+    });
+
+    ffmpeg.on('close', (code) => {
+      console.log(`[Transcode] FFmpeg exited with code ${code}`);
+      res.end();
+    });
+
+    req.on('close', () => {
+      console.log('[Transcode] Client closed request stream, killing FFmpeg process.');
+      ffmpeg.kill('SIGKILL');
+    });
+  } catch (e) {
+    console.error('[Transcode] Error:', e);
+    res.status(500).json({ ok: false, error: e.message });
+  }
+}
+
 // ─── Vercel handler ───────────────────────────────────────────────────────────
 
 export default async function handler(req, res) {
@@ -361,12 +886,35 @@ export default async function handler(req, res) {
     return res.status(200).end();
   }
 
-  const { action, q, id, type, se, ep, rid } = req.query;
+  const { action, q, id, type, se, ep, rid, tabId, slug, subjectId: subjectIdParam } = req.query;
 
   try {
     let result;
     switch (action) {
+      case 'home':
+        res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600');
+        result = await handleHome();
+        break;
+
+      case 'tabcontent':
+        res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600');
+        result = await handleTabContent(tabId ?? '0');
+        break;
+
+      case 'detail':
+        res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400');
+        if (!slug && !subjectIdParam) return res.status(400).json({ error: 'Missing slug or subjectId' });
+        result = await handleDetail(slug ?? '', subjectIdParam ?? null);
+        break;
+
+      case 'suggest':
+        res.setHeader('Cache-Control', 'public, max-age=600, s-maxage=1800');
+        if (!q) return res.status(400).json({ error: 'Missing q' });
+        result = await handleSuggest(q);
+        break;
+
       case 'search':
+        res.setHeader('Cache-Control', 'public, max-age=600, s-maxage=1800');
         if (!q) return res.status(400).json({ error: 'Missing q' });
         result = await handleSearch(q, type ?? 'movie');
         break;
@@ -387,11 +935,31 @@ export default async function handler(req, res) {
         break;
 
       case 'subtitle': {
-        // Direct subtitle file proxy – returns VTT text with CORS headers
         const { url: subUrl } = req.query;
         if (!subUrl) return res.status(400).json({ error: 'Missing url' });
         await handleSubtitleProxy(decodeURIComponent(subUrl), res);
-        return; // handleSubtitleProxy writes its own response
+        return;
+      }
+
+      case 'mpd': {
+        const { url: mpdUrl, sign } = req.query;
+        if (!mpdUrl) return res.status(400).json({ error: 'Missing url' });
+        await handleMpdProxy(decodeURIComponent(mpdUrl), sign ? decodeURIComponent(sign) : '', res);
+        return;
+      }
+
+      case 'hls': {
+        const { url: hlsUrl, sign } = req.query;
+        if (!hlsUrl) return res.status(400).json({ error: 'Missing url' });
+        await handleHlsProxy(decodeURIComponent(hlsUrl), sign ? decodeURIComponent(sign) : '', res);
+        return;
+      }
+
+      case 'transcode': {
+        const { url: streamUrl } = req.query;
+        if (!streamUrl) return res.status(400).json({ error: 'Missing url' });
+        await handleTranscode(decodeURIComponent(streamUrl), req, res);
+        return;
       }
 
       default:

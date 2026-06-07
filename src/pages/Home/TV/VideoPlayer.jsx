@@ -2,9 +2,10 @@
  * TV VideoPlayer  –  Cinephile
  *
  * Priority:
- *   1. MovieBox / aoneroom.com  →  native ArtPlayer (DASH or MP4)
+ *   1. playinfo API → DASH/HLS adaptive streams (fast)
+ *   2. resources API → MP4 direct links (fallback)
  */
-import { memo, lazy, Suspense } from 'react';
+import { memo, lazy, Suspense, useState, useEffect } from 'react';
 import PropTypes from 'prop-types';
 import { FaExclamationTriangle } from 'react-icons/fa';
 import { HiSparkles } from 'react-icons/hi2';
@@ -22,6 +23,7 @@ function PlayerSkeleton() {
           <HiSparkles className="text-red-500 text-sm animate-pulse" />
         </div>
       </div>
+      <p className="text-gray-400 text-xs animate-pulse">Loading stream…</p>
     </div>
   );
 }
@@ -42,17 +44,43 @@ PlayerError.propTypes = {
 
 // ─── Main VideoPlayer ─────────────────────────────────────────────────────────
 const VideoPlayer = ({ tvId, title, year, season = 1, episode = 1, defaultLang = 'en' }) => {
-  const targetLang = defaultLang === 'hi' ? 'hi' : 'en';
+  const [selectedLang, setSelectedLang] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('cinephile_pref_lang') || defaultLang;
+    }
+    return defaultLang;
+  });
 
-  const { loading, error, streamUrl, streamFormat, qualities, subtitles } = useMovieBoxStream({
+  const { loading, error, streamUrl, streamFormat, fallbackUrl, qualities, subtitles, languages, activeLang } = useMovieBoxStream({
     title,
     year,
     type:       'tv',
     season:     Number(season),
     episode:    Number(episode),
-    targetLang,
+    targetLang: selectedLang,
     enabled:    Boolean(title),
   });
+
+  // Sync state if activeLang falls back or gets set by hook
+  useEffect(() => {
+    if (activeLang && activeLang !== selectedLang) {
+      setSelectedLang(activeLang);
+    }
+  }, [activeLang, selectedLang]);
+
+  const handleLangChange = (langCode) => {
+    setSelectedLang(langCode);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('cinephile_pref_lang', langCode);
+    }
+  };
+
+  // Determine MIME type from streamFormat returned by hook
+  const mimeType = streamFormat === 'dash'
+    ? 'application/dash+xml'
+    : streamFormat === 'hls'
+      ? 'application/x-mpegURL'
+      : 'video/mp4';
 
   return (
     <div className="w-full flex flex-col gap-3">
@@ -67,15 +95,45 @@ const VideoPlayer = ({ tvId, title, year, season = 1, episode = 1, defaultLang =
         {!loading && !error && streamUrl && (
           <Suspense fallback={<PlayerSkeleton />}>
             <ArtPlayerComponent
-              key={`${streamUrl}-${season}-${episode}`}
+              key={`${streamUrl}-${season}-${episode}-${selectedLang}`}
               url={streamUrl}
-              mimeType={streamFormat === 'dash' ? 'application/dash+xml' : 'video/mp4'}
+              mimeType={mimeType}
+              fallbackUrl={fallbackUrl}
               qualities={qualities}
               subtitles={subtitles}
             />
           </Suspense>
         )}
       </div>
+
+      {/* ── Audio Tracks Selector ── */}
+      {!loading && !error && languages && languages.length > 1 && (
+        <div className="flex flex-col gap-2 p-4 bg-white/[0.02] border border-white/5 rounded-2xl">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-gray-400">
+            <span className="w-1.5 h-3 bg-red-600 rounded-full"></span>
+            <span>Available Audio Tracks / Languages</span>
+          </div>
+          <div className="flex flex-wrap gap-2 mt-1">
+            {languages.map((lang) => {
+              const isActive = activeLang === lang.code;
+              return (
+                <button
+                  key={lang.code}
+                  onClick={() => handleLangChange(lang.code)}
+                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all duration-300 ${
+                    isActive
+                      ? 'bg-red-600 border-red-500 text-white shadow-lg shadow-red-600/30'
+                      : 'bg-white/[0.04] border-white/5 text-gray-400 hover:bg-white/[0.08] hover:text-white'
+                  }`}
+                >
+                  <span className="text-sm">🔊</span>
+                  <span>{lang.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

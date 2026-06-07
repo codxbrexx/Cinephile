@@ -5,8 +5,10 @@
  * - Direct MP4 playback
  * - Native quality switcher (360p / 480p / 720p / 1080p)
  * - DASH adaptive streaming via dashjs (optional)
+ * - HLS streaming via hls.js (optional)
  * - Subtitle tracks proxied through /api/moviebox for CORS
  * - Fullscreen, PiP, playback rate, seek bar, etc.
+ * - Automatic self-healing fallback to direct MP4 link if DASH/HLS fails
  */
 import { useEffect, useRef, useState } from 'react';
 import Artplayer from 'artplayer';
@@ -14,7 +16,8 @@ import PropTypes from 'prop-types';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function getMimeType(url) {
+function getMimeType(url, mimeType) {
+  if (mimeType) return mimeType;
   if (!url) return 'video/mp4';
   if (url.includes('.mpd')) return 'application/dash+xml';
   if (url.includes('.m3u8')) return 'application/x-mpegURL';
@@ -28,16 +31,47 @@ function proxySubtitleUrl(rawUrl) {
 
 /** Build dashjs customType handler (lazy-loaded) */
 function buildDashTypeHandler() {
+  const handler = async (video, url) => {
+    const dashjs = await import('dashjs');
+    const dash   = dashjs.MediaPlayer().create();
+    dash.initialize(video, url, false);
+    dash.updateSettings({
+      streaming: {
+        abr: { autoSwitchBitrate: { video: true, audio: true } },
+        buffer: { bufferTimeAtTopQuality: 30, bufferTimeAtTopQualityLongForm: 60 },
+        fastSwitchEnabled: true,
+      },
+    });
+    video._dashPlayer = dash;
+  };
   return {
-    mpd: async (video, url) => {
-      const dashjs = await import('dashjs');
-      const dash   = dashjs.MediaPlayer().create();
-      dash.initialize(video, url, false);
-      dash.updateSettings({
-        streaming: { abr: { autoSwitchBitrate: { video: true, audio: true } } },
+    mpd: handler,
+    'application/dash+xml': handler,
+  };
+}
+
+/** Build hls.js customType handler */
+function buildHlsTypeHandler() {
+  const handler = async (video, url) => {
+    const { default: Hls } = await import('hls.js');
+    if (Hls.isSupported()) {
+      const hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+        backBufferLength: 90,
       });
-      video._dashPlayer = dash;
-    },
+      hls.loadSource(url);
+      hls.attachMedia(video);
+      video._hlsPlayer = hls;
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      // Native HLS (Safari)
+      video.src = url;
+    }
+  };
+  return {
+    m3u8: handler,
+    'application/x-mpegURL': handler,
+    'application/vnd.apple.mpegurl': handler,
   };
 }
 
@@ -46,6 +80,7 @@ function buildDashTypeHandler() {
 export default function ArtPlayerComponent({
   url,
   mimeType,
+  fallbackUrl,
   qualities   = [],
   subtitles   = [],
   onReady,
@@ -60,8 +95,10 @@ export default function ArtPlayerComponent({
 
     let destroyed = false;
     setInitError(null);
-    const effectiveMime = mimeType ?? getMimeType(url);
-    const isDash        = effectiveMime === 'application/dash+xml';
+
+    const effectiveMime = getMimeType(url, mimeType);
+    const isDash = effectiveMime === 'application/dash+xml' || url.includes('.mpd');
+    const isHls  = effectiveMime === 'application/x-mpegURL' || url.includes('.m3u8');
 
     // Build proxied subtitle tracks
     const subTracks = (subtitles ?? [])
@@ -74,14 +111,20 @@ export default function ArtPlayerComponent({
         escape:  false,
       }));
 
-    // ArtPlayer quality array
-    // ArtPlayer crashes if `quality` array has only 1 item.
-    // So we only use the native quality switcher if there are multiple options.
-    const artQualities = qualities.length > 1 
+    // ArtPlayer quality array – only if multiple options AND (mp4 or HLS) format
+    const artQualities = ((!isDash && !isHls && qualities.length > 1) || (isHls && qualities.length > 1))
       ? qualities.map(q => ({ default: q.default, html: q.label, url: q.url }))
       : [];
 
     if (destroyed) return;
+
+    // Build customType based on stream format
+    let customType = undefined;
+    if (isDash) {
+      customType = buildDashTypeHandler();
+    } else if (isHls) {
+      customType = buildHlsTypeHandler();
+    }
 
     const options = {
       container:       containerRef.current,
@@ -100,24 +143,29 @@ export default function ArtPlayerComponent({
       airplay:         true,
       theme:           '#e11d48',
       lang:            'en',
+      autoSize:        false,
+      autoMini:        false,
+      loop:            false,
+      flip:            true,
+      rotate:          false,
 
-      // ── Show resolution label if only 1 quality is available ───────────────
-      ...(qualities.length === 1 && {
+      // ── Show resolution label if only 1 quality (MP4 only) ──────────────
+      ...(artQualities.length === 0 && qualities.length === 1 && !isDash && !isHls && {
         controls: [{
           position: 'right',
           html: qualities[0].label,
           tooltip: 'Quality',
-          style: { cursor: 'default', padding: '0 10px' },
+          style: { cursor: 'default', padding: '0 10px', fontSize: '12px', color: '#fff' },
         }],
       }),
 
-      // ── Quality switcher (built-in ArtPlayer feature) ──────────────────────
+      // ── Quality switcher (built-in, only for MP4) ──────────────────────
       ...(artQualities.length > 0 && { quality: artQualities }),
 
-      // ── DASH handler ───────────────────────────────────────────────────────
-      ...(isDash && { customType: buildDashTypeHandler() }),
+      // ── Custom stream type handler ─────────────────────────────────────
+      ...(customType && { customType }),
 
-      // ── Default subtitle track ─────────────────────────────────────────────
+      // ── Default subtitle track ─────────────────────────────────────────
       ...(subTracks.length > 0 && {
         subtitle: {
           url:      subTracks[0].url,
@@ -131,7 +179,7 @@ export default function ArtPlayerComponent({
         },
       }),
 
-      // ── Subtitle language picker in Settings ───────────────────────────────
+      // ── Subtitle language picker in Settings ───────────────────────────
       ...(subTracks.length > 1 && {
         settings: [{
           html:     'Subtitles',
@@ -162,7 +210,34 @@ export default function ArtPlayerComponent({
       artRef.current = art;
 
       art.on('ready', () => onReady?.(art));
-      art.on('error', err => console.error('[ArtPlayer Error Event]', err));
+      
+      art.on('error', err => {
+        console.error('[ArtPlayer Error]', err);
+        
+        // Auto-switch to fallback direct MP4 stream if DASH/HLS fails
+        if (fallbackUrl && art.url !== fallbackUrl) {
+          console.warn('[ArtPlayer] Playback failed, switching to MP4 fallback:', fallbackUrl);
+          art.notice.show = 'Switching to alternative stream...';
+          
+          // Clear active DASH/HLS player instances on the video element
+          const vid = art.video;
+          if (vid) {
+            if (vid._dashPlayer) {
+              try { vid._dashPlayer.destroy(); } catch (_) {}
+              vid._dashPlayer = null;
+            }
+            if (vid._hlsPlayer) {
+              try { vid._hlsPlayer.destroy(); } catch (_) {}
+              vid._hlsPlayer = null;
+            }
+          }
+          
+          setTimeout(() => {
+            if (destroyed) return;
+            art.switch(fallbackUrl, { type: 'video/mp4' });
+          }, 1000);
+        }
+      });
     } catch (err) {
       console.error('[ArtPlayer Init Error]', err);
       setInitError(err.message);
@@ -174,13 +249,14 @@ export default function ArtPlayerComponent({
         try {
           const vid = artRef.current.video;
           if (vid?._dashPlayer) { vid._dashPlayer.destroy(); vid._dashPlayer = null; }
+          if (vid?._hlsPlayer)  { vid._hlsPlayer.destroy();  vid._hlsPlayer = null; }
         } catch { /* ignore */ }
         artRef.current.destroy(true);
         artRef.current = null;
       }
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, mimeType, JSON.stringify(qualities)]);
+  }, [url, mimeType, fallbackUrl, JSON.stringify(qualities)]);
 
   return (
     <div
@@ -204,18 +280,19 @@ export default function ArtPlayerComponent({
 }
 
 ArtPlayerComponent.propTypes = {
-  url:       PropTypes.string.isRequired,
-  mimeType:  PropTypes.string,
-  qualities: PropTypes.arrayOf(PropTypes.shape({
-    label:   PropTypes.string,
+  url:         PropTypes.string.isRequired,
+  mimeType:    PropTypes.string,
+  fallbackUrl: PropTypes.string,
+  qualities:   PropTypes.arrayOf(PropTypes.shape({
+    label:     PropTypes.string,
     url:     PropTypes.string,
-    default: PropTypes.bool,
+    default:   PropTypes.bool,
   })),
-  subtitles: PropTypes.arrayOf(PropTypes.shape({
-    lan:  PropTypes.string,
-    name: PropTypes.string,
-    url:  PropTypes.string,
+  subtitles:   PropTypes.arrayOf(PropTypes.shape({
+    lan:       PropTypes.string,
+    name:      PropTypes.string,
+    url:       PropTypes.string,
   })),
-  onReady: PropTypes.func,
-  style:   PropTypes.object,
+  onReady:     PropTypes.func,
+  style:       PropTypes.object,
 };

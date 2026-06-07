@@ -13,9 +13,9 @@ import { join, dirname } from 'path';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-// Dynamically import the api handler
+// Dynamically import the api handler with cache-busting
 async function loadHandler() {
-  const { default: handler } = await import('./api/moviebox.js');
+  const { default: handler } = await import(`./api/moviebox.js?update=${Date.now()}`);
   return handler;
 }
 
@@ -39,19 +39,64 @@ createServer(async (req, res) => {
     status(code) { this._status = code; return this; },
     json(data) {
       this._body = JSON.stringify(data);
-      res.writeHead(this._status, {
-        'Content-Type': 'application/json',
-        ...this._headers,
-      });
+      if (!res.headersSent) {
+        res.writeHead(this._status, {
+          'Content-Type': 'application/json',
+          ...this._headers,
+        });
+      }
       res.end(this._body);
     },
-    end() {
-      res.writeHead(this._status, this._headers);
-      res.end();
+    send(data) {
+      this._body = data;
+      if (!res.headersSent) {
+        res.writeHead(this._status, this._headers);
+      }
+      res.end(this._body);
+    },
+    end(data) {
+      if (!res.headersSent) {
+        res.writeHead(this._status, this._headers);
+      }
+      res.end(data);
+    },
+    write(chunk) {
+      if (!res.headersSent) {
+        res.writeHead(this._status, this._headers);
+      }
+      return res.write(chunk);
+    },
+    on(event, handler) {
+      return res.on(event, handler);
+    },
+    once(event, handler) {
+      return res.once(event, handler);
+    },
+    emit(event, ...args) {
+      return res.emit(event, ...args);
+    },
+    removeListener(event, handler) {
+      return res.removeListener(event, handler);
     },
   };
 
-  const mockReq = { method: req.method, query, headers: req.headers };
+  const mockReq = {
+    method: req.method,
+    query,
+    headers: req.headers,
+    on(event, handler) {
+      return req.on(event, handler);
+    },
+    once(event, handler) {
+      return req.once(event, handler);
+    },
+    emit(event, ...args) {
+      return req.emit(event, ...args);
+    },
+    removeListener(event, handler) {
+      return req.removeListener(event, handler);
+    },
+  };
 
   try {
     const handler = await loadHandler();

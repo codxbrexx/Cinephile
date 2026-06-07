@@ -1,0 +1,51 @@
+import { useState, useEffect } from 'react';
+
+const CACHE_KEY = 'cinephile_cache_home';
+
+const getCachedData = () => {
+  try {
+    const cached = localStorage.getItem(CACHE_KEY);
+    return cached ? JSON.parse(cached) : null;
+  } catch (e) {
+    return null;
+  }
+};
+
+/**
+ * Fetches the MovieBox home feed (Banner + Trending Now + Hot + Cinema etc.)
+ * via /api/moviebox?action=home with Stale-While-Revalidate caching.
+ */
+export function useMovieBoxHome() {
+  const [data, setData] = useState(getCachedData);
+  const [loading, setLoading] = useState(!data);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!data) {
+      setLoading(true);
+    }
+    fetch('/api/moviebox?action=home')
+      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+      .then(json => {
+        if (cancelled) return;
+        const result = json.data ?? json;
+        try {
+          localStorage.setItem(CACHE_KEY, JSON.stringify(result));
+        } catch (e) {
+          // ignore localStorage quota errors
+        }
+        setData(result);
+        setError(null);
+      })
+      .catch(e => {
+        if (!cancelled && !data) setError(e.message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  return { data, loading, error };
+}
