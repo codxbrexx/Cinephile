@@ -79,16 +79,41 @@ export default function VideoJsPlayer({
       dashRef.current = null;
     }
 
+    // Reset video source state to avoid dual-source clash
+    video.removeAttribute('src');
+    try {
+      video.load();
+    } catch (err) {
+      console.warn('Error resetting video source:', err);
+    }
+
     if (!currentUrl) return;
 
     setIsBuffering(true);
 
-    const isDash = mimeType === 'application/dash+xml' || currentUrl.includes('.mpd');
-    const isHls = mimeType === 'application/x-mpegURL' || currentUrl.includes('.m3u8');
+    // MIME & URL Format Matcher (robust check supporting proxy URLs and fallbacks)
+    const urlLower = currentUrl.toLowerCase();
+    const isDash = urlLower.includes('.mpd') || urlLower.includes('action=mpd') || 
+                   (mimeType === 'application/dash+xml' && !urlLower.includes('action=hls') && !urlLower.includes('.m3u8') && !urlLower.includes('.mp4') && !urlLower.includes('action=transcode'));
+    const isHls = urlLower.includes('.m3u8') || urlLower.includes('action=hls') || 
+                  (mimeType === 'application/x-mpegURL' && !urlLower.includes('action=mpd') && !urlLower.includes('.mpd') && !urlLower.includes('.mp4') && !urlLower.includes('action=transcode'));
+
+    const handleFallback = (errorDetails) => {
+      if (fallbackUrl && currentUrl !== fallbackUrl) {
+        console.warn(`[VideoJsPlayer] Fatal error encountered (${errorDetails}). Falling back to MP4 stream:`, fallbackUrl);
+        setCurrentUrl(fallbackUrl);
+      }
+    };
 
     if (isDash) {
       import('dashjs').then(({ MediaPlayer }) => {
         const player = MediaPlayer().create();
+        
+        player.on(MediaPlayer.events.ERROR, (e) => {
+          console.error('dash.js error event:', e);
+          handleFallback('DASH playback error');
+        });
+
         player.initialize(video, currentUrl, shouldPlay);
         dashRef.current = player;
       }).catch(err => {
@@ -109,6 +134,28 @@ export default function VideoJsPlayer({
           hls.on(Hls.Events.MANIFEST_PARSED, () => {
             if (prevTime > 0) video.currentTime = prevTime;
             if (shouldPlay) video.play().catch(() => {});
+          });
+
+          // Fatal HLS Error handling and recovery/fallback
+          hls.on(Hls.Events.ERROR, (event, data) => {
+            if (data.fatal) {
+              switch (data.type) {
+                case Hls.ErrorTypes.NETWORK_ERROR:
+                  console.warn('Fatal HLS network error. Trying to recover...');
+                  hls.startLoad();
+                  break;
+                case Hls.ErrorTypes.MEDIA_ERROR:
+                  console.warn('Fatal HLS media error. Trying to recover...');
+                  hls.recoverMediaError();
+                  break;
+                default:
+                  console.error('Unrecoverable fatal HLS error:', data);
+                  hls.destroy();
+                  hlsRef.current = null;
+                  handleFallback(`Fatal HLS error: ${data.details || 'unknown'}`);
+                  break;
+              }
+            }
           });
         } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
           video.src = currentUrl;
@@ -142,7 +189,7 @@ export default function VideoJsPlayer({
         dashRef.current = null;
       }
     };
-  }, [currentUrl, mimeType]);
+  }, [currentUrl, mimeType, fallbackUrl]);
 
   // Sync subtitle tracks manually when activeSubtitle changes
   useEffect(() => {
@@ -438,6 +485,14 @@ export default function VideoJsPlayer({
         disablePictureInPicture
         crossOrigin="anonymous"
         className="w-full h-full object-contain cursor-pointer"
+        onError={(e) => {
+          const videoErr = videoRef.current ? videoRef.current.error : null;
+          console.error('HTML5 <video> element error:', videoErr, e);
+          if (fallbackUrl && currentUrl !== fallbackUrl) {
+            console.warn('[VideoJsPlayer] HTML5 video error. Falling back to MP4 stream:', fallbackUrl);
+            setCurrentUrl(fallbackUrl);
+          }
+        }}
       >
         {subtitles.map((sub, index) => (
           <track

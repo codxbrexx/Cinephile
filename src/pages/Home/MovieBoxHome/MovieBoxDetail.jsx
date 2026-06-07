@@ -10,7 +10,7 @@ import SEO from '../SEO';
 const VideoJsPlayer = lazy(() => import('../../../components/VideoJsPlayer'));
 
 // ── Inline VideoPlayer (reuses the logic from existing player) ────────────────
-function EmbeddedPlayer({ streamUrl, streamFormat, qualities = [], subtitles = [], title, languages = [], activeLang, onLangChange }) {
+function EmbeddedPlayer({ streamUrl, streamFormat, fallbackUrl, qualities = [], subtitles = [], title, languages = [], activeLang, onLangChange }) {
   const isDash = streamFormat === 'dash';
   const isHls  = streamFormat === 'hls';
 
@@ -34,6 +34,7 @@ function EmbeddedPlayer({ streamUrl, streamFormat, qualities = [], subtitles = [
           key={`${streamUrl}-${activeLang}`}
           url={streamUrl}
           mimeType={mimeType}
+          fallbackUrl={fallbackUrl}
           qualities={qualities}
           subtitles={subtitles}
           title={title}
@@ -133,6 +134,7 @@ export default function MovieBoxDetail() {
     error: streamError,
     streamUrl,
     streamFormat,
+    fallbackUrl,
     qualities,
     subtitles,
     subjectId,
@@ -342,6 +344,7 @@ export default function MovieBoxDetail() {
               <EmbeddedPlayer
                 streamUrl={streamUrl}
                 streamFormat={streamFormat}
+                fallbackUrl={fallbackUrl}
                 qualities={qualities}
                 subtitles={subtitles}
                 title={isTV ? `${title} — S${season}E${episode}` : title}
