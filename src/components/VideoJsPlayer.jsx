@@ -9,6 +9,9 @@ export default function VideoJsPlayer({
   title = '',
   onReady,
   style = {},
+  languages = [],
+  activeLang = 'en',
+  onLangChange,
 }) {
   const videoRef = useRef(null);
   const containerRef = useRef(null);
@@ -31,8 +34,9 @@ export default function VideoJsPlayer({
   // UI Display State
   const [showControls, setShowControls] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
-  const [showSpeedMenu, setShowSpeedMenu] = useState(false);
+  const [activeMenu, setActiveMenu] = useState('main'); // 'main' | 'quality' | 'audio' | 'speed'
   const [showSubtitleMenu, setShowSubtitleMenu] = useState(false);
+  const [showAudioMenu, setShowAudioMenu] = useState(false);
   const [activeSubtitle, setActiveSubtitle] = useState('off');
   const [centerAnim, setCenterAnim] = useState(null); // 'play' | 'pause'
 
@@ -170,7 +174,7 @@ export default function VideoJsPlayer({
       setShowControls(true);
       clearTimeout(timeoutId);
       timeoutId = setTimeout(() => {
-        if (!showSettings && !showSpeedMenu && !showSubtitleMenu) {
+        if (!showSettings && !showSubtitleMenu && !showAudioMenu) {
           setShowControls(false);
         }
       }, delay);
@@ -178,7 +182,7 @@ export default function VideoJsPlayer({
 
     const handleMouseMove = () => resetTimer();
     const handleMouseLeave = () => {
-      if (isPlaying && !showSettings && !showSpeedMenu && !showSubtitleMenu) {
+      if (isPlaying && !showSettings && !showSubtitleMenu && !showAudioMenu) {
         setShowControls(false);
       }
     };
@@ -197,7 +201,7 @@ export default function VideoJsPlayer({
         container.removeEventListener('mouseleave', handleMouseLeave);
       }
     };
-  }, [isPlaying, showSettings, showSpeedMenu, showSubtitleMenu]);
+  }, [isPlaying, showSettings, showSubtitleMenu, showAudioMenu]);
 
   // Sync fullscreen change events (like Esc key)
   useEffect(() => {
@@ -294,7 +298,7 @@ export default function VideoJsPlayer({
     if (!video) return;
     setPlaybackRate(rate);
     video.playbackRate = rate;
-    setShowSpeedMenu(false);
+    setShowSettings(false);
   };
 
   const handleQualityChange = (qUrl) => {
@@ -471,53 +475,12 @@ export default function VideoJsPlayer({
           showControls ? 'opacity-100' : 'opacity-0'
         }`}
       >
-        {/* Top bar (Title & Settings) */}
+        {/* Top bar (Title) */}
         <div className="w-full bg-gradient-to-b from-black/85 via-black/40 to-transparent p-4 flex items-center justify-between pointer-events-auto">
           {title && (
             <h2 className="text-sm md:text-base font-bold tracking-tight text-white drop-shadow-md pr-4 truncate">
               {title}
             </h2>
-          )}
-
-          {/* Quality dropdown */}
-          {qualities && qualities.length > 1 && (
-            <div className="relative">
-              <button
-                onClick={() => {
-                  setShowSettings(!showSettings);
-                  setShowSpeedMenu(false);
-                  setShowSubtitleMenu(false);
-                }}
-                className="w-8 h-8 rounded-full bg-black/30 hover:bg-black/60 border border-white/10 flex items-center justify-center text-white transition-colors"
-                title="Video Quality"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`w-4 h-4 transition-transform duration-500 ${showSettings ? 'rotate-90 text-red-500' : ''}`}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-              </button>
-
-              {showSettings && (
-                <div className="absolute right-0 mt-2 w-36 rounded-xl bg-black/90 border border-white/10 backdrop-blur-xl p-2 shadow-2xl z-30">
-                  <p className="text-[9px] font-black text-gray-500 uppercase tracking-wider mb-1 px-2">Quality</p>
-                  <div className="flex flex-col gap-0.5">
-                    {qualities.map((q) => {
-                      const isActive = currentUrl === q.url;
-                      return (
-                        <button
-                          key={q.url}
-                          onClick={() => handleQualityChange(q.url)}
-                          className={`w-full text-left px-2 py-1 rounded-lg text-xs font-semibold transition-all ${
-                            isActive
-                              ? 'bg-red-600 text-white shadow-md'
-                              : 'text-gray-300 hover:bg-white/5 hover:text-white'
-                          }`}
-                        >
-                          {q.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
           )}
         </div>
 
@@ -628,8 +591,8 @@ export default function VideoJsPlayer({
                   <button
                     onClick={() => {
                       setShowSubtitleMenu(!showSubtitleMenu);
-                      setShowSpeedMenu(false);
                       setShowSettings(false);
+                      setShowAudioMenu(false);
                     }}
                     className={`hover:text-red-500 transition-colors p-1 ${activeSubtitle !== 'off' ? 'text-red-500' : 'text-white'}`}
                     title="Subtitles"
@@ -675,41 +638,209 @@ export default function VideoJsPlayer({
                 </div>
               )}
 
-              {/* Speed rate selection */}
+              {/* ── Audio Languages Track Option (Direct Selector) ── */}
+              {languages && languages.length > 0 && (
+                <div className="relative">
+                  <button
+                    onClick={() => {
+                      setShowAudioMenu(!showAudioMenu);
+                      setShowSettings(false);
+                      setShowSubtitleMenu(false);
+                    }}
+                    className={`hover:text-red-500 transition-colors p-1 ${activeLang !== 'en' ? 'text-red-500' : 'text-white'}`}
+                    title="Audio Track / Language"
+                  >
+                    {/* Headphone SVG Icon */}
+                    <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5">
+                      <path d="M12 2C6.48 2 2 6.48 2 12v5c0 1.66 1.34 3 3 3h3v-8H5v-2c0-3.87 3.13-7 7-7s7 3.13 7 7v2h-3v8h3c1.66 0 3-1.34 3-3v-5c0-5.52-4.48-10-10-10z"/>
+                    </svg>
+                  </button>
+
+                  {showAudioMenu && (
+                    <div className="absolute right-0 bottom-full mb-2 w-36 rounded-xl bg-black/90 border border-white/10 backdrop-blur-xl p-2 shadow-2xl z-30">
+                      <p className="text-[9px] font-black text-gray-500 uppercase tracking-wider mb-1 px-2">Audio Language</p>
+                      <div className="flex flex-col gap-0.5">
+                        {languages.map((lang) => {
+                          const isActive = activeLang === lang.code;
+                          return (
+                            <button
+                              key={lang.code}
+                              onClick={() => {
+                                onLangChange(lang.code);
+                                setShowAudioMenu(false);
+                              }}
+                              className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                                isActive
+                                  ? 'bg-red-600 text-white shadow-md'
+                                  : 'text-gray-300 hover:bg-white/5 hover:text-white'
+                              }`}
+                            >
+                              {lang.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ── Settings Gear Button ── */}
               <div className="relative">
                 <button
                   onClick={() => {
-                    setShowSpeedMenu(!showSpeedMenu);
+                    setShowSettings(!showSettings);
+                    setActiveMenu('main');
                     setShowSubtitleMenu(false);
-                    setShowSettings(false);
+                    setShowAudioMenu(false);
                   }}
-                  className="text-xs font-black text-white hover:text-red-500 bg-white/10 hover:bg-white/20 border border-white/5 px-2 py-0.5 rounded transition-all select-none"
-                  title="Playback Speed"
+                  className="text-white hover:text-red-500 transition-colors p-1"
+                  title="Settings"
                 >
-                  {playbackRate === 1 ? 'Speed' : `${playbackRate}x`}
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className={`w-5 h-5 transition-transform duration-500 ${showSettings ? 'rotate-45 text-red-500' : ''}`}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                 </button>
 
-                {showSpeedMenu && (
-                  <div className="absolute right-0 bottom-full mb-2 w-28 rounded-xl bg-black/90 border border-white/10 backdrop-blur-xl p-2 shadow-2xl z-30">
-                    <p className="text-[9px] font-black text-gray-500 uppercase tracking-wider mb-1 px-2">Speed</p>
-                    <div className="flex flex-col gap-0.5">
-                      {[0.5, 1, 1.25, 1.5, 2].map((rate) => {
-                        const isSelected = playbackRate === rate;
-                        return (
+                {showSettings && (
+                  <div className="absolute right-0 bottom-full mb-2 w-48 rounded-2xl bg-black/95 border border-white/10 backdrop-blur-xl p-3 shadow-2xl z-30">
+                    {/* Main Menu */}
+                    {activeMenu === 'main' && (
+                      <div className="flex flex-col gap-1">
+                        <p className="text-[10px] font-black text-gray-500 uppercase tracking-wider mb-1 px-1.5">Settings</p>
+                        
+                        {/* Quality Option */}
+                        {qualities && qualities.length > 1 && (
                           <button
-                            key={rate}
-                            onClick={() => handleSpeedChange(rate)}
-                            className={`w-full text-left px-2 py-1 rounded-lg text-xs font-semibold transition-all ${
-                              isSelected
-                                ? 'bg-red-600 text-white shadow-md'
-                                : 'text-gray-300 hover:bg-white/5 hover:text-white'
-                            }`}
+                            onClick={() => setActiveMenu('quality')}
+                            className="flex items-center justify-between w-full px-2.5 py-2 rounded-xl text-xs font-semibold text-gray-300 hover:bg-white/5 hover:text-white transition-all"
                           >
-                            {rate === 1 ? 'Normal' : `${rate}x`}
+                            <span>Quality</span>
+                            <span className="flex items-center gap-1 text-[11px] text-gray-400 font-bold">
+                              {qualities.find(q => q.url === currentUrl)?.label || 'Auto'}
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="w-3 h-3"><path d="M9 5l7 7-7 7"/></svg>
+                            </span>
                           </button>
-                        );
-                      })}
-                    </div>
+                        )}
+
+                        {/* Audio Language Option */}
+                        {languages && languages.length > 1 && (
+                          <button
+                            onClick={() => setActiveMenu('audio')}
+                            className="flex items-center justify-between w-full px-2.5 py-2 rounded-xl text-xs font-semibold text-gray-300 hover:bg-white/5 hover:text-white transition-all"
+                          >
+                            <span>Audio</span>
+                            <span className="flex items-center gap-1 text-[11px] text-gray-400 font-bold truncate max-w-[80px]">
+                              {languages.find(l => l.code === activeLang)?.label || activeLang}
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="w-3 h-3"><path d="M9 5l7 7-7 7"/></svg>
+                            </span>
+                          </button>
+                        )}
+
+                        {/* Speed Option */}
+                        <button
+                          onClick={() => setActiveMenu('speed')}
+                          className="flex items-center justify-between w-full px-2.5 py-2 rounded-xl text-xs font-semibold text-gray-300 hover:bg-white/5 hover:text-white transition-all"
+                        >
+                          <span>Speed</span>
+                          <span className="flex items-center gap-1 text-[11px] text-gray-400 font-bold">
+                            {playbackRate === 1 ? 'Normal' : `${playbackRate}x`}
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="w-3 h-3"><path d="M9 5l7 7-7 7"/></svg>
+                          </span>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Submenu: Quality */}
+                    {activeMenu === 'quality' && (
+                      <div className="flex flex-col gap-0.5">
+                        <button
+                          onClick={() => setActiveMenu('main')}
+                          className="flex items-center gap-1.5 text-xs font-bold text-gray-400 hover:text-white mb-2 px-1 py-1 w-full text-left"
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="w-3 h-3"><path d="M15 19l-7-7 7-7"/></svg>
+                          <span>Back</span>
+                        </button>
+                        <p className="text-[9px] font-black text-gray-500 uppercase tracking-wider mb-1 px-1.5">Select Quality</p>
+                        {qualities.map((q) => {
+                          const isActive = currentUrl === q.url;
+                          return (
+                            <button
+                              key={q.url}
+                              onClick={() => handleQualityChange(q.url)}
+                              className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                                isActive
+                                  ? 'bg-red-600 text-white shadow-md'
+                                  : 'text-gray-300 hover:bg-white/5 hover:text-white'
+                              }`}
+                            >
+                              {q.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Submenu: Audio Language */}
+                    {activeMenu === 'audio' && (
+                      <div className="flex flex-col gap-0.5 animate-fadeIn">
+                        <button
+                          onClick={() => setActiveMenu('main')}
+                          className="flex items-center gap-1.5 text-xs font-bold text-gray-400 hover:text-white mb-2 px-1 py-1 w-full text-left"
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="w-3 h-3"><path d="M15 19l-7-7 7-7"/></svg>
+                          <span>Back</span>
+                        </button>
+                        <p className="text-[9px] font-black text-gray-500 uppercase tracking-wider mb-1 px-1.5">Select Language</p>
+                        {languages.map((lang) => {
+                          const isActive = activeLang === lang.code;
+                          return (
+                            <button
+                              key={lang.code}
+                              onClick={() => {
+                                onLangChange(lang.code);
+                                setShowSettings(false);
+                              }}
+                              className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                                isActive
+                                  ? 'bg-red-600 text-white shadow-md'
+                                  : 'text-gray-300 hover:bg-white/5 hover:text-white'
+                              }`}
+                            >
+                              {lang.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Submenu: Playback Speed */}
+                    {activeMenu === 'speed' && (
+                      <div className="flex flex-col gap-0.5 animate-fadeIn">
+                        <button
+                          onClick={() => setActiveMenu('main')}
+                          className="flex items-center gap-1.5 text-xs font-bold text-gray-400 hover:text-white mb-2 px-1 py-1 w-full text-left"
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="w-3 h-3"><path d="M15 19l-7-7 7-7"/></svg>
+                          <span>Back</span>
+                        </button>
+                        <p className="text-[9px] font-black text-gray-500 uppercase tracking-wider mb-1 px-1.5">Playback Speed</p>
+                        {[0.5, 1, 1.25, 1.5, 2].map((rate) => {
+                          const isSelected = playbackRate === rate;
+                          return (
+                            <button
+                              key={rate}
+                              onClick={() => handleSpeedChange(rate)}
+                              className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                                isSelected
+                                  ? 'bg-red-600 text-white shadow-md'
+                                  : 'text-gray-300 hover:bg-white/5 hover:text-white'
+                              }`}
+                            >
+                              {rate === 1 ? 'Normal' : `${rate}x`}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

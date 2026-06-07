@@ -100,39 +100,13 @@ const VideoPlayer = ({ movieId, title, year, defaultLang = 'en' }) => {
               qualities={qualities}
               subtitles={subtitles}
               title={title}
+              languages={languages}
+              activeLang={activeLang}
+              onLangChange={handleLangChange}
             />
           </Suspense>
         )}
       </div>
-
-      {/* ── Audio Tracks Selector ── */}
-      {!loading && !error && languages && languages.length > 1 && (
-        <div className="flex flex-col gap-2 p-4 bg-white/[0.02] border border-white/5 rounded-2xl">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-gray-400">
-            <span className="w-1.5 h-3 bg-red-600 rounded-full"></span>
-            <span>Available Audio Tracks / Languages</span>
-          </div>
-          <div className="flex flex-wrap gap-2 mt-1">
-            {languages.map((lang) => {
-              const isActive = activeLang === lang.code;
-              return (
-                <button
-                  key={lang.code}
-                  onClick={() => handleLangChange(lang.code)}
-                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all duration-300 ${
-                    isActive
-                      ? 'bg-red-600 border-red-500 text-white shadow-lg shadow-red-600/30'
-                      : 'bg-white/[0.04] border-white/5 text-gray-400 hover:bg-white/[0.08] hover:text-white'
-                  }`}
-                >
-                  <span className="text-sm">🔊</span>
-                  <span>{lang.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
     </div>
   );
 };

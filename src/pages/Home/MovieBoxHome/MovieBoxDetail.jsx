@@ -10,7 +10,7 @@ import SEO from '../SEO';
 const VideoJsPlayer = lazy(() => import('../../../components/VideoJsPlayer'));
 
 // ── Inline VideoPlayer (reuses the logic from existing player) ────────────────
-function EmbeddedPlayer({ streamUrl, streamFormat, qualities = [], subtitles = [], title }) {
+function EmbeddedPlayer({ streamUrl, streamFormat, qualities = [], subtitles = [], title, languages = [], activeLang, onLangChange }) {
   const isDash = streamFormat === 'dash';
   const isHls  = streamFormat === 'hls';
 
@@ -31,12 +31,15 @@ function EmbeddedPlayer({ streamUrl, streamFormat, qualities = [], subtitles = [
         </div>
       }>
         <VideoJsPlayer
-          key={streamUrl}
+          key={`${streamUrl}-${activeLang}`}
           url={streamUrl}
           mimeType={mimeType}
           qualities={qualities}
           subtitles={subtitles}
           title={title}
+          languages={languages}
+          activeLang={activeLang}
+          onLangChange={onLangChange}
         />
       </Suspense>
     </div>
@@ -53,6 +56,12 @@ export default function MovieBoxDetail() {
   const [playing, setPlaying] = useState(false);
   const [season, setSeason] = useState(1);
   const [episode, setEpisode] = useState(1);
+  const [selectedLang, setSelectedLang] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('cinephile_pref_lang') || 'en';
+    }
+    return 'en';
+  });
 
   // Optimistically retrieve movie details from navigation state
   const stateMovie = location.state?.movie;
@@ -119,6 +128,8 @@ export default function MovieBoxDetail() {
     qualities,
     subtitles,
     subjectId,
+    languages,
+    activeLang,
   } = useMovieBoxStream({
     title: detail?.title ?? '',
     year: detail?.release_date ? String(detail.release_date).slice(0, 4) : '',
@@ -126,8 +137,16 @@ export default function MovieBoxDetail() {
     season,
     episode,
     subjectId: detail?.subjectId ?? null,
+    targetLang: selectedLang,
     enabled: playing && !!detail,
   });
+
+  const handleLangChange = useCallback((langCode) => {
+    setSelectedLang(langCode);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('cinephile_pref_lang', langCode);
+    }
+  }, []);
 
   const handlePlay = useCallback(() => setPlaying(true), []);
 
@@ -306,6 +325,9 @@ export default function MovieBoxDetail() {
                 qualities={qualities}
                 subtitles={subtitles}
                 title={isTV ? `${title} — S${season}E${episode}` : title}
+                languages={languages}
+                activeLang={activeLang}
+                onLangChange={handleLangChange}
               />
             )}
           </div>
