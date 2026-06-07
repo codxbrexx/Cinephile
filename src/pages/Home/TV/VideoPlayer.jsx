@@ -11,7 +11,7 @@ import { FaExclamationTriangle } from 'react-icons/fa';
 import { HiSparkles } from 'react-icons/hi2';
 import { useMovieBoxStream } from '../../../hooks/useMovieBoxStream';
 
-const ArtPlayerComponent = lazy(() => import('../../../components/ArtPlayerComponent'));
+const VideoJsPlayer = lazy(() => import('../../../components/VideoJsPlayer'));
 
 // ─── Loading skeleton ─────────────────────────────────────────────────────────
 function PlayerSkeleton() {
@@ -94,13 +94,14 @@ const VideoPlayer = ({ tvId, title, year, season = 1, episode = 1, defaultLang =
 
         {!loading && !error && streamUrl && (
           <Suspense fallback={<PlayerSkeleton />}>
-            <ArtPlayerComponent
+            <VideoJsPlayer
               key={`${streamUrl}-${season}-${episode}-${selectedLang}`}
               url={streamUrl}
               mimeType={mimeType}
               fallbackUrl={fallbackUrl}
               qualities={qualities}
               subtitles={subtitles}
+              title={`${title} — S${season}E${episode}`}
             />
           </Suspense>
         )}

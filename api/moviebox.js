@@ -590,7 +590,7 @@ function shapeSubjectDetail(slug, data) {
     dubs:         (data.dubs ?? []).map(d => ({
                     subjectId: d.subjectId, langName: d.lanName, langCode: d.lanCode, original: d.original,
                   })),
-    season_count: data.seasonNumbers ?? data.totalSeason ?? null,
+    season_count: data.seNum ?? data.seasonNumbers ?? data.totalSeason ?? null,
     has_resource: data.hasResource ?? false,
   };
 }

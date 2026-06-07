@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, lazy, Suspense } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { FaPlay, FaStar, FaChevronLeft, FaSpinner } from 'react-icons/fa';
 import { BiCalendar, BiTime, BiGlobe } from 'react-icons/bi';
@@ -7,86 +7,38 @@ import { useMovieBoxDetail } from '../../../hooks/useMovieBoxDetail';
 import { useMovieBoxStream } from '../../../hooks/useMovieBoxStream';
 import SEO from '../SEO';
 
+const VideoJsPlayer = lazy(() => import('../../../components/VideoJsPlayer'));
+
 // ── Inline VideoPlayer (reuses the logic from existing player) ────────────────
 function EmbeddedPlayer({ streamUrl, streamFormat, qualities = [], subtitles = [], title }) {
-  const [selectedQuality, setSelectedQuality] = useState(null);
-  const [selectedSub, setSelectedSub] = useState(null);
-
-  const activeUrl = selectedQuality?.url ?? streamUrl;
   const isDash = streamFormat === 'dash';
   const isHls  = streamFormat === 'hls';
 
-  if (!activeUrl) return null;
+  const mimeType = isDash
+    ? 'application/dash+xml'
+    : isHls
+      ? 'application/x-mpegURL'
+      : 'video/mp4';
+
+  if (!streamUrl) return null;
 
   return (
-    <div className="w-full rounded-2xl overflow-hidden bg-black shadow-2xl ring-1 ring-white/10">
-      {/* Main video */}
-      <div className="relative w-full" style={{ paddingBottom: '56.25%' }}>
-        <video
-          key={activeUrl}
-          src={(!isDash && !isHls) ? activeUrl : undefined}
-          controls
-          autoPlay
-          playsInline
-          className="absolute inset-0 w-full h-full bg-black"
-          style={{ outline: 'none' }}
-        >
-          {(!isDash && !isHls) && selectedSub && (
-            <track kind="subtitles" src={`/api/moviebox?action=subtitle&url=${encodeURIComponent(selectedSub.url)}`} default />
-          )}
-        </video>
-      </div>
-
-      {/* Controls bar */}
-      {(qualities.length > 1 || subtitles.length > 0) && (
-        <div className="bg-[#0d1117] border-t border-white/8 px-4 py-3 flex flex-wrap items-center gap-3">
-          {/* Quality picker */}
-          {qualities.length > 1 && (
-            <div className="flex items-center gap-2">
-              <MdHighQuality className="text-gray-400 text-base shrink-0" />
-              <div className="flex gap-1.5 flex-wrap">
-                {qualities.map((q, i) => (
-                  <button
-                    key={q.url + i}
-                    onClick={() => setSelectedQuality(q)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${
-                      (selectedQuality?.url ?? qualities.find(q2 => q2.default)?.url ?? qualities[0]?.url) === q.url
-                        ? 'bg-red-600 text-white'
-                        : 'bg-white/10 text-gray-300 hover:bg-white/15'
-                    }`}
-                  >
-                    {q.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Subtitle picker */}
-          {subtitles.length > 0 && (
-            <div className="flex items-center gap-2">
-              <span className="text-gray-400 text-[11px] font-semibold">CC</span>
-              <div className="flex gap-1.5 flex-wrap">
-                <button
-                  onClick={() => setSelectedSub(null)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${!selectedSub ? 'bg-red-600 text-white' : 'bg-white/10 text-gray-300 hover:bg-white/15'}`}
-                >
-                  Off
-                </button>
-                {subtitles.map((s, i) => (
-                  <button
-                    key={s.url + i}
-                    onClick={() => setSelectedSub(s)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${selectedSub?.url === s.url ? 'bg-red-600 text-white' : 'bg-white/10 text-gray-300 hover:bg-white/15'}`}
-                  >
-                    {s.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+    <div className="w-full aspect-video bg-black rounded-2xl overflow-hidden ring-1 ring-white/10 shadow-2xl relative">
+      <Suspense fallback={
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/95 gap-3 z-10">
+          <div className="w-10 h-10 rounded-full border-2 border-red-600/30 border-t-red-500 animate-spin" />
+          <p className="text-gray-400 text-xs animate-pulse">Loading player…</p>
         </div>
-      )}
+      }>
+        <VideoJsPlayer
+          key={streamUrl}
+          url={streamUrl}
+          mimeType={mimeType}
+          qualities={qualities}
+          subtitles={subtitles}
+          title={title}
+        />
+      </Suspense>
     </div>
   );
 }
@@ -122,6 +74,41 @@ export default function MovieBoxDetail() {
   const isTV = detail?.subjectType === 2;
   const seasonCount = detail?.season_count ?? 1;
   const type = isTV ? 'tv' : 'movie';
+
+  const [maxEpisodes, setMaxEpisodes] = useState(50);
+  const [loadingEpisodes, setLoadingEpisodes] = useState(false);
+
+  useEffect(() => {
+    if (!detail?.subjectId || !isTV) return;
+    let active = true;
+    setLoadingEpisodes(true);
+    fetch(`/api/moviebox?action=resources&id=${detail.subjectId}&se=${season}`)
+      .then(res => res.json())
+      .then(json => {
+        if (!active) return;
+        if (json.ok && Array.isArray(json.data)) {
+          const eps = json.data.map(r => Number(r.ep ?? r.episode)).filter(n => !isNaN(n) && n > 0);
+          const maxEp = eps.length > 0 ? Math.max(...eps) : 1;
+          setMaxEpisodes(maxEp);
+          if (episode > maxEp) {
+            setEpisode(1);
+          }
+        } else {
+          setMaxEpisodes(50);
+        }
+      })
+      .catch(err => {
+        console.error('Error fetching episodes:', err);
+        if (active) setMaxEpisodes(50);
+      })
+      .finally(() => {
+        if (active) setLoadingEpisodes(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [detail?.subjectId, season, isTV]);
 
   // Stream — starts when user hits Play
   const {
@@ -273,15 +260,17 @@ export default function MovieBoxDetail() {
             </div>
             <div className="flex items-center gap-2">
               <label className="text-gray-400 text-sm font-semibold">Episode</label>
-              {detailLoading && !detailApi ? (
-                <div className="h-8 w-24 rounded bg-white/5 animate-pulse" />
+              {(detailLoading && !detailApi) || loadingEpisodes ? (
+                <div className="h-8 w-24 rounded bg-white/5 animate-pulse flex items-center justify-center text-[10px] text-gray-500 font-bold">
+                  Loading...
+                </div>
               ) : (
                 <select
                   value={episode}
                   onChange={e => { setEpisode(Number(e.target.value)); setPlaying(false); }}
                   className="bg-[#1a1f2e] border border-white/15 text-white text-sm rounded-lg px-3 py-1.5 focus:outline-none focus:border-red-500"
                 >
-                  {Array.from({ length: 50 }, (_, i) => i + 1).map(ep => (
+                  {Array.from({ length: maxEpisodes }, (_, i) => i + 1).map(ep => (
                     <option key={ep} value={ep}>Episode {ep}</option>
                   ))}
                 </select>
@@ -316,7 +305,7 @@ export default function MovieBoxDetail() {
                 streamFormat={streamFormat}
                 qualities={qualities}
                 subtitles={subtitles}
-                title={title}
+                title={isTV ? `${title} — S${season}E${episode}` : title}
               />
             )}
           </div>
