@@ -269,12 +269,18 @@ html, body {
 
 /* Custom Native Player Cues & Animations */
 video::cue {
-  background-color: rgba(0, 0, 0, 0.75) !important;
+  background: transparent !important;
+  background-color: transparent !important;
   color: #ffffff !important;
-  font-family: 'Outfit', sans-serif !important;
-  font-size: 1.1em !important;
-  font-weight: 600 !important;
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.9) !important;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  font-size: 0.95em !important;
+  font-weight: 500 !important;
+  text-shadow: 0 0 4px #000, 0 0 4px #000, 0 1px 2px #000, 0 -1px 2px #000, 1px 0 2px #000, -1px 0 2px #000 !important;
+}
+
+/* Move native subtitle display container slightly up to avoid controls overlap */
+video::-webkit-media-text-track-display {
+  transform: translateY(-35px) !important;
 }
 
 @keyframes centerPop {
