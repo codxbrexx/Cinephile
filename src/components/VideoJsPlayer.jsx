@@ -65,6 +65,7 @@ export default function VideoJsPlayer({
     // Save playback position and state when source changes
     const prevTime = video.currentTime;
     const wasPlaying = !video.paused;
+    const shouldPlay = prevTime === 0 || wasPlaying;
 
     // Clean up existing players
     if (hlsRef.current) {
@@ -88,7 +89,7 @@ export default function VideoJsPlayer({
     if (isDash) {
       import('dashjs').then(({ MediaPlayer }) => {
         const player = MediaPlayer().create();
-        player.initialize(video, currentUrl, wasPlaying);
+        player.initialize(video, currentUrl, shouldPlay);
         dashRef.current = player;
       }).catch(err => {
         console.error('Error loading dashjs:', err);
@@ -107,12 +108,12 @@ export default function VideoJsPlayer({
 
           hls.on(Hls.Events.MANIFEST_PARSED, () => {
             if (prevTime > 0) video.currentTime = prevTime;
-            if (wasPlaying) video.play().catch(() => {});
+            if (shouldPlay) video.play().catch(() => {});
           });
         } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
           video.src = currentUrl;
           if (prevTime > 0) video.currentTime = prevTime;
-          if (wasPlaying) video.play().catch(() => {});
+          if (shouldPlay) video.play().catch(() => {});
         }
       }).catch(err => {
         console.error('Error loading hls.js:', err);
@@ -122,7 +123,7 @@ export default function VideoJsPlayer({
       video.src = currentUrl;
       video.load();
       if (prevTime > 0) video.currentTime = prevTime;
-      if (wasPlaying) video.play().catch(() => {});
+      if (shouldPlay) video.play().catch(() => {});
     }
 
     if (onReady) {
@@ -423,6 +424,7 @@ export default function VideoJsPlayer({
       {/* ── HTML5 Native Video Tag ── */}
       <video
         ref={videoRef}
+        autoPlay
         onClick={handleVideoClick}
         onTimeUpdate={handleTimeUpdate}
         onDurationChange={handleLoadedMetadata}

@@ -80,6 +80,14 @@ export default function MovieBoxDetail() {
     badge: stateMovie.badge,
   } : null);
 
+  const [activeSubjectId, setActiveSubjectId] = useState(null);
+
+  useEffect(() => {
+    if (detail?.subjectId) {
+      setActiveSubjectId(detail.subjectId);
+    }
+  }, [detail?.subjectId]);
+
   const isTV = detail?.subjectType === 2;
   const seasonCount = detail?.season_count ?? 1;
   const type = isTV ? 'tv' : 'movie';
@@ -128,25 +136,37 @@ export default function MovieBoxDetail() {
     qualities,
     subtitles,
     subjectId,
-    languages,
-    activeLang,
   } = useMovieBoxStream({
     title: detail?.title ?? '',
     year: detail?.release_date ? String(detail.release_date).slice(0, 4) : '',
     type,
     season,
     episode,
-    subjectId: detail?.subjectId ?? null,
+    subjectId: activeSubjectId || detail?.subjectId || null,
     targetLang: selectedLang,
     enabled: playing && !!detail,
   });
 
+  const languages = detail?.dubs?.map(d => ({
+    code: d.langCode,
+    label: d.langName
+  })) || [];
+
+  const activeLang = detail?.dubs?.find(d => String(d.subjectId) === String(activeSubjectId || detail?.subjectId))?.langCode || selectedLang;
+
   const handleLangChange = useCallback((langCode) => {
     setSelectedLang(langCode);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('cinephile_pref_lang', langCode);
+    const dub = detail?.dubs?.find(d => d.langCode === langCode);
+    if (dub && dub.subjectId) {
+      setActiveSubjectId(dub.subjectId);
+      // Update URL search params
+      const params = new URLSearchParams(window.location.search);
+      params.set('sid', dub.subjectId);
+      navigate({
+        search: `?${params.toString()}`
+      }, { replace: true });
     }
-  }, []);
+  }, [detail?.dubs, navigate]);
 
   const handlePlay = useCallback(() => setPlaying(true), []);
 
@@ -354,14 +374,25 @@ export default function MovieBoxDetail() {
           <div className="mb-8">
             <h2 className="text-white text-[15px] font-bold mb-2">Available Languages</h2>
             <div className="flex flex-wrap gap-2">
-              {detail.dubs.map(d => (
-                <span
-                  key={d.subjectId ?? d.langCode}
-                  className="px-3 py-1 rounded-full bg-white/10 border border-white/10 text-gray-300 text-[12px] font-medium"
-                >
-                  {d.langName}{d.original ? ' ✦' : ''}
-                </span>
-              ))}
+              {detail.dubs.map(d => {
+                const isActive = String(d.subjectId) === String(activeSubjectId || detail?.subjectId);
+                return (
+                  <button
+                    key={d.subjectId ?? d.langCode}
+                    onClick={() => {
+                      handleLangChange(d.langCode);
+                      setPlaying(true); // Start playback automatically on switch!
+                    }}
+                    className={`px-3.5 py-1.5 rounded-full border text-[12px] font-semibold transition-all duration-300 ${
+                      isActive
+                        ? 'bg-red-600 border-red-500 text-white shadow-lg shadow-red-600/30'
+                        : 'bg-white/5 border-white/5 text-gray-400 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    {d.langName}{d.original ? ' ✦' : ''}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
