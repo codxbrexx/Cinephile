@@ -11,8 +11,6 @@ const NAV_ITEMS = [
   { id: 'movies', label: 'Movies' },
   { id: 'series', label: 'TV Shows' },
   { id: 'anime', label: 'Anime' },
-  { id: 'watchlist', label: 'Watchlist' },
-  { id: 'search', label: 'Search' },
 ];
 
 const getCachedUser = () => {
