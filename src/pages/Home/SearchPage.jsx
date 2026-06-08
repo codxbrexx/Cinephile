@@ -83,6 +83,12 @@ export default function SearchPage() {
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
   const [mediaType, setMediaType] = useState('all'); // 'all' | 'movie' | 'tv'
 
+  // Keep state synced with URL search parameter changes (e.g. from Header search bar)
+  const urlQuery = searchParams.get('q') || '';
+  useEffect(() => {
+    setQuery(urlQuery);
+  }, [urlQuery]);
+
   // Results state
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -241,17 +247,23 @@ export default function SearchPage() {
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-      className="min-h-screen bg-[#070b14] text-white px-4 sm:px-8 pt-6 pb-24"
+      className="min-h-screen bg-[#070b14] text-white pb-24"
     >
       <SEO
         title={debouncedQuery ? `"${debouncedQuery}" - Search Results` : 'Search Movies & TV Shows'}
         description={debouncedQuery ? `Search results for "${debouncedQuery}" on Cinephile.` : 'Search movies and TV shows on Cinephile.'}
       />
 
-      <h1 className="text-3xl font-black mb-6 tracking-tight">Search</h1>
+      {/* Atmospheric gradient top — extends behind the transparent header */}
+      <div className="relative pt-28 pb-8 px-4 sm:px-8">
+        <div className="absolute inset-0 bg-gradient-to-b from-red-950/20 via-red-950/5 to-[#070b14] pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-r from-red-900/10 via-transparent to-transparent pointer-events-none" />
+        <h1 className="relative text-3xl font-black tracking-tight">Search</h1>
+      </div>
 
-      {/* Search Bar Input */}
-      <div className="flex flex-col sm:flex-row gap-4 items-stretch sm:items-center max-w-4xl mb-8">
+      <div className="px-4 sm:px-8">
+        {/* Search Bar Input */}
+        <div className="flex flex-col sm:flex-row gap-4 items-stretch sm:items-center max-w-4xl mb-8">
         <div className="relative flex-1">
           <FaSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none" />
           <input
@@ -378,6 +390,7 @@ export default function SearchPage() {
           </motion.div>
         )}
       </AnimatePresence>
+      </div>
     </motion.div>
   );
 }

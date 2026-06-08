@@ -3,7 +3,7 @@ import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-
 import { BiUpArrowAlt, BiHomeAlt, BiMoviePlay, BiTv, BiSearch, BiBookmark } from 'react-icons/bi';
 import { FaUserCircle, FaSignOutAlt } from 'react-icons/fa';
 import { SiCrunchyroll } from 'react-icons/si';
-import Sidebar from './Sidebar';
+import Header from './Header';
 import { buildBrowsePath, getCategoryBySlug } from './urlFilters';
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { auth } from "../../firebase";
@@ -135,11 +135,9 @@ function ParentComponent() {
 
   return (
     <div className="min-h-screen relative text-white">
-      <Sidebar
+      <Header
         activePage={activePage}
         onNavigate={handleNavigation}
-        selectedGenreId={selectedGenreId}
-        onGenreSelect={handleGenreSelect}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
       />
 
@@ -154,7 +152,7 @@ function ParentComponent() {
       )}
 
       {/* Page content */}
-      <div className="md:pl-[84px] pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
+      <div className="transition-all duration-300 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0 pt-0">
         <Outlet />
 
         {/* Footer — home page only */}

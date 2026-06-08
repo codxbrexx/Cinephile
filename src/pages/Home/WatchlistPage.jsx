@@ -21,23 +21,23 @@ function WatchlistPage() {
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-      className="min-h-screen bg-black text-white px-4 sm:px-8 pt-0 md:pt-10 pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-16"
+      className="min-h-screen bg-[#070b14] text-white pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-16"
     >
       <SEO title="My Watchlist - Cinephile" description="View your saved movies and TV shows." />
 
-      {/* Mobile-aware sticky top bar */}
-      <div className="sticky top-0 z-40 -mx-4 sm:-mx-8 px-4 sm:px-8 pt-[calc(env(safe-area-inset-top)+0.75rem)] md:pt-0 pb-3 md:pb-0 backdrop-blur-md bg-black/80 md:bg-transparent border-b border-white/[0.06] md:border-none mb-4 md:mb-0">
-        <div className="flex items-center gap-3 md:hidden">
+      {/* Atmospheric gradient top — extends behind the transparent header */}
+      <div className="relative pt-28 pb-8 px-4 sm:px-8">
+        <div className="absolute inset-0 bg-gradient-to-b from-red-950/20 via-red-950/5 to-[#070b14] pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-r from-red-900/10 via-transparent to-transparent pointer-events-none" />
+        
+        {/* Page Heading */}
+        <div className="relative flex items-center gap-3">
           <span className="w-1.5 h-8 bg-red-600 rounded-full inline-block shadow-[0_0_10px_rgba(220,38,38,0.5)]" />
-          <h1 className="text-2xl font-bold tracking-tight">My Watchlist</h1>
+          <h1 className="text-2xl md:text-3xl font-black tracking-tight">My Watchlist</h1>
         </div>
       </div>
 
-      {/* Desktop heading */}
-      <div className="hidden md:flex items-center gap-3 mb-6">
-        <span className="w-1.5 h-8 bg-red-600 rounded-full inline-block shadow-[0_0_10px_rgba(220,38,38,0.5)]" />
-        <h1 className="text-3xl font-bold tracking-tight">My Watchlist</h1>
-      </div>
+      <div className="px-4 sm:px-8">
 
       {/* Not logged in */}
       {!loading && !user && (
@@ -162,6 +162,7 @@ function WatchlistPage() {
           </AnimatePresence>
         </motion.div>
       )}
+      </div>
     </motion.div>
   );
 }
