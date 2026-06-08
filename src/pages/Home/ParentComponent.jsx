@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { BiUpArrowAlt, BiHomeAlt, BiMoviePlay, BiTv, BiSearch, BiBookmark } from 'react-icons/bi';
 import { FaUserCircle, FaSignOutAlt } from 'react-icons/fa';
+import { SiCrunchyroll } from 'react-icons/si';
 import Sidebar from './Sidebar';
 import { buildBrowsePath, getCategoryBySlug } from './urlFilters';
 import { onAuthStateChanged, signOut } from "firebase/auth";
@@ -42,6 +43,7 @@ function ParentComponent() {
     location.pathname === '/'                       ? 'home'
     : location.pathname.startsWith('/movies')       ? 'movies'
     : location.pathname.startsWith('/series')       ? 'series'
+    : location.pathname.startsWith('/anime')        ? 'anime'
     : location.pathname.startsWith('/search')       ? 'search'
     : location.pathname.startsWith('/watchlist')    ? 'watchlist'
     : location.pathname.startsWith('/movie/')       ? 'movies'
@@ -50,6 +52,7 @@ function ParentComponent() {
     : location.pathname === '/moviebox'             ? 'home'
     : location.pathname.startsWith('/moviebox/movies') ? 'movies'
     : location.pathname.startsWith('/moviebox/tv')  ? 'series'
+    : location.pathname.startsWith('/moviebox/anime') ? 'anime'
     : location.pathname.startsWith('/moviebox/')    ? 'home'
     : 'home';
 
@@ -120,6 +123,7 @@ function ParentComponent() {
     if (page === 'home' || page === 'moviebox')             navigate('/');
     else if (page === 'movies' || page === 'moviebox-movies') navigate('/movies');
     else if (page === 'series' || page === 'moviebox-tv')     navigate('/series');
+    else if (page === 'anime' || page === 'moviebox-anime')   navigate('/anime');
     else                                                    navigate(`/${page}`);
   };
 
@@ -175,6 +179,7 @@ function ParentComponent() {
           { id: 'home',   icon: BiHomeAlt,   label: 'Home'    },
           { id: 'movies', icon: BiMoviePlay, label: 'Movies'  },
           { id: 'series', icon: BiTv,        label: 'TV'      },
+          { id: 'anime',  icon: SiCrunchyroll, label: 'Anime' },
           { id: 'search', icon: BiSearch,    label: 'Search'  },
           { id: 'watchlist', icon: BiBookmark, label: 'Watchlist' },
         ].map(({ id, icon: Icon, label }) => {

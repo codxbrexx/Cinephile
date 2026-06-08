@@ -482,7 +482,8 @@ const TAB_ID_MAP = {
   'tvseries':  5,
   'series':    5,
   'tvshow':    5,
-  'animation': 3,
+  'animation': 8,
+  'anime':     8,
 };
 
 async function handleTabContent(tabId = '0') {

@@ -9,6 +9,7 @@ import {
 } from 'react-icons/bi';
 import { FaPlay, FaSignOutAlt, FaUserCircle, FaFire } from 'react-icons/fa';
 import { MdMovieFilter } from 'react-icons/md';
+import { SiCrunchyroll } from 'react-icons/si';
 import { GENRES, SPECIAL_CATEGORIES } from './tmdb';
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { auth } from "../../firebase";
@@ -18,6 +19,7 @@ const NAV_ITEMS = [
   { id: 'home', icon: BiHomeAlt, action: 'navigate', label: 'Home' },
   { id: 'movies', icon: BiMoviePlay, action: 'navigate', label: 'Movies' },
   { id: 'series', icon: BiTv, action: 'navigate', label: 'TV Shows' },
+  { id: 'anime', icon: SiCrunchyroll, action: 'navigate', label: 'Anime' },
   { id: 'watchlist', icon: BiBookmark, action: 'navigate', label: 'Watchlist' },
 ];
 // Read cached auth flag from localStorage for instant render
@@ -49,7 +51,7 @@ function Sidebar({ activePage, onNavigate, selectedGenreId, onGenreSelect, onOpe
     }
   };
 
-  const ACTIVE_MAP = { search: 'search', movies: 'movies', series: 'series', watchlist: 'watchlist', home: 'home' };
+  const ACTIVE_MAP = { search: 'search', movies: 'movies', series: 'series', anime: 'anime', watchlist: 'watchlist', home: 'home' };
   const activeId = ACTIVE_MAP[activePage] ?? 'home';
 
   const showCategories = false;

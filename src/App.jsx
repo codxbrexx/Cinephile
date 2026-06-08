@@ -16,6 +16,7 @@ import AuthActionPage from './pages/Home/AuthActionPage';
 import MovieBoxHomePage from './pages/Home/MovieBoxHome/MovieBoxHomePage';
 import MovieBoxMoviesPage from './pages/Home/MovieBoxHome/MovieBoxMoviesPage';
 import MovieBoxTVPage from './pages/Home/MovieBoxHome/MovieBoxTVPage';
+import MovieBoxAnimePage from './pages/Home/MovieBoxHome/MovieBoxAnimePage';
 import MovieBoxDetail from './pages/Home/MovieBoxHome/MovieBoxDetail';
 
 function App() {
@@ -26,6 +27,7 @@ function App() {
           <Route index element={<MovieBoxHomePage />} />
           <Route path="/movies" element={<MovieBoxMoviesPage />} />
           <Route path="/series" element={<MovieBoxTVPage />} />
+          <Route path="/anime" element={<MovieBoxAnimePage />} />
           <Route path="/movies/watch/:slug" element={<MovieDetails />} />
           <Route path="/series/watch/:slug" element={<TvDetails />} />
           <Route path="/search" element={<SearchPage />} />
@@ -38,6 +40,7 @@ function App() {
           <Route path="/moviebox" element={<MovieBoxHomePage />} />
           <Route path="/moviebox/movies" element={<MovieBoxMoviesPage />} />
           <Route path="/moviebox/tv" element={<MovieBoxTVPage />} />
+          <Route path="/moviebox/anime" element={<MovieBoxAnimePage />} />
           <Route path="/watch/:slug" element={<MovieBoxDetail />} />
           <Route path="/moviebox/watch/:slug" element={<MovieBoxDetail />} />
           {/* Legacy detail URLs (auto-canonicalized in page components) */}
