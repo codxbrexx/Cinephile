@@ -524,7 +524,7 @@ const TvDetails = ({ tvId: tvIdProp }) => {
 
         {/* Hero Content */}
         <div className="relative z-10 w-full max-w-7xl mx-auto px-6 md:px-12 flex flex-col md:flex-row items-end gap-8 lg:gap-14">
-          
+
           {/* Poster */}
           {tv.poster_path && (
             <div className="hidden md:block shrink-0 z-10">
@@ -555,28 +555,27 @@ const TvDetails = ({ tvId: tvIdProp }) => {
             </div>
 
             {(tv.genres ?? []).length > 0 && (
-               <div className="flex flex-wrap gap-2 mb-6">
-                 {(tv.genres ?? []).map(g => (
-                   <span key={g.id} className="bg-white/10 hover:bg-white/20 transition-colors backdrop-blur-md border border-white/10 px-3 py-1 rounded-full text-xs font-semibold text-gray-200 shadow-sm">
-                     {g.name}
-                   </span>
-                 ))}
-               </div>
+              <div className="flex flex-wrap gap-2 mb-6">
+                {(tv.genres ?? []).map(g => (
+                  <span key={g.id} className="bg-white/10 hover:bg-white/20 transition-colors backdrop-blur-md border border-white/10 px-3 py-1 rounded-full text-xs font-semibold text-gray-200 shadow-sm">
+                    {g.name}
+                  </span>
+                ))}
+              </div>
             )}
 
             {/* Actions */}
             <div className="flex flex-wrap gap-4 mb-6">
-               <button
-                 onClick={toggleWatchlist}
-                 className={`flex items-center gap-2 backdrop-blur-md text-white font-bold px-6 py-3 rounded-xl transition-all active:scale-[0.98] ${
-                   inWatchlist 
-                     ? 'bg-red-600/20 hover:bg-red-600/30 border border-red-500/50' 
-                     : 'bg-white/10 hover:bg-white/20 border border-white/10'
-                 }`}
-               >
-                 <FaBookmark className={inWatchlist ? "text-red-400" : ""} /> 
-                 {inWatchlist ? "Remove from Watchlist" : "Add to Watchlist"}
-               </button>
+              <button
+                onClick={toggleWatchlist}
+                className={`flex items-center gap-2 backdrop-blur-md text-white font-bold px-6 py-3 rounded-xl transition-all active:scale-[0.98] ${inWatchlist
+                    ? 'bg-red-600/20 hover:bg-red-600/30 border border-red-500/50'
+                    : 'bg-white/10 hover:bg-white/20 border border-white/10'
+                  }`}
+              >
+                <FaBookmark className={inWatchlist ? "text-red-400" : ""} />
+                {inWatchlist ? "Remove from Watchlist" : "Add to Watchlist"}
+              </button>
             </div>
 
             {overview && (
@@ -603,7 +602,7 @@ const TvDetails = ({ tvId: tvIdProp }) => {
         <div className="relative mb-6">
           {/* Subtle Video Player Glow Backdrop */}
           <div className="absolute -inset-1 bg-gradient-to-r from-red-600/30 to-blue-600/30 blur-2xl opacity-50 z-0 rounded-2xl md:rounded-[2rem]"></div>
-          
+
           <div className="relative z-10 bg-[#0f1117]/80 backdrop-blur-xl border border-white/5 rounded-2xl md:rounded-[2rem] p-2 md:p-4 shadow-2xl ring-1 ring-white/5">
             {playingSeason !== null && playingEpisode !== null ? (
               <MemoizedVideoPlayer
@@ -621,36 +620,36 @@ const TvDetails = ({ tvId: tvIdProp }) => {
               </div>
             )}
 
-          
-          {/* Controls */}
-          {playingSeason !== null && playingEpisode !== null && sortedEpisodes.length > 1 && (
-            <div className="flex items-center justify-between mt-4 px-2 mb-2 gap-3">
-              <button
-                onClick={() => jumpEpisode(-1)}
-                disabled={activeEpisodeIndex <= 0}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/[0.05] border border-white/[0.1] text-gray-300 hover:text-white hover:bg-white/[0.10] disabled:opacity-30 disabled:cursor-not-allowed transition-all duration-200 text-sm font-semibold"
-              >
-                <FaStepBackward className="text-xs" />
-                Prev
-              </button>
 
-              <span className="text-xs text-gray-400 font-semibold tracking-wide hidden sm:block truncate text-center max-w-sm">
-                S{String(playingSeason).padStart(2, '0')} · E{String(playingEpisode).padStart(2, '0')}
-                {activeEpisodeIndex >= 0 && sortedEpisodes[activeEpisodeIndex]?.name
-                  ? ` — ${sortedEpisodes[activeEpisodeIndex].name}`
-                  : ''}
-              </span>
+            {/* Controls */}
+            {playingSeason !== null && playingEpisode !== null && sortedEpisodes.length > 1 && (
+              <div className="flex items-center justify-between mt-4 px-2 mb-2 gap-3">
+                <button
+                  onClick={() => jumpEpisode(-1)}
+                  disabled={activeEpisodeIndex <= 0}
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/[0.05] border border-white/[0.1] text-gray-300 hover:text-white hover:bg-white/[0.10] disabled:opacity-30 disabled:cursor-not-allowed transition-all duration-200 text-sm font-semibold"
+                >
+                  <FaStepBackward className="text-xs" />
+                  Prev
+                </button>
 
-              <button
-                onClick={() => jumpEpisode(1)}
-                disabled={activeEpisodeIndex < 0 || activeEpisodeIndex >= sortedEpisodes.length - 1}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600/90 hover:bg-red-500 border border-red-500/50 text-white disabled:opacity-30 disabled:cursor-not-allowed transition-all duration-200 text-sm font-semibold shadow-[0_0_15px_rgba(220,38,38,0.2)]"
-              >
-                Next
-                <FaStepForward className="text-xs" />
-              </button>
-            </div>
-          )}
+                <span className="text-xs text-gray-400 font-semibold tracking-wide hidden sm:block truncate text-center max-w-sm">
+                  S{String(playingSeason).padStart(2, '0')} · E{String(playingEpisode).padStart(2, '0')}
+                  {activeEpisodeIndex >= 0 && sortedEpisodes[activeEpisodeIndex]?.name
+                    ? ` — ${sortedEpisodes[activeEpisodeIndex].name}`
+                    : ''}
+                </span>
+
+                <button
+                  onClick={() => jumpEpisode(1)}
+                  disabled={activeEpisodeIndex < 0 || activeEpisodeIndex >= sortedEpisodes.length - 1}
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600/90 hover:bg-red-500 border border-red-500/50 text-white disabled:opacity-30 disabled:cursor-not-allowed transition-all duration-200 text-sm font-semibold shadow-[0_0_15px_rgba(220,38,38,0.2)]"
+                >
+                  Next
+                  <FaStepForward className="text-xs" />
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -678,8 +677,8 @@ const TvDetails = ({ tvId: tvIdProp }) => {
           </p>
         </div>
       </div>
-     
-          
+
+
       {/* ── EPISODES SELECTOR ── */}
       {allSeasons.length > 0 && (
         <div className="max-w-7xl mx-auto px-4 sm:px-6 md:px-12 pb-16">
@@ -777,12 +776,12 @@ const TvDetails = ({ tvId: tvIdProp }) => {
                           ringColor: '#dc2626',
                           boxShadow: '0 10px 30px rgba(220,38,38,0.3)',
                         } : {
-                           ringWidth: '1px',
-                           ringColor: 'rgba(255,255,255,0.1)'
+                          ringWidth: '1px',
+                          ringColor: 'rgba(255,255,255,0.1)'
                         }}
                       >
                         <div className={`absolute inset-0 border-2 rounded-2xl pointer-events-none z-20 ${isPlaying ? 'border-red-500' : 'border-white/5 group-hover:border-white/20'} transition-colors`}></div>
-                        
+
                         {/* Thumbnail */}
                         <div className="relative w-full aspect-video bg-[#0d1117] overflow-hidden">
                           {ep.still_path ? (
@@ -856,7 +855,7 @@ const TvDetails = ({ tvId: tvIdProp }) => {
               <span className="w-1.5 h-6 bg-red-500 rounded-full inline-block"></span>
               More Like This
             </h3>
-            
+
             <div
               ref={relatedListRef}
               onMouseDown={onRelatedMouseDown}
@@ -903,7 +902,7 @@ const TvDetails = ({ tvId: tvIdProp }) => {
           </div>
         </div>
       </footer>
-      
+
       {/* Auth Modal Form */}
       <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} />
     </div>

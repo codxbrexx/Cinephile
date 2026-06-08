@@ -18,19 +18,19 @@ import { useWatchlist } from "../../../context/WatchlistContext";
 const MemoizedVideoPlayer = memo(VideoPlayer);
 
 const BACKDROP = "https://image.tmdb.org/t/p/original";
-const POSTER   = "https://image.tmdb.org/t/p/w500";
+const POSTER = "https://image.tmdb.org/t/p/w500";
 
 const MovieDetails = ({ movieId: movieIdProp }) => {
   const { slug } = useParams();
   const location = useLocation();
   const movieId = movieIdProp ?? getIdFromDetailSlug(slug);
   const navigate = useNavigate();
-  const [movie,        setMovie]        = useState(null);
-  const [loading,      setLoading]      = useState(true);
-  const [error,        setError]        = useState(null);
-  const [retrying,     setRetrying]     = useState(false);
+  const [movie, setMovie] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [retrying, setRetrying] = useState(false);
   const [showOverview, setShowOverview] = useState(false);
-  const [related,      setRelated]      = useState([]);
+  const [related, setRelated] = useState([]);
   const [isDraggingRelated, setIsDraggingRelated] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const { user, watchlistIds, toggleWatchlist: ctxToggleWatchlist } = useWatchlist();
@@ -198,10 +198,10 @@ const MovieDetails = ({ movieId: movieIdProp }) => {
 
   if (!movie) return null;
 
-  const year     = movie.release_date?.slice(0, 4);
-  const runtime  = formatRuntime(movie.runtime);
-  const rating   = movie.vote_average > 0 ? movie.vote_average.toFixed(1) : null;
-  const genres   = (movie.genres ?? []).slice(0, 4);
+  const year = movie.release_date?.slice(0, 4);
+  const runtime = formatRuntime(movie.runtime);
+  const rating = movie.vote_average > 0 ? movie.vote_average.toFixed(1) : null;
+  const genres = (movie.genres ?? []).slice(0, 4);
   const overview = movie.overview ?? "";
   const truncated = overview.length > 280 && !showOverview
     ? overview.slice(0, 280) + "…"
@@ -220,8 +220,8 @@ const MovieDetails = ({ movieId: movieIdProp }) => {
           movie.backdrop_path
             ? `https://image.tmdb.org/t/p/w1280${movie.backdrop_path}`
             : movie.poster_path
-            ? `https://image.tmdb.org/t/p/w780${movie.poster_path}`
-            : undefined
+              ? `https://image.tmdb.org/t/p/w780${movie.poster_path}`
+              : undefined
         }
         type="video.movie"
         jsonLd={{
@@ -275,7 +275,7 @@ const MovieDetails = ({ movieId: movieIdProp }) => {
 
         {/* Hero Content */}
         <div className="relative z-10 w-full max-w-7xl mx-auto px-6 md:px-12 flex flex-col md:flex-row items-end gap-8 lg:gap-14">
-          
+
           {/* Poster (Desktop) */}
           {movie.poster_path && (
             <div className="hidden md:block shrink-0 z-10">
@@ -306,28 +306,27 @@ const MovieDetails = ({ movieId: movieIdProp }) => {
             </div>
 
             {genres.length > 0 && (
-               <div className="flex flex-wrap gap-2 mb-6">
-                 {genres.map(g => (
-                   <span key={g.id} className="bg-white/10 hover:bg-white/20 transition-colors backdrop-blur-md border border-white/10 px-3 py-1 rounded-full text-xs font-semibold text-gray-200 shadow-sm">
-                     {g.name}
-                   </span>
-                 ))}
-               </div>
+              <div className="flex flex-wrap gap-2 mb-6">
+                {genres.map(g => (
+                  <span key={g.id} className="bg-white/10 hover:bg-white/20 transition-colors backdrop-blur-md border border-white/10 px-3 py-1 rounded-full text-xs font-semibold text-gray-200 shadow-sm">
+                    {g.name}
+                  </span>
+                ))}
+              </div>
             )}
 
             {/* Actions */}
             <div className="flex flex-wrap gap-4 mb-6">
-               <button
-                 onClick={toggleWatchlist}
-                 className={`flex items-center gap-2 backdrop-blur-md text-white font-bold px-6 py-3 rounded-xl transition-all active:scale-[0.98] ${
-                   inWatchlist 
-                     ? 'bg-red-600/20 hover:bg-red-600/30 border border-red-500/50' 
-                     : 'bg-white/10 hover:bg-white/20 border border-white/10'
-                 }`}
-               >
-                 <FaBookmark className={inWatchlist ? "text-red-400" : ""} /> 
-                 {inWatchlist ? "Remove from Watchlist" : "Add to Watchlist"}
-               </button>
+              <button
+                onClick={toggleWatchlist}
+                className={`flex items-center gap-2 backdrop-blur-md text-white font-bold px-6 py-3 rounded-xl transition-all active:scale-[0.98] ${inWatchlist
+                    ? 'bg-red-600/20 hover:bg-red-600/30 border border-red-500/50'
+                    : 'bg-white/10 hover:bg-white/20 border border-white/10'
+                  }`}
+              >
+                <FaBookmark className={inWatchlist ? "text-red-400" : ""} />
+                {inWatchlist ? "Remove from Watchlist" : "Add to Watchlist"}
+              </button>
             </div>
 
             {overview && (
@@ -351,12 +350,12 @@ const MovieDetails = ({ movieId: movieIdProp }) => {
 
       {/* ── PLAYER & EXTRA CONTENT ── */}
       <div className="relative z-20 max-w-7xl mx-auto px-4 sm:px-6 md:px-12 -mt-4 md:-mt-10 mb-20">
-        
+
         {/* Video Player Container */}
         <div className="relative">
           {/* Subtle Video Player Glow Backdrop */}
           <div className="absolute -inset-1 bg-gradient-to-r from-red-600/30 to-blue-600/30 blur-2xl opacity-50 z-0 rounded-2xl md:rounded-[2rem]"></div>
-          
+
           <div className="relative z-10 bg-[#0f1117]/80 backdrop-blur-xl border border-white/5 rounded-2xl md:rounded-[2rem] p-2 md:p-4 shadow-2xl mb-6 ring-1 ring-white/5">
             <MemoizedVideoPlayer key={movieId} movieId={movieId} title={movie.title} year={movie.release_date?.slice(0, 4)} defaultLang={location.state?.targetLang || 'en'} />
           </div>
@@ -396,7 +395,7 @@ const MovieDetails = ({ movieId: movieIdProp }) => {
               <span className="w-1.5 h-6 bg-red-500 rounded-full inline-block"></span>
               More Like This
             </h3>
-            
+
             <div
               ref={relatedListRef}
               onMouseDown={onRelatedMouseDown}
@@ -443,7 +442,7 @@ const MovieDetails = ({ movieId: movieIdProp }) => {
           </div>
         </div>
       </footer>
-      
+
       {/* Auth Modal Form */}
       <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} />
     </div>

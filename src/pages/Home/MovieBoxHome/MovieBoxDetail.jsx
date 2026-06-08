@@ -12,7 +12,7 @@ const VideoJsPlayer = lazy(() => import('../../../components/VideoJsPlayer'));
 // ── Inline VideoPlayer (reuses the logic from existing player) ────────────────
 function EmbeddedPlayer({ streamUrl, streamFormat, fallbackUrl, qualities = [], subtitles = [], title, languages = [], activeLang, onLangChange }) {
   const isDash = streamFormat === 'dash';
-  const isHls  = streamFormat === 'hls';
+  const isHls = streamFormat === 'hls';
 
   const mimeType = isDash
     ? 'application/dash+xml'
@@ -386,11 +386,10 @@ export default function MovieBoxDetail() {
                       handleLangChange(d.langCode);
                       setPlaying(true); // Start playback automatically on switch!
                     }}
-                    className={`px-3.5 py-1.5 rounded-full border text-[12px] font-semibold transition-all duration-300 ${
-                      isActive
+                    className={`px-3.5 py-1.5 rounded-full border text-[12px] font-semibold transition-all duration-300 ${isActive
                         ? 'bg-red-600 border-red-500 text-white shadow-lg shadow-red-600/30'
                         : 'bg-white/5 border-white/5 text-gray-400 hover:bg-white/10 hover:text-white'
-                    }`}
+                      }`}
                   >
                     {d.langName}{d.original ? ' ✦' : ''}
                   </button>
