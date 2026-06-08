@@ -125,7 +125,7 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
       }`}
     >
       {/* Left side: Logo & Navigation Links */}
-      <div className="flex items-center gap-6 lg:gap-8">
+      <div className="flex items-center gap-10 md:gap-14 lg:gap-16">
         {/* Logo */}
         <button
           onClick={() => onNavigate('home')}
@@ -138,7 +138,7 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
         </button>
 
         {/* Navigation items (Desktop only) */}
-        <nav className="hidden md:flex items-center gap-5 lg:gap-7">
+        <nav className="hidden md:flex items-center gap-6 lg:gap-8">
           {NAV_ITEMS.map(({ id, label }) => {
             const isActive = activePage === id;
             return (
