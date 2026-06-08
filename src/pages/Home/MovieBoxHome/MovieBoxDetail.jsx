@@ -231,14 +231,6 @@ export default function MovieBoxDetail() {
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-[#070b14] via-transparent to-black/20" />
 
-        {/* Back button */}
-        <button
-          onClick={() => navigate(-1)}
-          className="absolute top-4 left-4 z-10 flex items-center gap-2 bg-black/50 hover:bg-black/70 backdrop-blur-sm text-white text-sm font-semibold px-3 py-2 rounded-xl border border-white/15 transition-all"
-        >
-          <FaChevronLeft className="text-xs" /> Back
-        </button>
-
         {/* Hero content on left */}
         <div className="absolute bottom-8 left-4 md:left-8 max-w-lg z-10">
           {/* Badges */}
