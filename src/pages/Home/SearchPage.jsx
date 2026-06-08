@@ -16,6 +16,63 @@ const makeSlug = (title) => {
     .replace(/(^-|-$)/g, '');
 };
 
+const clean = (str) => {
+  return (str || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+};
+
+const getRelevanceScore = (title, query) => {
+  const t = (title || '').toLowerCase().trim();
+  const q = (query || '').toLowerCase().trim();
+  
+  if (!q) return 0;
+  
+  // Exact match (after case and trim)
+  if (t === q) return 100;
+  
+  const cleanT = clean(t);
+  const cleanQ = clean(q);
+  
+  // Exact match after cleaning special characters
+  if (cleanT === cleanQ) return 95;
+  
+  // Starts with query
+  if (t.startsWith(q)) return 90;
+  if (cleanT.startsWith(cleanQ)) return 85;
+  
+  // Query matches a word boundary (contains as a distinct word/phrase)
+  const escapedQ = cleanQ.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+  const wordBoundaryRegex = new RegExp(`\\b${escapedQ}\\b`, 'i');
+  if (wordBoundaryRegex.test(cleanT)) {
+    const index = cleanT.indexOf(cleanQ);
+    return Math.max(50, 80 - index);
+  }
+  
+  // Substring match anywhere in the string
+  if (cleanT.includes(cleanQ)) {
+    const index = cleanT.indexOf(cleanQ);
+    return Math.max(10, 50 - index);
+  }
+  
+  // Partial matches: check if all/some words in the query are present in the title
+  const queryWords = cleanQ.split(' ').filter(Boolean);
+  if (queryWords.length > 1) {
+    const titleWords = cleanT.split(' ').filter(Boolean);
+    const allWordsMatched = queryWords.every(qw => titleWords.includes(qw));
+    if (allWordsMatched) return 40;
+    
+    const matchedCount = queryWords.filter(qw => titleWords.includes(qw)).length;
+    if (matchedCount > 0) {
+      return 10 + matchedCount;
+    }
+  }
+  
+  return 0;
+};
+
 export default function SearchPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -106,18 +163,40 @@ export default function SearchPage() {
 
         if (!active) return;
 
-        // Map backend search fields to MovieBoxCard shape
-        const normalized = items.map(item => ({
-          subjectId: item.subjectId,
-          name: item.title,
-          poster_url: item.cover,
-          imdb: item.imdb,
-          year: item.year,
-          subjectType: item.subjectType,
-          slug: makeSlug(item.title)
-        }));
+        // Map backend search fields to MovieBoxCard shape, filtering to only playable content
+        const normalized = items
+          .filter(item => item.hasResource)
+          .map(item => ({
+            subjectId: item.subjectId,
+            name: item.title,
+            poster_url: item.cover,
+            imdb: item.imdb,
+            year: item.year,
+            subjectType: item.subjectType,
+            slug: makeSlug(item.title)
+          }));
 
-        setResults(normalized);
+        // Sort results by relevance score, year, and rating
+        const sorted = normalized.map(item => {
+          const score = getRelevanceScore(item.name, q);
+          return { ...item, score };
+        }).sort((a, b) => {
+          if (b.score !== a.score) {
+            return b.score - a.score;
+          }
+          // Secondary sort: Year (newer first)
+          const yearA = parseInt(a.year) || 0;
+          const yearB = parseInt(b.year) || 0;
+          if (yearB !== yearA) {
+            return yearB - yearA;
+          }
+          // Tertiary sort: IMDb rating (higher first)
+          const imdbA = parseFloat(a.imdb) || 0;
+          const imdbB = parseFloat(b.imdb) || 0;
+          return imdbB - imdbA;
+        });
+
+        setResults(sorted);
       } catch (err) {
         if (active) {
           setError('Failed to fetch search results. Please try again.');
