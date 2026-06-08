@@ -233,24 +233,67 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
 async function handleSearch(q, type) {
   // type: 'movie' → subjectType 1, 'tv' → 2
   const subjectType = type === 'tv' ? 2 : 1;
-  const data = await apiRequest(SEARCH_PATH, {
-    method: 'POST',
-    json: { keyword: q, page: 1, perPage: 20, subjectType },
+
+  // Generate alternative query if there are acronyms
+  const queries = [q];
+  const KNOWN_ACRONYMS = new Set(['swat', 'ai', 'et', 'gi', 'og', 'cia', 'fbi', 'usa', 'mcu']);
+  
+  const words = q.trim().split(/\s+/);
+  let hasAcronym = false;
+  const dottedWords = words.map(word => {
+    const cleanWord = word.replace(/[^a-zA-Z]/g, '');
+    const isAcronym = KNOWN_ACRONYMS.has(cleanWord.toLowerCase()) || 
+                      /^[b-df-hj-np-tv-xz]{2,4}$/i.test(cleanWord);
+    if (isAcronym) {
+      hasAcronym = true;
+      const dotted = cleanWord.split('').join('.');
+      return word.replace(cleanWord, dotted);
+    }
+    return word;
   });
 
-  const items = (data.items ?? []).map(item => ({
-    subjectId:   item.subjectId,
-    title:       item.title,
-    year:        item.releaseDate?.slice(0, 4),
-    cover:       item.cover?.url,
-    imdb:        item.imdbRatingValue,
-    hasResource: item.hasResource,
-    // Grab first direct download URL from resourceDetectors if present
-    directUrl: item.resourceDetectors?.[0]?.downloadUrl ?? null,
-    resourceId: item.resourceDetectors?.[0]?.resourceId ?? null,
-  }));
+  if (hasAcronym) {
+    queries.push(dottedWords.join(' '));
+  }
 
-  return items;
+  // Fetch all in parallel and catch errors to avoid failing the whole search
+  const results = await Promise.all(
+    queries.map(queryText =>
+      apiRequest(SEARCH_PATH, {
+        method: 'POST',
+        json: { keyword: queryText, page: 1, perPage: 20, subjectType },
+      }).catch(err => {
+        console.error(`[handleSearch] API request failed for query "${queryText}":`, err);
+        return null;
+      })
+    )
+  );
+
+  // Merge and de-duplicate by subjectId
+  const seenIds = new Set();
+  const mergedItems = [];
+
+  for (const data of results) {
+    if (!data || !data.items) continue;
+    for (const item of data.items) {
+      if (item && item.subjectId && !seenIds.has(item.subjectId)) {
+        seenIds.add(item.subjectId);
+        mergedItems.push({
+          subjectId:   item.subjectId,
+          title:       item.title,
+          year:        item.releaseDate?.slice(0, 4),
+          cover:       item.cover?.url,
+          imdb:        item.imdbRatingValue,
+          hasResource: item.hasResource,
+          // Grab first direct download URL from resourceDetectors if present
+          directUrl: item.resourceDetectors?.[0]?.downloadUrl ?? null,
+          resourceId: item.resourceDetectors?.[0]?.resourceId ?? null,
+        });
+      }
+    }
+  }
+
+  return mergedItems;
 }
 
 async function handleResources(subjectId, se = 0, ep = 0) {
