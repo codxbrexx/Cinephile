@@ -120,8 +120,8 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
     <header
       className={`fixed top-0 left-0 right-0 h-16 z-50 transition-all duration-300 flex items-center justify-between px-4 sm:px-8 select-none ${
         scrolled
-          ? 'bg-[#070b14]/75 backdrop-blur-md border-b border-white/[0.05] shadow-lg shadow-black/20'
-          : 'bg-gradient-to-b from-black/60 to-transparent'
+          ? 'bg-[#070b14]/70 backdrop-blur-md shadow-lg shadow-black/20'
+          : 'bg-gradient-to-b from-black/20 to-transparent'
       }`}
     >
       {/* Left side: Logo & Navigation Links */}
@@ -129,12 +129,9 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
         {/* Logo */}
         <button
           onClick={() => onNavigate('home')}
-          className="flex items-center gap-2 focus:outline-none hover:opacity-90 transition-opacity"
+          className="flex items-center focus:outline-none hover:opacity-90 transition-opacity"
         >
-          <img src="/cinephile.svg" alt="Cinephile Logo" className="h-7 w-auto" />
-          <span className="text-white font-black text-lg tracking-tight hidden sm:inline-block">
-            Cine<span className="text-red-500">phile</span>
-          </span>
+          <img src="/logo.svg" alt="Cinephile Logo" className="h-10 md:h-12 w-auto" />
         </button>
 
         {/* Navigation items (Desktop only) */}
@@ -145,7 +142,7 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
               <button
                 key={id}
                 onClick={() => onNavigate(id)}
-                className={`relative py-1 text-sm font-semibold transition-colors duration-200 focus:outline-none ${
+                className={`relative py-1 text-lg font-semibold transition-colors duration-200 focus:outline-none ${
                   isActive ? 'text-white' : 'text-gray-400 hover:text-white'
                 }`}
               >
