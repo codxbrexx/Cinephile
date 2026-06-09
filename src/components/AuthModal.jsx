@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaTimes, FaGoogle, FaEnvelope, FaLock, FaUser, FaSpinner, FaExclamationCircle, FaCheckCircle } from 'react-icons/fa';
-import { BiMoviePlay } from 'react-icons/bi';
+
 import { auth, googleProvider, db } from '../firebase';
 import { 
   createUserWithEmailAndPassword, 
@@ -179,12 +179,7 @@ export default function AuthModal({ isOpen, onClose }) {
                 {/* Header */}
                 <div className="flex justify-between items-center mb-8">
                   <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-lg bg-red-600/20 flex items-center justify-center">
-                      <BiMoviePlay className="text-red-500 text-xl" />
-                    </div>
-                    <span className="text-xl font-black text-white tracking-tight">
-                      Cine<span className="text-red-500">phile</span>
-                    </span>
+                    <img src="/logo.svg" alt="Cinephile" className="w-40" />
                   </div>
                   <button
                     onClick={onClose}
