@@ -1,6 +1,6 @@
 # Cinephile — Movie & TV Streaming App
 
-A modern movie and TV show streaming discovery app built with **React 18**, **Vite**, and **Tailwind CSS**. Browse trending content, filter by genre, search across titles, and watch directly in-browser — all powered by the TMDB API.
+A modern movie and TV show streaming discovery app built with **React 18**, **Vite**, and **Tailwind CSS**. Browse trending content, filter by genre, search across titles, and watch directly in-browser — powered by a hybrid architecture of the **TMDB API** and a custom **MovieBox Streaming API** proxy.
 
 ## Preview
 
@@ -10,22 +10,17 @@ A modern movie and TV show streaming discovery app built with **React 18**, **Vi
 
 ## Features
 
-- **Trending by default** — Movies and TV Shows pages open with this week's trending content from TMDB
-- **Sidebar navigation** — Collapsible icon sidebar with genre lists, special categories (Anime, K-Drama, C-Drama, Donghua), and smooth hover-expand
-- **Genre filtering** — Browse any genre; URL updates so links are shareable (e.g. `/movies?genre=28`)
-- **Sort options** — Sort by Most Popular, Top Rated, Newest, Oldest, or Highest Grossing (movies)
-- **Special categories** — Curated filters for Anime, K-Drama, C-Drama, and Donghua on the TV Shows page
-- **Global content** — No language restriction; shows movies and shows from all countries
-- **Detail pages** — Full-bleed backdrop hero with poster, rating, genres, tagline, overview, and production info at `/movie/:slug` and `/tv/:slug`
-- **In-browser player** — Embedded video player on every detail page with click-to-activate scroll overlay
-- **Episode selector** — TV detail page includes season tabs and episode cards with thumbnails
-- **Search** — Search movies and TV shows with live results; genre chips let you jump directly to a category
-- **Infinite scroll** — Content grids load more as you scroll, with skeleton loaders and error handling
-- **Slug URLs** — Human-readable URLs like `/movie/550-fight-club` for better sharing
-- **User Authentication** — Secure login and signup powered by Firebase Auth
-- **Personal Watchlist** — Save your favorite movies and TV shows to a personal, cloud-synced watchlist
-- **Continue Watching** — Automatically tracks your viewing progress and displays a quick-resume row on the homepage seamlessly synced with Firestore
-- **Dynamic SEO** — Auto-generated layout meta tags, and page titles updating dynamically per context
+- **Hybrid API Architecture** — Integrates TMDB API for standard metadata/backdrops, and a direct MovieBox edge proxy for robust, direct-stream media content.
+- **Dedicated Streaming Pages** — Dedicated browse layouts for **Movies**, **TV Shows**, and **Anime** (Anime has its own custom API route and navigation).
+- **Collapsible Sidebar & Unified Header** — Smooth sidebar navigation showing genres and special categories, alongside a unified floating header with integrated live search, watchlist bookmark link, and account actions.
+- **Interactive Video.js Player** — Custom HLS/DASH player (`VideoJsPlayer.jsx`) with quality controls (1080p, 720p, 480p, etc.), dynamic language audio switching, and fallbacks.
+- **Acronym-Aware Query Expansion** — The search functionality uses parallel searches and query expansion to easily match acronyms (e.g. "S.W.A.T.") for accurate playable content discovery.
+- **Multi-audio Tracks & Dubs** — Stream details page dynamically renders available dubs (e.g. Hindi, English, Original version) allowing one-click track changes.
+- **User Authentication** — Secure login, signup, password-reset, and email verification powered by Firebase Auth.
+- **Cloud-Synced Watchlist** — Save your favorite movies and shows to a personal, cloud-synced watchlist.
+- **Continue Watching** — Tracks viewing progress automatically and displays a quick-resume row on the homepage synced with Firestore.
+- **Dynamic SEO** — Auto-generated layout meta tags, page titles, and description tags updating dynamically per page context.
+- **Infinite Scroll** — Grids load more items dynamically as you scroll down, with skeleton loader placeholders and error fallbacks.
 
 ---
 
@@ -37,10 +32,10 @@ A modern movie and TV show streaming discovery app built with **React 18**, **Vi
 | Styling | [Tailwind CSS](https://tailwindcss.com/) |
 | Routing | [React Router v6](https://reactrouter.com/) |
 | Animations | [Framer Motion](https://www.framer.com/motion/) |
-| Icons | [react-icons](https://react-icons.github.io/react-icons/) (Boxicons + FontAwesome) |
+| Icons | [react-icons](https://react-icons.github.io/react-icons/) (Boxicons, FontAwesome, Feather) |
 | Backend & DB | [Firebase](https://firebase.google.com/) (Auth, Firestore DB, Hosting) |
-| Data | [TMDB API](https://www.themoviedb.org/documentation/api) |
-| Player | [vidlink.pro](https://vidlink.pro/) embedded iframe |
+| Data APIs | [TMDB API](https://www.themoviedb.org/documentation/api) & [MovieBox API Proxy](/api/moviebox.js) |
+| Media Player | Custom [Video.js](https://videojs.com/) player (supporting DASH & HLS) & [vidlink.pro](https://vidlink.pro/) iframe player |
 
 ---
 
@@ -90,54 +85,67 @@ A modern movie and TV show streaming discovery app built with **React 18**, **Vi
    npm run dev
    ```
 
-The app runs at `http://localhost:5173` by default.
+Running `npm run dev` starts both the local Vite server (at `http://localhost:5173`) and the mock MovieBox local API server shim (at `http://localhost:3000`) for development.
 
 ---
 
 ## Project Structure
 
 ```text
+api/
+└── moviebox.js                  # Vercel serverless edge-compatible proxy for MovieBox API
+dev-api-server.mjs               # Local development API server shim (port 3000)
 src/
 ├── App.jsx                      # Root router & route definitions
 ├── main.jsx                     # React entry point
-├── index.css                    # Global styles + hide-scrollbar utility
-├── firebase.js                  # Firebase configuration
+├── index.css                    # Global styles + custom Tailwind rules
+├── firebase.js                  # Firebase SDK & authentication config
 ├── components/
-│   └── AuthModal.jsx            # Reusable Authentication / Login / Signup Modal
+│   ├── AuthModal.jsx            # Reusable Authentication / Login / Signup Modal
+│   ├── VideoJsPlayer.jsx        # Custom video player for DASH/HLS streams using Video.js
+│   └── AdBanner.jsx             # Responsive ad placeholder/banner component
 ├── context/
 │   └── WatchlistContext.jsx     # Global Watchlist Context
+├── hooks/
+│   ├── useMovieBoxHome.js       # Hook to fetch the MovieBox homepage layout & sections
+│   ├── useMovieBoxDetail.js     # Hook to fetch detailed info for a single title
+│   ├── useMovieBoxStream.js     # Hook to fetch direct stream resources, formats, & captions
+│   └── useMovieBoxTab.js        # Hook to fetch category tabs (Movies, TV, Anime)
 ├── utils/
-│   └── continueWatching.js      # Utility logic for the Continue Watching feature
+│   └── continueWatching.js      # Utility logic for Continue Watching syncing
 └── pages/Home/
-    ├── ParentComponent.jsx      # Layout route — sidebar + scroll-to-top + Outlet
-    ├── HomePage.jsx             # Home page — HeroBanner + TrendingRows
-    ├── HeroBanner.jsx           # Auto-advancing hero carousel (trending content)
-    ├── TrendingRow.jsx          # Horizontal scroll card row
-    ├── PersonalizedRow.jsx      # Row showing personalized suggestions
-    ├── ContinueWatchingRow.jsx  # Row showing user's partially watched content
-    ├── ContentGrid.jsx          # Infinite-scroll poster grid (trending or by genre)
-    ├── ContentCard.jsx          # Poster card with rating badge + hover/trailer overlay
+    ├── ParentComponent.jsx      # Layout route — sidebar + header wrapper & router Outlet
+    ├── Header.jsx               # Floating header bar with search bar & account status
+    ├── HomePage.jsx             # Legacy TMDB-based homepage
+    ├── HeroBanner.jsx           # Legacy TMDB auto-advancing banner
     ├── Sidebar.jsx              # Collapsible icon sidebar with genre navigation
-    ├── SearchPage.jsx           # Search results + genre/category chips
-    ├── WatchlistPage.jsx        # User's saved watchlist view
-    ├── ResetPasswordPage.jsx    # Custom password reset handling via Firebase
-    ├── EmailVerificationPage.jsx# Custom email verification handling via Firebase
-    ├── SEO.jsx                  # Dynamic Meta / SEO tags helper
-    ├── Fetcher.js               # All TMDB API calls (trending, discover, details)
-    ├── tmdb.js                  # Genre lists, special category definitions & params
-    ├── urlUtils.js              # Slug helpers — toSlug(), toDetailPath()
-    ├── urlFilters.js            # URL param helpers for genres, sorts, etc.
+    ├── SearchPage.jsx           # Acronym-aware Live Search result view
+    ├── WatchlistPage.jsx        # Watchlist dashboard
+    ├── ResetPasswordPage.jsx    # Custom password reset page
+    ├── EmailVerificationPage.jsx# Custom email verification page
+    ├── SEO.jsx                  # Dynamic HTML meta tags helper
+    ├── Fetcher.js               # TMDB API network fetcher functions
+    ├── tmdb.js                  # TMDB category mappings and parameters
+    ├── MovieBoxHome/            # Direct MovieBox integrations
+    │   ├── MovieBoxHomePage.jsx # MovieBox home view (sections and banners)
+    │   ├── MovieBoxMoviesPage.jsx # MovieBox movies page
+    │   ├── MovieBoxTVPage.jsx   # MovieBox TV series page
+    │   ├── MovieBoxAnimePage.jsx # MovieBox anime page
+    │   ├── MovieBoxDetail.jsx   # Detailed view & player for MovieBox media
+    │   ├── MovieBoxHero.jsx     # Banner slider for MovieBox homepage
+    │   ├── MovieBoxSectionRow.jsx # Horizontal slider row for sections
+    │   └── MovieBoxCard.jsx     # Individual media card components
     ├── Movie/
-    │   ├── Movie.jsx            # Movies browse page (trending default, filters)
-    │   ├── MovieDetails.jsx     # Movie detail page — hero, player, cast, info
-    │   └── VideoPlayer.jsx      # Movie iframe player (vidlink.pro) with overlay
+    │   ├── Movie.jsx            # TMDB Movies browse page (trending/filter)
+    │   ├── MovieDetails.jsx     # TMDB Movie details & vidlink player page
+    │   └── VideoPlayer.jsx      # TMDB movie iframe overlay player
     ├── TV/
-    │   ├── Series.jsx           # TV Shows browse page (trending default, filters)
-    │   ├── TvDetails.jsx        # TV detail page — hero, player, seasons, episodes
-    │   └── VideoPlayer.jsx      # TV iframe player (vidlink.pro) with overlay
+    │   ├── Series.jsx           # TMDB TV shows browse page
+    │   ├── TvDetails.jsx        # TMDB TV show details, seasons & episodes
+    │   └── VideoPlayer.jsx      # TMDB show iframe overlay player
     ├── Person/
-    │   └── PersonPage.jsx       # Person details showing their credits and biography
+    │   └── PersonPage.jsx       # Biography and filmography list page
     └── reused/
-        ├── DetailPageSkeleton.jsx # Unified loading skeletons for details pages
-        └── CastRow.jsx          # Horizontal scroll row for cast & crew
+        ├── DetailPageSkeleton.jsx # Layout placeholder loaders
+        └── CastRow.jsx          # Cast listing horizontal row
 ```
