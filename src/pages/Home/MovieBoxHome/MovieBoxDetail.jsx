@@ -270,20 +270,20 @@ export default function MovieBoxDetail() {
       </div>
 
       {/* Main content */}
-      <div className="max-w-4xl mx-auto px-4 md:px-8 pb-16 -mt-2">
+      <div className="max-w-4xl mx-auto px-4 md:px-8 pb-16 mt-8 md:mt-12">
 
         {/* TV Season/Episode picker */}
         {isTV && (
-          <div className="flex items-center gap-4 mb-5">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-4 mb-6 mt-4 md:mt-6">
+            <div className="flex items-center gap-2.5">
               <label className="text-gray-400 text-sm font-semibold">Season</label>
               {detailLoading && !detailApi ? (
-                <div className="h-8 w-24 rounded bg-white/5 animate-pulse" />
+                <div className="h-9 w-28 rounded-xl bg-white/5 animate-pulse" />
               ) : (
                 <select
                   value={season}
                   onChange={e => { setSeason(Number(e.target.value)); setEpisode(1); setPlaying(false); }}
-                  className="bg-[#1a1f2e] border border-white/15 text-white text-sm rounded-lg px-3 py-1.5 focus:outline-none focus:border-red-500"
+                  className="bg-[#151926] border border-white/10 text-white text-sm rounded-xl px-4 py-2 focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500/35 transition-all cursor-pointer font-medium hover:bg-[#1a1f30] hover:border-white/20"
                 >
                   {Array.from({ length: seasonCount || 1 }, (_, i) => i + 1).map(s => (
                     <option key={s} value={s}>Season {s}</option>
@@ -291,17 +291,17 @@ export default function MovieBoxDetail() {
                 </select>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
               <label className="text-gray-400 text-sm font-semibold">Episode</label>
               {(detailLoading && !detailApi) || loadingEpisodes ? (
-                <div className="h-8 w-24 rounded bg-white/5 animate-pulse flex items-center justify-center text-[10px] text-gray-500 font-bold">
+                <div className="h-9 w-28 rounded-xl bg-white/5 animate-pulse flex items-center justify-center text-[10px] text-gray-500 font-bold">
                   Loading...
                 </div>
               ) : (
                 <select
                   value={episode}
                   onChange={e => { setEpisode(Number(e.target.value)); setPlaying(false); }}
-                  className="bg-[#1a1f2e] border border-white/15 text-white text-sm rounded-lg px-3 py-1.5 focus:outline-none focus:border-red-500"
+                  className="bg-[#151926] border border-white/10 text-white text-sm rounded-xl px-4 py-2 focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500/35 transition-all cursor-pointer font-medium hover:bg-[#1a1f30] hover:border-white/20"
                 >
                   {Array.from({ length: maxEpisodes }, (_, i) => i + 1).map(ep => (
                     <option key={ep} value={ep}>Episode {ep}</option>

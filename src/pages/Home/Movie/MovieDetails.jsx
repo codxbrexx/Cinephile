@@ -322,7 +322,7 @@ const MovieDetails = ({ movieId: movieIdProp }) => {
 
             {overview && (
               <div className="relative">
-                <p className="text-gray-300/90 leading-relaxed md:text-lg drop-shadow-md max-w-2xl">
+                <p className="text-gray-300/90 leading-relaxed md:text-lg drop-shadow-md max-w-2xl mt-4">
                   {truncated}
                 </p>
                 {overview.length > 280 && (

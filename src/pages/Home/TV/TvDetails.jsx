@@ -672,7 +672,7 @@ const TvDetails = ({ tvId: tvIdProp }) => {
 
       {/* ── EPISODES SELECTOR ── */}
       {allSeasons.length > 0 && (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 md:px-12 pb-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 md:px-12 pb-16 mt-6 md:mt-10">
           <section className="bg-[#111319]/50 backdrop-blur-md rounded-[2rem] border border-white/5 overflow-hidden shadow-2xl">
             {/* Header */}
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-5 md:px-8 border-b border-white/[0.04]">
