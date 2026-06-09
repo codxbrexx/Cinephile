@@ -129,9 +129,9 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
         {/* Logo */}
         <button
           onClick={() => onNavigate('home')}
-          className="flex items-center focus:outline-none hover:opacity-90 transition-opacity"
+          className="flex items-center focus:opacity-90 transition-opacity"
         >
-          <img src="/logo.svg" alt="Cinephile Logo" className="h-10 md:h-12 w-auto" />
+          <img src="/logo.svg" alt="Cinephile Logo" className="h-11 md:h-13 w-auto" />
         </button>
 
         {/* Navigation items (Desktop only) */}
@@ -142,7 +142,7 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
               <button
                 key={id}
                 onClick={() => onNavigate(id)}
-                className={`relative py-1 text-lg font-semibold transition-colors duration-200 focus:outline-none ${
+                className={`relative py-1 text-sm font-semibold transition-colors duration-200 focus:outline-none ${
                   isActive ? 'text-white' : 'text-gray-400 hover:text-white'
                 }`}
               >
