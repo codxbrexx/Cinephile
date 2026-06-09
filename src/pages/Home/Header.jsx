@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
 import { useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import { BiSearch, BiBookmark, BiX } from 'react-icons/bi';
-import { FaSignOutAlt, FaUserCircle } from 'react-icons/fa';
+import { FaSignOutAlt } from 'react-icons/fa';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth } from '../../firebase';
 
@@ -237,7 +237,6 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
             onClick={onOpenAuthModal}
             className="flex items-center gap-1.5 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-bold px-4 py-1.5 rounded-xl text-xs sm:text-sm transition-all shadow-md shadow-red-950/20 hover:scale-105"
           >
-            <FaUserCircle className="text-sm" />
             <span>Sign In</span>
           </button>
         )}
