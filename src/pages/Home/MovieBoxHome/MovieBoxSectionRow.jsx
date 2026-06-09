@@ -22,8 +22,8 @@ export default function MovieBoxSectionRow({ section, movies = [], onMovieClick,
     <section className="relative w-full">
       {/* Section header */}
       <div className="flex items-center justify-between px-4 md:px-6 mb-3">
-        <div className="flex items-center gap-3">
-          <div className={`w-[5px] h-[25px] rounded-full shrink-0 ${(() => {
+        <div className="flex items-center">
+          <div className={`w-[4px] h-[20px] md:h-[24px] rounded-full shrink-0 -ml-3 mr-2 md:-ml-4 md:mr-3 ${(() => {
             const name = (section ?? '').toLowerCase();
             if (name.includes('trending movies') || name.includes('top 10') || name.includes('trending now') || name.includes('hot')) {
               return 'bg-red-500';
