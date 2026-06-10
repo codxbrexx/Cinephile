@@ -364,32 +364,7 @@ export default function MovieBoxDetail() {
           )}
         </div>
 
-        {/* Dubs / Language versions */}
-        {detail.dubs?.length > 1 && (
-          <div className="mb-8">
-            <h2 className="text-white text-[15px] font-bold mb-2">Available Languages</h2>
-            <div className="flex flex-wrap gap-2">
-              {detail.dubs.map(d => {
-                const isActive = String(d.subjectId) === String(activeSubjectId || detail?.subjectId);
-                return (
-                  <button
-                    key={d.subjectId ?? d.langCode}
-                    onClick={() => {
-                      handleLangChange(d.langCode);
-                      setPlaying(true); // Start playback automatically on switch!
-                    }}
-                    className={`px-3.5 py-1.5 rounded-full border text-[12px] font-semibold transition-all duration-300 ${isActive
-                        ? 'bg-red-600 border-red-500 text-white shadow-lg shadow-red-600/30'
-                        : 'bg-white/5 border-white/5 text-gray-400 hover:bg-white/10 hover:text-white'
-                      }`}
-                  >
-                    {d.langName}{d.original ? ' ✦' : ''}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+
       </div>
     </div>
   );
