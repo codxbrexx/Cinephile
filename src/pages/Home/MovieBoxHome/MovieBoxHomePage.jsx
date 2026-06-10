@@ -188,7 +188,9 @@ export default function MovieBoxHomePage() {
         <div className="h-px bg-gradient-to-r from-transparent via-white/10 to-transparent" />
         <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-gray-600">
           <div className="flex items-center gap-3">
-            <img src="/logo.svg" alt="Cinephile" className="h-5 w-auto" />
+            <a href="/" onClick={(e) => { e.preventDefault(); navigate('/'); }} className="flex items-center">
+              <img src="/logo.svg" alt="Cinephile" className="h-5 w-auto pointer-events-none" draggable="false" />
+            </a>
             <span>·</span>
             <span>Developed by <span className="text-gray-400 font-semibold">Muntazir Ali</span></span>
           </div>

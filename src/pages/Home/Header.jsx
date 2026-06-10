@@ -127,12 +127,21 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
       {/* Left side: Logo & Navigation Links */}
       <div className="flex items-center gap-10 md:gap-14 lg:gap-16">
         {/* Logo */}
-        <button
-          onClick={() => onNavigate('home')}
+        <a
+          href="/"
+          onClick={(e) => {
+            e.preventDefault();
+            onNavigate('home');
+          }}
           className="flex items-center focus:opacity-90 transition-opacity"
         >
-          <img src="/logo.svg" alt="Cinephile Logo" className="h-11 md:h-13 w-auto" />
-        </button>
+          <img
+            src="/logo.svg"
+            alt="Cinephile Logo"
+            className="h-11 md:h-13 w-auto pointer-events-none"
+            draggable="false"
+          />
+        </a>
 
         {/* Navigation items (Desktop only) */}
         <nav className="hidden md:flex items-center gap-6 lg:gap-8">

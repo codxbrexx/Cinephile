@@ -417,7 +417,9 @@ const MovieDetails = ({ movieId: movieIdProp }) => {
       <footer className="bg-[#040507] border-t border-white/5">
         <div className="max-w-7xl mx-auto px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs md:text-sm text-gray-500">
           <div className="flex items-center gap-2">
-            <img src="/logo.svg" alt="Cinephile" className="h-5 w-auto" />
+            <a href="/" onClick={(e) => { e.preventDefault(); navigate('/'); }} className="flex items-center">
+              <img src="/logo.svg" alt="Cinephile" className="h-5 w-auto pointer-events-none" draggable="false" />
+            </a>
             <span className="mx-2 opacity-50">|</span>
             <span>Developed by <span className="text-gray-300 font-medium">Muntazir Ali</span></span>
           </div>
