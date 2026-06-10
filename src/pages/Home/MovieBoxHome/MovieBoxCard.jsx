@@ -1,5 +1,4 @@
 import React, { useState, memo } from 'react';
-import { motion } from 'framer-motion';
 import { FaPlay, FaStar } from 'react-icons/fa';
 import { BiTv, BiMovie } from 'react-icons/bi';
 
@@ -23,11 +22,8 @@ const MovieBoxCard = memo(({ movie, onClick }) => {
   const genreText = genres.slice(0, 2).join(' · ');
 
   return (
-    <motion.div
-      whileHover={{ scale: 1.04, y: -4 }}
-      whileTap={{ scale: 0.97 }}
-      transition={{ type: 'spring', stiffness: 320, damping: 22 }}
-      className="group relative w-full cursor-pointer rounded-xl overflow-hidden ring-1 ring-white/5 hover:ring-white/25 shadow-md hover:shadow-2xl hover:shadow-black/60 bg-[#0d1117] transition-shadow"
+    <div
+      className="group relative w-full cursor-pointer rounded-xl overflow-hidden ring-1 ring-white/5 hover:ring-white/25 shadow-md hover:shadow-2xl hover:shadow-black/60 bg-[#0d1117] transition-all duration-300 ease-out hover:scale-[1.04] hover:-translate-y-1 active:scale-[0.97]"
       onClick={onClick}
       role="button"
       tabIndex={0}
@@ -98,7 +94,7 @@ const MovieBoxCard = memo(({ movie, onClick }) => {
           {genreText && <span>{genreText}</span>}
         </p>
       </div>
-    </motion.div>
+    </div>
   );
 });
 

@@ -1,6 +1,5 @@
 import React, { useRef, useCallback } from 'react';
 import { FaChevronRight, FaChevronLeft } from 'react-icons/fa';
-import { motion } from 'framer-motion';
 import MovieBoxCard from './MovieBoxCard';
 
 /**
@@ -72,19 +71,18 @@ export default function MovieBoxSectionRow({ section, movies = [], onMovieClick,
         style={{ scrollSnapType: 'x mandatory' }}
       >
         {movies.map((movie, i) => (
-          <motion.div
+          <div
             key={movie.subjectId ?? `${section}-${i}`}
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3, delay: i * 0.04, ease: 'easeOut' }}
-            className="shrink-0"
+            className="shrink-0 animate-fadeInUp"
             style={{
               width: 'clamp(130px, 16vw, 168px)',
               scrollSnapAlign: 'start',
+              animationDelay: `${Math.min(i, 6) * 60}ms`,
+              animationFillMode: 'both',
             }}
           >
             <MovieBoxCard movie={movie} onClick={() => onMovieClick?.(movie)} />
-          </motion.div>
+          </div>
         ))}
       </div>
     </section>

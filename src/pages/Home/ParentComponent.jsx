@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, Suspense } from 'react';
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { BiUpArrowAlt, BiHomeAlt, BiMoviePlay, BiTv, BiSearch, BiBookmark } from 'react-icons/bi';
 import { FaUserCircle, FaSignOutAlt } from 'react-icons/fa';
@@ -153,7 +153,14 @@ function ParentComponent() {
 
       {/* Page content */}
       <div className="transition-all duration-300 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0 pt-0">
-        <Outlet />
+        <Suspense fallback={
+          <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3">
+            <div className="w-10 h-10 rounded-full border-2 border-red-600/30 border-t-red-500 animate-spin" />
+            <p className="text-gray-400 text-xs animate-pulse font-medium">Loading...</p>
+          </div>
+        }>
+          <Outlet />
+        </Suspense>
 
         {/* Footer — home page only */}
         {location.pathname === '/' && <footer className="bg-[#0a0c12]">

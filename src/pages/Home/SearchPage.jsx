@@ -338,14 +338,16 @@ export default function SearchPage() {
             ) : (
               <div className={GRID_CLASSES}>
                 {trendingRecommendations.map((movie, index) => (
-                  <motion.div
+                  <div
                     key={movie.subjectId || index}
-                    initial={{ opacity: 0, scale: 0.96 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ duration: 0.25, delay: index * 0.02 }}
+                    className="animate-fadeInUp"
+                    style={{
+                      animationDelay: `${Math.min(index, 14) * 40}ms`,
+                      animationFillMode: 'both',
+                    }}
                   >
                     <MovieBoxCard movie={movie} onClick={() => handleMovieClick(movie)} />
-                  </motion.div>
+                  </div>
                 ))}
               </div>
             )}
@@ -376,14 +378,16 @@ export default function SearchPage() {
             ) : (
               <div className={GRID_CLASSES}>
                 {results.map((movie, index) => (
-                  <motion.div
+                  <div
                     key={movie.subjectId || index}
-                    initial={{ opacity: 0, scale: 0.96 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ duration: 0.25, delay: index * 0.02 }}
+                    className="animate-fadeInUp"
+                    style={{
+                      animationDelay: `${Math.min(index, 14) * 40}ms`,
+                      animationFillMode: 'both',
+                    }}
                   >
                     <MovieBoxCard movie={movie} onClick={() => handleMovieClick(movie)} />
-                  </motion.div>
+                  </div>
                 ))}
               </div>
             )}

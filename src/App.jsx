@@ -1,23 +1,25 @@
+import { lazy } from 'react';
 import { BrowserRouter as Router, Route, Routes } from 'react-router-dom';
 import { Analytics } from '@vercel/analytics/react';
 import { SpeedInsights } from '@vercel/speed-insights/react';
 import ParentComponent from './pages/Home/ParentComponent';
-import HomePage from './pages/Home/HomePage';
-import Movie from './pages/Home/Movie/Movie';
-import Series from './pages/Home/TV/Series';
-import SearchPage from './pages/Home/SearchPage';
-import MovieDetails from './pages/Home/Movie/MovieDetails';
-import TvDetails from './pages/Home/TV/TvDetails';
-import WatchlistPage from './pages/Home/WatchlistPage';
-import ResetPasswordPage from './pages/Home/ResetPasswordPage';
-import EmailVerificationPage from './pages/Home/EmailVerificationPage';
-import PersonPage from './pages/Home/Person/PersonPage';
-import AuthActionPage from './pages/Home/AuthActionPage';
-import MovieBoxHomePage from './pages/Home/MovieBoxHome/MovieBoxHomePage';
-import MovieBoxMoviesPage from './pages/Home/MovieBoxHome/MovieBoxMoviesPage';
-import MovieBoxTVPage from './pages/Home/MovieBoxHome/MovieBoxTVPage';
-import MovieBoxAnimePage from './pages/Home/MovieBoxHome/MovieBoxAnimePage';
-import MovieBoxDetail from './pages/Home/MovieBoxHome/MovieBoxDetail';
+
+const HomePage = lazy(() => import('./pages/Home/HomePage'));
+const Movie = lazy(() => import('./pages/Home/Movie/Movie'));
+const Series = lazy(() => import('./pages/Home/TV/Series'));
+const SearchPage = lazy(() => import('./pages/Home/SearchPage'));
+const MovieDetails = lazy(() => import('./pages/Home/Movie/MovieDetails'));
+const TvDetails = lazy(() => import('./pages/Home/TV/TvDetails'));
+const WatchlistPage = lazy(() => import('./pages/Home/WatchlistPage'));
+const ResetPasswordPage = lazy(() => import('./pages/Home/ResetPasswordPage'));
+const EmailVerificationPage = lazy(() => import('./pages/Home/EmailVerificationPage'));
+const PersonPage = lazy(() => import('./pages/Home/Person/PersonPage'));
+const AuthActionPage = lazy(() => import('./pages/Home/AuthActionPage'));
+const MovieBoxHomePage = lazy(() => import('./pages/Home/MovieBoxHome/MovieBoxHomePage'));
+const MovieBoxMoviesPage = lazy(() => import('./pages/Home/MovieBoxHome/MovieBoxMoviesPage'));
+const MovieBoxTVPage = lazy(() => import('./pages/Home/MovieBoxHome/MovieBoxTVPage'));
+const MovieBoxAnimePage = lazy(() => import('./pages/Home/MovieBoxHome/MovieBoxAnimePage'));
+const MovieBoxDetail = lazy(() => import('./pages/Home/MovieBoxHome/MovieBoxDetail'));
 
 function App() {
   return (

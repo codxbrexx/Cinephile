@@ -6,6 +6,7 @@ import { MdMovieFilter } from 'react-icons/md';
 import { useMovieBoxHome } from '../../../hooks/useMovieBoxHome';
 import MovieBoxHero from './MovieBoxHero';
 import MovieBoxSectionRow from './MovieBoxSectionRow';
+import SEO from '../SEO';
 
 const SECTION_ICONS = {
   '🔥Trending Now': <FiTrendingUp />,
@@ -155,6 +156,11 @@ export default function MovieBoxHomePage() {
 
   return (
     <div className="min-h-screen bg-[#070b14]">
+      <SEO
+        title="Cinephile — Stream Movies & TV Shows"
+        description="Watch trending movies and TV shows for free. Browse by genre, discover new releases, and stream instantly on Cinephile — powered by TMDB."
+        noSuffix
+      />
       {/* Hero Banner */}
       {bannerMovies.length > 0 && (
         <MovieBoxHero

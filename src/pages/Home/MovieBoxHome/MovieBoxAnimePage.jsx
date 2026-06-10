@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useMovieBoxTab } from '../../../hooks/useMovieBoxTab';
 import MovieBoxSectionRow from './MovieBoxSectionRow';
 import { SiCrunchyroll } from 'react-icons/si';
+import SEO from '../SEO';
 
 const SECTION_TITLE_MAP = {
   'Trending Now🔥': 'Trending Anime',
@@ -38,6 +39,7 @@ export default function MovieBoxAnimePage() {
 
   return (
     <div className="min-h-screen bg-[#070b14] pb-12">
+      <SEO title="Anime — Cinephile" description="Stream popular and trending anime shows and movies online for free on Cinephile." />
       {/* Atmospheric gradient top — extends behind the transparent header */}
       <div className="relative pt-28 pb-8 px-4 md:px-6">
         <div className="absolute inset-0 bg-gradient-to-b from-orange-950/40 via-orange-950/10 to-[#070b14] pointer-events-none" />
