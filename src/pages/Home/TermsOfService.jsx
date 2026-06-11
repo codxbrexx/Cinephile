@@ -25,16 +25,6 @@ export default function TermsOfService() {
           Go Back
         </button>
 
-        {/* Brand */}
-        <div className="flex items-center gap-3 mb-6">
-          <div className="w-12 h-12 rounded-2xl bg-red-600/20 flex items-center justify-center border border-red-500/10">
-            <BiMoviePlay className="text-red-500 text-3xl" />
-          </div>
-          <span className="text-3xl font-black text-white tracking-tight">
-            Cine<span className="text-red-500">phile</span>
-          </span>
-        </div>
-
         <h1 className="text-4xl font-extrabold text-white tracking-tight leading-none mb-8 border-b border-white/5 pb-4">
           Terms of Service
         </h1>
