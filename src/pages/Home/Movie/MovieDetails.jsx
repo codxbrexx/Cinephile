@@ -311,8 +311,8 @@ const MovieDetails = ({ movieId: movieIdProp }) => {
               <button
                 onClick={toggleWatchlist}
                 className={`flex items-center gap-2 backdrop-blur-md text-white font-bold px-6 py-3 rounded-xl transition-all active:scale-[0.98] ${inWatchlist
-                    ? 'bg-red-600/20 hover:bg-red-600/30 border border-red-500/50'
-                    : 'bg-white/10 hover:bg-white/20 border border-white/10'
+                  ? 'bg-red-600/20 hover:bg-red-600/30 border border-red-500/50'
+                  : 'bg-white/10 hover:bg-white/20 border border-white/10'
                   }`}
               >
                 <FaBookmark className={inWatchlist ? "text-red-400" : ""} />
@@ -421,7 +421,7 @@ const MovieDetails = ({ movieId: movieIdProp }) => {
               <img src="/logo.svg" alt="Cinephile" className="h-5 w-auto pointer-events-none" draggable="false" />
             </a>
             <span className="mx-2 opacity-50">|</span>
-            <span>Developed by <span className="text-gray-300 font-medium">Muntazir Ali</span></span>
+            <span>Developed by <span className="text-gray-300 font-medium">Ali</span></span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <a href="/terms" onClick={(e) => { e.preventDefault(); navigate('/terms'); }} className="hover:text-white transition-colors font-medium">Terms</a>
