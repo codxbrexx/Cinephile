@@ -998,83 +998,26 @@ async function handleSegmentProxy(segmentUrl, signCookie, res) {
       signedUrl = `${segmentUrl}${sep}${qs}`;
     }
 
-    const upstream = await fetch(signedUrl, {
-      headers: {
-        'Referer':    'https://movie-box.co/',
-        'User-Agent': SUBTITLE_USER_AGENT,
-        'Accept':     '*/*',
-        'Origin':     'https://movie-box.co',
-      },
+    res.writeHead(302, {
+      'Location': signedUrl,
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store'
     });
-
-    if (!upstream.ok) {
-      res.status(upstream.status).end();
-      return;
-    }
-
-    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'video/MP2T');
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Cache-Control', 'public, max-age=86400'); // Cache static segments
-
-    const arrayBuffer = await upstream.arrayBuffer();
-    res.status(200);
-    res.send(Buffer.from(arrayBuffer));
+    res.end();
   } catch (e) {
     console.error('[Segment Proxy] Error:', e);
     res.status(500).end();
   }
 }
 
-async function handleVideoProxy(videoUrl, req, res) {
+async function handleVideoProxy(videoUrl, res) {
   try {
-    const clientRange = req.headers.range;
-    const headers = {
-      'Referer':    'https://movie-box.co/',
-      'User-Agent': SUBTITLE_USER_AGENT,
-      'Accept':     '*/*',
-      'Origin':     'https://movie-box.co',
-    };
-    if (clientRange) {
-      headers['Range'] = clientRange;
-    }
-
-    const upstream = await fetch(videoUrl, { headers });
-
-    if (!upstream.ok && upstream.status !== 206) {
-      res.status(upstream.status).end();
-      return;
-    }
-
-    // Forward upstream headers
-    const headersToForward = [
-      'content-type',
-      'content-length',
-      'content-range',
-      'accept-ranges',
-      'cache-control',
-      'etag',
-      'last-modified'
-    ];
-    for (const h of headersToForward) {
-      const val = upstream.headers.get(h);
-      if (val) {
-        res.setHeader(h, val);
-      }
-    }
-
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.status(upstream.status);
-
-    const readable = upstream.body;
-    if (readable) {
-      if (typeof readable.pipe === 'function') {
-        readable.pipe(res);
-      } else {
-        Readable.fromWeb(readable).pipe(res);
-      }
-    } else {
-      res.end();
-    }
+    res.writeHead(302, {
+      'Location': videoUrl,
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store'
+    });
+    res.end();
   } catch (e) {
     console.error('[Video Proxy] Error:', e);
     if (!res.headersSent) {
@@ -1271,7 +1214,7 @@ export default async function handler(req, res) {
         if (!verifyStreamSignature('video', decodeURIComponent(videoUrl), '', exp, token)) {
           return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
         }
-        await handleVideoProxy(decodeURIComponent(videoUrl), req, res);
+        await handleVideoProxy(decodeURIComponent(videoUrl), res);
         return;
       }
 
