@@ -16,7 +16,13 @@ export default defineConfig({
       stringArrayEncoding: ['base64'],
       stringArrayThreshold: 0.75,
       identifierNamesGenerator: 'hexadecimal',
-      exclude: [/node_modules/],
+      exclude: [
+        /node_modules/,
+        /src\/App\.jsx/,
+        /src\/pages\/Home\/MovieBoxHome\/MovieBoxDetail\.jsx/,
+        /src\/pages\/Home\/Movie\/VideoPlayer\.jsx/,
+        /src\/pages\/Home\/TV\/VideoPlayer\.jsx/
+      ],
     })
   ],
   build: {
