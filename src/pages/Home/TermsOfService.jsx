@@ -45,17 +45,7 @@ export default function TermsOfService() {
           </section>
 
           <section className="bg-white/[0.01] border border-white/5 rounded-2xl p-6 md:p-8">
-            <h2 className="text-xl font-bold text-white mb-4">2. Prohibition of Scraping & Automation</h2>
-            <p className="mb-4">
-              Cinephile employs advanced anti-scraping and server-side rate limits. Any automated attempt to query, fetch, index, scrape, frame, or collect information from our database or stream servers is a violation of these terms.
-            </p>
-            <p>
-              Specifically, you agree not to use any spiders, robots, custom scrapers, headers spoofing scripts, or terminal commands to automate queries to our API endpoints (including `/api/*`). Violations will trigger automated security responses, including permanent IP-level address blocking.
-            </p>
-          </section>
-
-          <section className="bg-white/[0.01] border border-white/5 rounded-2xl p-6 md:p-8">
-            <h2 className="text-xl font-bold text-white mb-4">3. Account and Registration</h2>
+            <h2 className="text-xl font-bold text-white mb-4">2. Account and Registration</h2>
             <p>
               Access to some features, such as building a Watchlist or saving continue watching progress, requires registration. You agree to provide accurate registration information and keep your account details secure. Sharing accounts or bypassing verification measures is prohibited.
             </p>
