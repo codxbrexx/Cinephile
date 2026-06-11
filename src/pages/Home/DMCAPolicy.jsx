@@ -25,16 +25,6 @@ export default function DMCAPolicy() {
           Go Back
         </button>
 
-        {/* Brand */}
-        <div className="flex items-center gap-3 mb-6">
-          <div className="w-12 h-12 rounded-2xl bg-red-600/20 flex items-center justify-center border border-red-500/10">
-            <BiMoviePlay className="text-red-500 text-3xl" />
-          </div>
-          <span className="text-3xl font-black text-white tracking-tight">
-            Cine<span className="text-red-500">phile</span>
-          </span>
-        </div>
-
         <h1 className="text-4xl font-extrabold text-white tracking-tight leading-none mb-8 border-b border-white/5 pb-4">
           DMCA Copyright Policy
         </h1>
@@ -62,18 +52,8 @@ export default function DMCAPolicy() {
             </ul>
           </section>
 
-          <section className="bg-white/[0.01] border border-white/5 rounded-2xl p-6 md:p-8">
-            <h2 className="text-xl font-bold text-white mb-4">2. Safe Harbor Compliance</h2>
-            <p className="mb-4">
-              Please note that Cinephile operates primarily as an index and streaming proxy platform. We do not host, store, upload, or transmit any video streams or media files directly on our servers. All video playback is dynamically proxied or embedded from third-party streaming providers.
-            </p>
-            <p>
-              However, we take compliance seriously and will immediately block index entries and proxy routes linking to infringing content within 24–48 hours of verifying a valid infringement notice.
-            </p>
-          </section>
-
           <section className="bg-[#ef4444]/5 border border-red-500/20 rounded-2xl p-6 md:p-8">
-            <h2 className="text-xl font-bold text-red-400 mb-4">3. Submitting Takedown Claims</h2>
+            <h2 className="text-xl font-bold text-red-400 mb-4">2. Submitting Takedown Claims</h2>
             <p className="mb-4 text-gray-300">
               All takedown requests should be sent to our designated Copyright Agent via email:
             </p>
