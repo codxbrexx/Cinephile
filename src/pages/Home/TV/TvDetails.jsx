@@ -880,8 +880,6 @@ const TvDetails = ({ tvId: tvIdProp }) => {
             <a href="/" onClick={(e) => { e.preventDefault(); navigate('/'); }} className="flex items-center">
               <img src="/logo.svg" alt="Cinephile" className="h-5 w-auto pointer-events-none" draggable="false" />
             </a>
-            <span className="mx-2 opacity-50">|</span>
-            <span>Developed by <span className="text-gray-300 font-medium">Muntazir Ali</span></span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <a href="/terms" onClick={(e) => { e.preventDefault(); navigate('/terms'); }} className="hover:text-white transition-colors font-medium">Terms</a>

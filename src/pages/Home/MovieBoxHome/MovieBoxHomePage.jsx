@@ -191,8 +191,6 @@ export default function MovieBoxHomePage() {
             <a href="/" onClick={(e) => { e.preventDefault(); navigate('/'); }} className="flex items-center">
               <img src="/logo.svg" alt="Cinephile" className="h-5 w-auto pointer-events-none" draggable="false" />
             </a>
-            <span>·</span>
-            <span>Developed by <span className="text-gray-400 font-semibold">Muntazir Ali</span></span>
           </div>
           <div className="flex items-center gap-3">
             <a href="/terms" onClick={(e) => { e.preventDefault(); navigate('/terms'); }} className="hover:text-gray-400 transition-colors font-medium">Terms</a>
