@@ -64,20 +64,8 @@ export default function TermsOfService() {
             </p>
           </section>
 
-          <section className="bg-[#ef4444]/5 border border-red-500/20 rounded-2xl p-6 md:p-8">
-            <h2 className="text-xl font-bold text-red-400 mb-4">3. Security Hardening & Client Protection</h2>
-            <p className="mb-4 text-gray-300">
-              For security, copyright enforcement, and system integrity, Cinephile implements client-side protection modules. By using the site, you acknowledge and agree that:
-            </p>
-            <ul className="list-disc list-inside space-y-2 text-sm text-gray-400">
-              <li>Attempts to inspect page source, run debugger loops, or hook console outputs are restricted.</li>
-              <li>Certain keyboard shortcuts, drag-and-drop actions, and standard text selection are deactivated to protect intellectual property.</li>
-              <li>Site access and media streams will automatically suspend if browser developer tools (Inspect Element / DevTools console) are detected.</li>
-            </ul>
-          </section>
-
           <section className="bg-white/[0.01] border border-white/5 rounded-2xl p-6 md:p-8">
-            <h2 className="text-xl font-bold text-white mb-4">4. Account and Registration</h2>
+            <h2 className="text-xl font-bold text-white mb-4">3. Account and Registration</h2>
             <p>
               Access to some features, such as building a Watchlist or saving continue watching progress, requires registration. You agree to provide accurate registration information and keep your account details secure. Sharing accounts or bypassing verification measures is prohibited.
             </p>
