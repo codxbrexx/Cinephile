@@ -21,7 +21,8 @@ export default defineConfig({
         /src\/App\.jsx/,
         /src\/pages\/Home\/MovieBoxHome\/MovieBoxDetail\.jsx/,
         /src\/pages\/Home\/Movie\/VideoPlayer\.jsx/,
-        /src\/pages\/Home\/TV\/VideoPlayer\.jsx/
+        /src\/pages\/Home\/TV\/VideoPlayer\.jsx/,
+        /src\/components\/VideoJsPlayer\.jsx/
       ],
     })
   ],
