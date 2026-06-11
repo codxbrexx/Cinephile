@@ -19,7 +19,22 @@ export default function MovieBoxTVPage() {
   const { data, loading, error } = useMovieBoxTab('5'); // tabId=5 = TV Series
   const navigate = useNavigate();
 
-  const sections = data?.sections?.filter(s => s.type !== 'BANNER' && s.section !== '🔥Hot Short TV' && s.section !== 'Hot Short TV') ?? [];
+  const filterMovies = (moviesList) => {
+    return (moviesList ?? []).filter(m => {
+      const nameLower = (m.name ?? '').toLowerCase();
+      const badgeLower = (m.badge ?? '').toLowerCase();
+      const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
+      const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
+      const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
+      return !isMarathi && !isDeoolBand && !isWorldCup;
+    });
+  };
+
+  const sections = (data?.sections?.filter(s => s.type !== 'BANNER' && s.section !== '🔥Hot Short TV' && s.section !== 'Hot Short TV') ?? [])
+    .map(sec => ({
+      ...sec,
+      movies: filterMovies(sec.movies)
+    }));
 
   const handleMovieClick = useCallback((movie) => {
     if (movie.slug) {

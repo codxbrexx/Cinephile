@@ -169,9 +169,16 @@ export default function SearchPage() {
 
         if (!active) return;
 
-        // Map backend search fields to MovieBoxCard shape, filtering to only playable content
+        // Map backend search fields to MovieBoxCard shape, filtering to only playable content and excluding Marathi/World Cup
         const normalized = items
-          .filter(item => item.hasResource)
+          .filter(item => {
+            if (!item.hasResource) return false;
+            const nameLower = (item.title ?? '').toLowerCase();
+            const isMarathi = nameLower.includes('marathi');
+            const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
+            const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
+            return !isMarathi && !isDeoolBand && !isWorldCup;
+          })
           .map(item => ({
             subjectId: item.subjectId,
             name: item.title,

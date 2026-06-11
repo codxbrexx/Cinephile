@@ -23,7 +23,21 @@ export default function MovieBoxMoviesPage() {
   const { data, loading, error } = useMovieBoxTab('2'); // tabId=2 = Movies
   const navigate = useNavigate();
 
-  const sections = data?.sections?.filter(s => s.type !== 'BANNER') ?? [];
+  const filterMovies = (moviesList) => {
+    return (moviesList ?? []).filter(m => {
+      const nameLower = (m.name ?? '').toLowerCase();
+      const badgeLower = (m.badge ?? '').toLowerCase();
+      const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
+      const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
+      const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
+      return !isMarathi && !isDeoolBand && !isWorldCup;
+    });
+  };
+
+  const sections = (data?.sections?.filter(s => s.type !== 'BANNER') ?? []).map(sec => ({
+    ...sec,
+    movies: filterMovies(sec.movies)
+  }));
 
   const handleMovieClick = useCallback((movie) => {
     if (movie.slug) {

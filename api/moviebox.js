@@ -344,6 +344,12 @@ async function handleSearch(q, type) {
     if (!data || !data.items) continue;
     for (const item of data.items) {
       if (item && item.subjectId && !seenIds.has(item.subjectId)) {
+        const titleLower = (item.title ?? '').toLowerCase();
+        const isMarathi = titleLower.includes('marathi');
+        const isDeoolBand = titleLower.includes('deool band') || titleLower.includes('deoolband');
+        const isWorldCup = titleLower.includes('world cup') || titleLower.includes('worldcup');
+        if (isMarathi || isDeoolBand || isWorldCup) continue;
+
         seenIds.add(item.subjectId);
         mergedItems.push({
           subjectId:   item.subjectId,
@@ -534,7 +540,15 @@ function processOperatingItem(op) {
       genres:     item.subject?.genre ? (Array.isArray(item.subject.genre) ? item.subject.genre : item.subject.genre.split(',').map(g => g.trim())) : [],
       imdb:       item.subject?.imdbRatingValue ?? null,
     }));
-    return { section: 'Banner', count: items.length, movies: items, more_url: null, type: 'BANNER' };
+    const filteredItems = items.filter(m => {
+      const nameLower = (m.name ?? '').toLowerCase();
+      const badgeLower = (m.badge ?? '').toLowerCase();
+      const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
+      const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
+      const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
+      return !isMarathi && !isDeoolBand && !isWorldCup;
+    });
+    return { section: 'Banner', count: filteredItems.length, movies: filteredItems, more_url: null, type: 'BANNER' };
   }
 
   const subs = op.subjects ?? [];
@@ -554,7 +568,16 @@ function processOperatingItem(op) {
     genres:     sub.genre ? (Array.isArray(sub.genre) ? sub.genre : sub.genre.split(',').map(g => g.trim())) : [],
   }));
 
-  return { section: title, count: movies.length, movies, more_url: null, type: op.type ?? 'SUBJECTS_MOVIE' };
+  const filteredMovies = movies.filter(m => {
+    const nameLower = (m.name ?? '').toLowerCase();
+    const badgeLower = (m.badge ?? '').toLowerCase();
+    const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
+    const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
+    const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
+    return !isMarathi && !isDeoolBand && !isWorldCup;
+  });
+
+  return { section: title, count: filteredMovies.length, movies: filteredMovies, more_url: null, type: op.type ?? 'SUBJECTS_MOVIE' };
 }
 
 const serverCache = {
@@ -648,7 +671,15 @@ async function handleTabContent(tabId = '0') {
               genres:     b.subject?.genre ?? [],
               subjectType: b.subject?.subjectType ?? 1,
             }));
-            return { section: 'Banner', count: bannerItems.length, movies: bannerItems, more_url: null, type: 'BANNER' };
+            const filteredBannerItems = bannerItems.filter(m => {
+              const nameLower = (m.name ?? '').toLowerCase();
+              const badgeLower = (m.badge ?? '').toLowerCase();
+              const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
+              const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
+              const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
+              return !isMarathi && !isDeoolBand && !isWorldCup;
+            });
+            return { section: 'Banner', count: filteredBannerItems.length, movies: filteredBannerItems, more_url: null, type: 'BANNER' };
           }
           const subs = op.subjects ?? [];
           if (!subs.length || !op.title) return null;
@@ -663,7 +694,15 @@ async function handleTabContent(tabId = '0') {
             subjectType: sub.subjectType ?? 1,
             genres:     Array.isArray(sub.genre) ? sub.genre : (sub.genre ?? '').split(',').map(g => g.trim()).filter(Boolean),
           }));
-          return { section: op.title, count: movies.length, movies, more_url: null, type: op.type ?? 'SUBJECTS' };
+          const filteredMovies = movies.filter(m => {
+            const nameLower = (m.name ?? '').toLowerCase();
+            const badgeLower = (m.badge ?? '').toLowerCase();
+            const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
+            const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
+            const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
+            return !isMarathi && !isDeoolBand && !isWorldCup;
+          });
+          return { section: op.title, count: filteredMovies.length, movies: filteredMovies, more_url: null, type: op.type ?? 'SUBJECTS' };
         }).filter(Boolean);
         
         const result = { total_sections: sections.length, sections };
