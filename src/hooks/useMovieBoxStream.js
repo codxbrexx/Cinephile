@@ -202,32 +202,6 @@ function findLanguageCandidates(items, title, year) {
 }
 
 /**
- * Build a proxied MPD URL through our server to handle signCookie.
- */
-function buildMpdProxyUrl(mpdUrl, signCookie) {
-  const params = new URLSearchParams({ action: 'mpd', url: mpdUrl });
-  if (signCookie) params.set('sign', signCookie);
-  return `${API_BASE}?${params.toString()}`;
-}
-
-/**
- * Build a proxied HLS URL through our server to handle signCookie.
- */
-function buildHlsProxyUrl(hlsUrl, signCookie) {
-  const params = new URLSearchParams({ action: 'hls', url: hlsUrl });
-  if (signCookie) params.set('sign', signCookie);
-  return `${API_BASE}?${params.toString()}`;
-}
-
-/**
- * Build a transcode proxy URL to transcode HEVC stream to H.264 MP4.
- */
-function buildTranscodeProxyUrl(streamUrl) {
-  const params = new URLSearchParams({ action: 'transcode', url: streamUrl });
-  return `${API_BASE}?${params.toString()}`;
-}
-
-/**
  * Parse playinfo streams into quality entries, filtering out HEVC if unsupported.
  */
 function parsePlayInfoResult(playData, hevcSupported) {
@@ -237,8 +211,6 @@ function parsePlayInfoResult(playData, hevcSupported) {
   if (!streams.length) return null;
 
   // Filter out HEVC streams if the browser doesn't support them.
-  // We do NOT fall back to HEVC streams in playinfo because DASH/HLS HEVC streams cannot be played on unsupported browsers
-  // and they cannot be dynamically transcoded by our simple MP4 transcoder.
   const filteredStreams = streams.filter(s => {
     if (!hevcSupported) {
       const isHevc = (s.codecName || '').toLowerCase().includes('hevc') ||
@@ -275,15 +247,10 @@ function parsePlayInfoResult(playData, hevcSupported) {
   const isHls  = fmt === 'HLS';
   const streamFormat = isDash ? 'dash' : isHls ? 'hls' : 'mp4';
 
-  const streamUrl = isDash
-    ? buildMpdProxyUrl(primary.url, primary.signCookie)
-    : isHls
-      ? buildHlsProxyUrl(primary.url, primary.signCookie)
-      : primary.url;
+  const streamUrl = primary.url;
 
   const qualities = [];
   if (isHls) {
-    // For HLS, map all HLS streams to separate proxied quality URLs
     const hlsStreams = filteredStreams
       .filter(s => s.format?.toUpperCase() === 'HLS')
       .sort((a, b) => {
@@ -294,10 +261,9 @@ function parsePlayInfoResult(playData, hevcSupported) {
 
     hlsStreams.forEach(s => {
       const label = s.resolutions ? `${s.resolutions}p` : 'Auto';
-      const proxyUrl = buildHlsProxyUrl(s.url, s.signCookie);
       qualities.push({
         label,
-        url: proxyUrl,
+        url: s.url,
         default: s.id === primary.id,
       });
     });
@@ -318,7 +284,6 @@ function parsePlayInfoResult(playData, hevcSupported) {
       });
     }
   } else {
-    // For MP4, map all MP4 streams to separate quality URLs
     const mp4Streams = filteredStreams
       .filter(s => s.format?.toUpperCase() === 'MP4')
       .sort((a, b) => {
@@ -347,31 +312,12 @@ function parsePlayInfoResult(playData, hevcSupported) {
 }
 
 /**
- * Parse resources (MP4) into quality entries, wrapping HEVC in a transcode proxy if unsupported.
+ * Parse resources (MP4) into quality entries.
  */
-function parseResourcesResult(resources, hevcSupported) {
+function parseResourcesResult(resources) {
   if (!resources?.length) return null;
 
-  // Map resources and transcode HEVC resources if browser doesn't support them
-  const mapped = resources.map(r => {
-    const isHevc = (r.codecName || '').toLowerCase().includes('hevc') ||
-                   (r.codecName || '').toLowerCase().includes('h265') ||
-                   (r.resourceLink || '').toLowerCase().includes('/h265/');
-
-    let link = r.resourceLink;
-    if (isHevc && !hevcSupported) {
-      console.log(`[useMovieBoxStream] Wrapping HEVC resource (${r.resolution}p) in transcode proxy.`);
-      link = buildTranscodeProxyUrl(r.resourceLink);
-    }
-
-    return {
-      ...r,
-      resourceLink: link,
-      isTranscoded: isHevc && !hevcSupported
-    };
-  });
-
-  const sorted = [...mapped]
+  const sorted = [...resources]
     .filter(r => r.resourceLink)
     .sort((a, b) => {
       const resDiff = (Number(b.resolution) || 0) - (Number(a.resolution) || 0);
@@ -526,7 +472,7 @@ export function useMovieBoxStream({
               (Number(r.ep) === ep || Number(r.episode) === ep)
             );
           }
-          fallbackParsed = parseResourcesResult(resources, hevcSupported);
+          fallbackParsed = parseResourcesResult(resources);
         }
 
         if (!alive.current) return;

@@ -38,14 +38,23 @@ const MovieBoxCard = memo(({ movie, onClick }) => {
         )}
 
         {poster_url && !imgError ? (
-          <img
-            src={poster_url}
-            alt={name}
-            loading="lazy"
-            className={`w-full h-full object-cover transition-all duration-500 ${imgLoaded ? 'opacity-100 scale-100' : 'opacity-0 scale-105'}`}
-            onLoad={() => setImgLoaded(true)}
-            onError={() => { setImgError(true); setImgLoaded(true); }}
-          />
+          <div className="relative w-full h-full select-none">
+            <img
+              src={poster_url}
+              alt={name}
+              loading="lazy"
+              draggable="false"
+              className={`w-full h-full object-cover transition-all duration-500 ${imgLoaded ? 'opacity-100 scale-100' : 'opacity-0 scale-105'}`}
+              onLoad={() => setImgLoaded(true)}
+              onError={() => { setImgError(true); setImgLoaded(true); }}
+            />
+            {/* Transparent protection overlay */}
+            <div 
+              className="absolute inset-0 z-[2] bg-transparent" 
+              onContextMenu={(e) => e.preventDefault()} 
+              onDragStart={(e) => e.preventDefault()}
+            />
+          </div>
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-gray-900">
             {isTV ? <BiTv className="text-4xl text-gray-700" /> : <BiMovie className="text-4xl text-gray-700" />}

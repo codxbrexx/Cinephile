@@ -30,6 +30,7 @@ export default function VideoJsPlayer({
   const [playbackRate, setPlaybackRate] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
+  const [isBlocked, setIsBlocked] = useState(false);
   
   // UI Display State
   const [showControls, setShowControls] = useState(true);
@@ -59,14 +60,63 @@ export default function VideoJsPlayer({
     }
   }, [subtitles]);
 
+  // Handle DevTools Detection to lock player
+  useEffect(() => {
+    const handleDevToolsToggle = (e) => {
+      const open = !!e.detail?.open;
+      if (open) {
+        const video = videoRef.current;
+        if (video) {
+          resumeTimeRef.current = video.currentTime;
+          wasPlayingRef.current = !video.paused;
+          try {
+            video.pause();
+          } catch (err) {}
+        }
+      }
+      setIsBlocked(open);
+    };
+
+    window.addEventListener('devtools-toggle', handleDevToolsToggle);
+    return () => {
+      window.removeEventListener('devtools-toggle', handleDevToolsToggle);
+    };
+  }, []);
+
   // Load HLS, DASH, or MP4 streams dynamically
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
 
+    if (isBlocked) {
+      // Clean up existing players
+      if (hlsRef.current) {
+        try {
+          hlsRef.current.destroy();
+        } catch (err) {}
+        hlsRef.current = null;
+      }
+      if (dashRef.current) {
+        try {
+          if (typeof dashRef.current.reset === 'function') {
+            dashRef.current.reset();
+          }
+        } catch (err) {}
+        dashRef.current = null;
+      }
+      // Reset video source state to avoid dual-source clash
+      video.removeAttribute('src');
+      try {
+        video.load();
+      } catch (err) {
+        console.warn('Error resetting video source:', err);
+      }
+      return;
+    }
+
     // Save playback position and state when source changes
-    const prevTime = video.currentTime;
-    const wasPlaying = !video.paused;
+    const prevTime = video.currentTime > 0 ? video.currentTime : resumeTimeRef.current;
+    const wasPlaying = !video.paused || wasPlayingRef.current;
     const shouldPlay = prevTime === 0 || wasPlaying;
 
     // Clean up existing players
@@ -191,7 +241,7 @@ export default function VideoJsPlayer({
         dashRef.current = null;
       }
     };
-  }, [currentUrl, mimeType, fallbackUrl]);
+  }, [currentUrl, mimeType, fallbackUrl, isBlocked]);
 
   // Sync subtitle tracks manually when activeSubtitle changes
   useEffect(() => {
@@ -293,6 +343,7 @@ export default function VideoJsPlayer({
 
   // User Actions
   const togglePlay = () => {
+    if (isBlocked) return;
     const video = videoRef.current;
     if (!video) return;
 
@@ -381,6 +432,7 @@ export default function VideoJsPlayer({
   // Double Click / Single Click Handler
   const clickTimeoutRef = useRef(null);
   const handleVideoClick = () => {
+    if (isBlocked) return;
     if (clickTimeoutRef.current) {
       clearTimeout(clickTimeoutRef.current);
       clickTimeoutRef.current = null;
@@ -395,6 +447,10 @@ export default function VideoJsPlayer({
 
   // Keyboard controls when focused
   const handleKeyDown = (e) => {
+    if (isBlocked) {
+      e.preventDefault();
+      return;
+    }
     const video = videoRef.current;
     if (!video) return;
 
@@ -504,7 +560,7 @@ export default function VideoJsPlayer({
             kind="captions"
             label={sub.name || sub.lan || 'Unknown'}
             srcLang={sub.lan || 'en'}
-            src={`/api/moviebox?action=subtitle&url=${encodeURIComponent(sub.url)}`}
+            src={sub.url}
             default={activeSubtitle === (sub.lan || 'en')}
           />
         ))}
@@ -988,6 +1044,25 @@ export default function VideoJsPlayer({
           </div>
         </div>
       </div>
+
+      {/* ── DevTools Warning Block Overlay ── */}
+      {isBlocked && (
+        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-black/95 backdrop-blur-xl animate-fadeIn p-6 text-center select-none pointer-events-auto">
+          <div className="w-16 h-16 rounded-full bg-red-950/50 border border-red-500/30 flex items-center justify-center text-red-500 animate-pulse mb-4 shadow-[0_0_20px_rgba(239,68,68,0.2)]">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-8 h-8">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+              <line x1="12" y1="9" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+          </div>
+          <h3 className="text-lg md:text-xl font-bold text-white tracking-tight mb-2">
+            Developer Inspection Detected
+          </h3>
+          <p className="text-xs md:text-sm text-gray-400 max-w-md leading-relaxed font-normal">
+            For security and copyright protection, video playback is suspended while developer tools are active. Please close DevTools to resume playback.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

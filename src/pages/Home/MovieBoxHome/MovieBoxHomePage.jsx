@@ -195,6 +195,10 @@ export default function MovieBoxHomePage() {
             <span>Developed by <span className="text-gray-400 font-semibold">Muntazir Ali</span></span>
           </div>
           <div className="flex items-center gap-3">
+            <a href="/terms" onClick={(e) => { e.preventDefault(); navigate('/terms'); }} className="hover:text-gray-400 transition-colors font-medium">Terms</a>
+            <span>·</span>
+            <a href="/dmca" onClick={(e) => { e.preventDefault(); navigate('/dmca'); }} className="hover:text-gray-400 transition-colors font-medium">DMCA</a>
+            <span>·</span>
             <span>© {new Date().getFullYear()} Cinephile</span>
           </div>
         </div>

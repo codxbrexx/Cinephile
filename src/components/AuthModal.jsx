@@ -62,6 +62,7 @@ export default function AuthModal({ isOpen, onClose }) {
   const [pendingGoogleCred, setPendingGoogleCred] = useState(null);
 
   const [verificationSent, setVerificationSent] = useState(false);
+  const [honeypot, setHoneypot] = useState('');
 
   // Clear errors when switching tabs
   const handleSwitchTab = (toLogin) => {
@@ -71,10 +72,16 @@ export default function AuthModal({ isOpen, onClose }) {
     setResetSent(false);
     setPendingGoogleCred(null);
     setVerificationSent(false);
+    setHoneypot('');
   };
 
   const handleForgotPassword = async (e) => {
     e.preventDefault();
+    if (honeypot) {
+      setLoading(false);
+      onClose();
+      return;
+    }
     if (!resetEmail.trim()) return;
     setLoading(true);
     setError('');
@@ -90,6 +97,11 @@ export default function AuthModal({ isOpen, onClose }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (honeypot) {
+      setLoading(false);
+      onClose();
+      return;
+    }
     setError('');
     setLoading(true);
 
@@ -243,6 +255,17 @@ export default function AuthModal({ isOpen, onClose }) {
                 {/* Form OR Forgot Password */}
                 {showReset ? (
                   <form className="space-y-4" onSubmit={handleForgotPassword}>
+                    {/* Honeypot field for bot protection */}
+                    <div className="absolute opacity-0 -z-50 pointer-events-none" aria-hidden="true">
+                      <input
+                        type="text"
+                        name="website_honey_field"
+                        value={honeypot}
+                        onChange={(e) => setHoneypot(e.target.value)}
+                        tabIndex="-1"
+                        autoComplete="off"
+                      />
+                    </div>
                     {resetSent ? (
                       <motion.div
                         initial={{ opacity: 0, scale: 0.95 }}
@@ -315,6 +338,17 @@ export default function AuthModal({ isOpen, onClose }) {
                   </motion.div>
                 ) : (
                 <form className="space-y-4" onSubmit={handleSubmit}>
+                  {/* Honeypot field for bot protection */}
+                  <div className="absolute opacity-0 -z-50 pointer-events-none" aria-hidden="true">
+                    <input
+                      type="text"
+                      name="website_honey_field"
+                      value={honeypot}
+                      onChange={(e) => setHoneypot(e.target.value)}
+                      tabIndex="-1"
+                      autoComplete="off"
+                    />
+                  </div>
                   {!isLogin && (
                     <motion.div 
                       initial={{ opacity: 0, height: 0 }} 

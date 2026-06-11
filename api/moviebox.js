@@ -15,6 +15,73 @@
 
 import crypto from 'crypto';
 import { spawn } from 'child_process';
+import { Readable } from 'stream';
+
+// ─── Security Signature & Rate Limiting constants/helpers ─────────────────────
+const STREAM_SIGN_SECRET = process.env.STREAM_SIGN_SECRET || 'cinephile_default_secure_stream_signature_secret_key_12345';
+
+const rateLimitMap = new Map();
+const RATE_LIMIT_WINDOW = 60 * 1000; // 1 minute
+const MAX_REQUESTS_PER_WINDOW = 120; // 120 requests per minute
+
+function isRateLimited(ip) {
+  if (!ip) return false;
+  const now = Date.now();
+  const limitInfo = rateLimitMap.get(ip) || { count: 0, resetTime: now + RATE_LIMIT_WINDOW };
+
+  if (now > limitInfo.resetTime) {
+    limitInfo.count = 1;
+    limitInfo.resetTime = now + RATE_LIMIT_WINDOW;
+  } else {
+    limitInfo.count += 1;
+  }
+
+  rateLimitMap.set(ip, limitInfo);
+  return limitInfo.count > MAX_REQUESTS_PER_WINDOW;
+}
+
+function generateStreamSignature(action, url, sign, exp) {
+  const hmac = crypto.createHmac('sha256', STREAM_SIGN_SECRET);
+  hmac.update(`${action}:${url}:${sign}:${exp}`);
+  return hmac.digest('hex');
+}
+
+function verifyStreamSignature(action, url, sign, exp, token) {
+  if (!exp || !token) {
+    console.warn(`[Security] verifyStreamSignature missing exp or token: exp=${exp}, token=${token}`);
+    return false;
+  }
+  const now = Date.now();
+  if (now > Number(exp)) {
+    console.warn(`[Security] Token expired: ${now} > ${exp}`);
+    return false;
+  }
+  let verifyUrl = url || '';
+  if (action === 'segment' && url) {
+    verifyUrl = url.substring(0, url.lastIndexOf('/') + 1);
+  }
+  const expectedToken = generateStreamSignature(action, verifyUrl, sign, exp);
+  console.log(`[Security] verifyStreamSignature:`, {
+    action,
+    verifyUrl,
+    sign,
+    exp,
+    token,
+    expectedToken,
+    match: token === expectedToken
+  });
+  const bufA = Buffer.from(token, 'hex');
+  const bufB = Buffer.from(expectedToken, 'hex');
+  if (bufA.length !== bufB.length) {
+    console.warn(`[Security] Token buffer length mismatch: ${bufA.length} vs ${bufB.length}`);
+    return false;
+  }
+  const verified = crypto.timingSafeEqual(bufA, bufB);
+  if (!verified) {
+    console.warn(`[Security] Token mismatch: timingSafeEqual returned false`);
+  }
+  return verified;
+}
 
 // ─── Constants (sourced from moviebox_api v3/constants.py + v3/urls.py) ──────
 
@@ -321,22 +388,38 @@ async function handleResources(subjectId, se = 0, ep = 0) {
     }
   }
 
-  const list = uniqueItems.map(r => ({
-    resourceId:   r.resourceId,
-    resourceLink: r.resourceLink,
-    resolution:   r.resolution,
-    codecName:    r.codecName,
-    size:         r.size,
-    se:           r.se,
-    ep:           r.ep,
-    episode:      r.episode,
-    title:        r.title,
-    extCaptions:  (r.extCaptions ?? []).map(c => ({
-      lan:  c.lan,
-      name: c.lanName,
-      url:  c.url,
-    })),
-  }));
+  const list = uniqueItems.map(r => {
+    const exp = Date.now() + 15 * 60 * 1000;
+    const isHevc = (r.codecName || '').toLowerCase().includes('hevc') ||
+                   (r.codecName || '').toLowerCase().includes('h265') ||
+                   (r.resourceLink || '').toLowerCase().includes('/h265/');
+
+    const actionName = isHevc ? 'transcode' : 'video';
+    const token = generateStreamSignature(actionName, r.resourceLink || '', '', exp);
+    const proxyUrl = `/api/moviebox?action=${actionName}&url=${encodeURIComponent(r.resourceLink || '')}&exp=${exp}&token=${token}`;
+
+    return {
+      resourceId:   r.resourceId,
+      resourceLink: proxyUrl, // Pre-proxied & signed
+      resolution:   r.resolution,
+      codecName:    r.codecName,
+      size:         r.size,
+      se:           r.se,
+      ep:           r.ep,
+      episode:      r.episode,
+      title:        r.title,
+      extCaptions:  (r.extCaptions ?? []).map(c => {
+        const subExp = Date.now() + 15 * 60 * 1000;
+        const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
+        const subProxyUrl = `/api/moviebox?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
+        return {
+          lan:  c.lan,
+          name: c.lanName || c.lan,
+          url:  subProxyUrl,
+        };
+      }),
+    };
+  });
 
   return list;
 }
@@ -347,17 +430,39 @@ async function handlePlayInfo(subjectId, se = 0, ep = 0) {
     includePlayMode: true,
   });
 
-  const streams = (data.streams ?? []).map(s => ({
-    id:          s.id,
-    format:      s.format,
-    url:         s.url,
-    resolutions: s.resolutions,
-    signCookie:  s.signCookie ?? '',
-    codecName:   s.codecName,
-    duration:    s.duration,
-  }));
+  const streams = (data.streams ?? []).map(s => {
+    const format = s.format?.toUpperCase();
+    const actionName = format === 'DASH' ? 'mpd' : format === 'HLS' ? 'hls' : 'video';
+    const exp = Date.now() + 15 * 60 * 1000;
+    const token = generateStreamSignature(actionName, s.url || '', s.signCookie ?? '', exp);
+    const proxyUrl = `/api/moviebox?action=${actionName}&url=${encodeURIComponent(s.url || '')}` +
+                     (s.signCookie ? `&sign=${encodeURIComponent(s.signCookie)}` : '') +
+                     `&exp=${exp}&token=${token}`;
 
-  return { streams, title: data.title };
+    return {
+      id:          s.id,
+      format:      s.format,
+      url:         proxyUrl, // Pre-proxied & signed
+      resolutions: s.resolutions,
+      signCookie:  '', // Strip so client never sees it
+      codecName:   s.codecName,
+      duration:    s.duration,
+    };
+  });
+
+  const captions = (data.captions ?? data.extCaptions ?? []).map(c => {
+    const subExp = Date.now() + 15 * 60 * 1000;
+    const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
+    const subProxyUrl = `/api/moviebox?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
+    return {
+      id:   c.id,
+      lan:  c.lan,
+      name: c.name || c.lanName || c.lan,
+      url:  subProxyUrl,
+    };
+  });
+
+  return { streams, captions, title: data.title };
 }
 
 async function handleCaptions(subjectId, resourceId) {
@@ -365,12 +470,17 @@ async function handleCaptions(subjectId, resourceId) {
     params: { subjectId, resourceId },
   });
 
-  const captions = (data.extCaptions ?? []).map(c => ({
-    id:   c.id,
-    lan:  c.lan,
-    name: c.lanName,
-    url:  c.url,
-  }));
+  const captions = (data.extCaptions ?? []).map(c => {
+    const subExp = Date.now() + 15 * 60 * 1000;
+    const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
+    const subProxyUrl = `/api/moviebox?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
+    return {
+      id:   c.id,
+      lan:  c.lan,
+      name: c.lanName || c.lan,
+      url:  subProxyUrl,
+    };
+  });
 
   return captions;
 }
@@ -731,7 +841,7 @@ function parseCloudfrontSignCookie(signCookie) {
   return { qs };
 }
 
-async function handleMpdProxy(mpdUrl, signCookie, res) {
+async function handleMpdProxy(mpdUrl, signCookie, exp, token, res) {
   try {
     const { qs } = parseCloudfrontSignCookie(signCookie);
 
@@ -765,30 +875,29 @@ async function handleMpdProxy(mpdUrl, signCookie, res) {
 
     // Base URL for resolving relative paths
     const mpdBase = mpdUrl.substring(0, mpdUrl.lastIndexOf('/') + 1);
-    // XML-escaped query string for embedding in XML attributes
-    const qsXml = qs.replace(/&/g, '&amp;');
+
+    // Remove BaseURL tags to force dash.js to use absolute proxy paths
+    xml = xml.replace(/<BaseURL>[^<]+<\/BaseURL>/g, '');
+
+    // Generate signature for segment action (single signature for mpdBase folder)
+    const segToken = generateStreamSignature('segment', mpdBase, signCookie || '', exp);
 
     // Rewrite SegmentTemplate initialization and media attributes
     xml = xml.replace(
       /\b(initialization|media)="([^"]+)"/g,
       (match, attr, tpl) => {
-        if (/^https?:\/\//i.test(tpl)) {
-          const sep = tpl.includes('?') ? '&amp;' : '?';
-          return `${attr}="${tpl}${qsXml ? sep + qsXml : ''}"`;
-        }
-        const absoluteTpl = `${mpdBase}${tpl}`;
-        const sep = absoluteTpl.includes('?') ? '&amp;' : '?';
-        return `${attr}="${absoluteTpl}${qsXml ? sep + qsXml : ''}"`;
-      }
-    );
-
-    // Rewrite BaseURL elements
-    xml = xml.replace(
-      /<BaseURL>([^<]+)<\/BaseURL>/g,
-      (match, url) => {
-        const absUrl = /^https?:\/\//i.test(url) ? url : `${mpdBase}${url}`;
-        const sep = absUrl.includes('?') ? '&' : '?';
-        return `<BaseURL>${absUrl}${qs ? sep + qs : ''}</BaseURL>`;
+        const absUrl = /^https?:\/\//i.test(tpl) ? tpl : `${mpdBase}${tpl}`;
+        let proxyUrl = `/api/moviebox?action=segment&url=${encodeURIComponent(absUrl)}` +
+                       (signCookie ? `&sign=${encodeURIComponent(signCookie)}` : '') +
+                       `&exp=${exp}&token=${segToken}`;
+        // Restore dash.js placeholder patterns and XML escape ampersands
+        proxyUrl = proxyUrl
+          .replace(/%24Number%24/g, '$Number$')
+          .replace(/%24RepresentationID%24/g, '$RepresentationID$')
+          .replace(/%24Time%24/g, '$Time$')
+          .replace(/%24Bandwidth%24/g, '$Bandwidth$')
+          .replace(/&/g, '&amp;');
+        return `${attr}="${proxyUrl}"`;
       }
     );
 
@@ -799,10 +908,8 @@ async function handleMpdProxy(mpdUrl, signCookie, res) {
     res.setHeader('Cache-Control', 'no-store');
     res.status(200);
     if (typeof res.send === 'function') {
-      console.log('[MPD Proxy] Calling res.send');
       res.send(xml);
     } else {
-      console.log('[MPD Proxy] Calling res.end');
       res.end(xml);
     }
   } catch (e) {
@@ -811,7 +918,7 @@ async function handleMpdProxy(mpdUrl, signCookie, res) {
   }
 }
 
-async function handleHlsProxy(hlsUrl, signCookie, res) {
+async function handleHlsProxy(hlsUrl, signCookie, exp, token, res) {
   try {
     const { qs } = parseCloudfrontSignCookie(signCookie);
     let signedHlsUrl = hlsUrl;
@@ -841,9 +948,9 @@ async function handleHlsProxy(hlsUrl, signCookie, res) {
 
     // Base URL for resolving relative paths
     const hlsBase = hlsUrl.substring(0, hlsUrl.lastIndexOf('/') + 1);
+    const segToken = generateStreamSignature('segment', hlsBase, signCookie || '', exp);
 
-    // Rewrite relative URLs inside the HLS manifest to absolute signed URLs
-    // A relative URL in HLS manifest is any line that does not start with # and is not empty.
+    // Rewrite relative URLs inside the HLS manifest to absolute signed proxy URLs
     const lines = manifest.split('\n');
     const rewrittenLines = lines.map(line => {
       const trimmed = line.trim();
@@ -851,8 +958,18 @@ async function handleHlsProxy(hlsUrl, signCookie, res) {
       
       // Resolve relative URL to absolute
       const absUrl = /^https?:\/\//i.test(trimmed) ? trimmed : `${hlsBase}${trimmed}`;
-      const sep = absUrl.includes('?') ? '&' : '?';
-      return `${absUrl}${qs ? sep + qs : ''}`;
+      
+      const isSubPlaylist = absUrl.toLowerCase().includes('.m3u8');
+      if (isSubPlaylist) {
+        const subToken = generateStreamSignature('hls', absUrl, signCookie || '', exp);
+        return `/api/moviebox?action=hls&url=${encodeURIComponent(absUrl)}` +
+               (signCookie ? `&sign=${encodeURIComponent(signCookie)}` : '') +
+               `&exp=${exp}&token=${subToken}`;
+      }
+      
+      return `/api/moviebox?action=segment&url=${encodeURIComponent(absUrl)}` +
+             (signCookie ? `&sign=${encodeURIComponent(signCookie)}` : '') +
+             `&exp=${exp}&token=${segToken}`;
     });
 
     const finalManifest = rewrittenLines.join('\n');
@@ -869,6 +986,100 @@ async function handleHlsProxy(hlsUrl, signCookie, res) {
   } catch (e) {
     console.error('[HLS Proxy] Error:', e);
     res.status(500).json({ ok: false, error: e.message });
+  }
+}
+
+async function handleSegmentProxy(segmentUrl, signCookie, res) {
+  try {
+    const { qs } = parseCloudfrontSignCookie(signCookie);
+    let signedUrl = segmentUrl;
+    if (qs) {
+      const sep = segmentUrl.includes('?') ? '&' : '?';
+      signedUrl = `${segmentUrl}${sep}${qs}`;
+    }
+
+    const upstream = await fetch(signedUrl, {
+      headers: {
+        'Referer':    'https://movie-box.co/',
+        'User-Agent': SUBTITLE_USER_AGENT,
+        'Accept':     '*/*',
+        'Origin':     'https://movie-box.co',
+      },
+    });
+
+    if (!upstream.ok) {
+      res.status(upstream.status).end();
+      return;
+    }
+
+    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'video/MP2T');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'public, max-age=86400'); // Cache static segments
+
+    const arrayBuffer = await upstream.arrayBuffer();
+    res.status(200);
+    res.send(Buffer.from(arrayBuffer));
+  } catch (e) {
+    console.error('[Segment Proxy] Error:', e);
+    res.status(500).end();
+  }
+}
+
+async function handleVideoProxy(videoUrl, req, res) {
+  try {
+    const clientRange = req.headers.range;
+    const headers = {
+      'Referer':    'https://movie-box.co/',
+      'User-Agent': SUBTITLE_USER_AGENT,
+      'Accept':     '*/*',
+      'Origin':     'https://movie-box.co',
+    };
+    if (clientRange) {
+      headers['Range'] = clientRange;
+    }
+
+    const upstream = await fetch(videoUrl, { headers });
+
+    if (!upstream.ok && upstream.status !== 206) {
+      res.status(upstream.status).end();
+      return;
+    }
+
+    // Forward upstream headers
+    const headersToForward = [
+      'content-type',
+      'content-length',
+      'content-range',
+      'accept-ranges',
+      'cache-control',
+      'etag',
+      'last-modified'
+    ];
+    for (const h of headersToForward) {
+      const val = upstream.headers.get(h);
+      if (val) {
+        res.setHeader(h, val);
+      }
+    }
+
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.status(upstream.status);
+
+    const readable = upstream.body;
+    if (readable) {
+      if (typeof readable.pipe === 'function') {
+        readable.pipe(res);
+      } else {
+        Readable.fromWeb(readable).pipe(res);
+      }
+    } else {
+      res.end();
+    }
+  } catch (e) {
+    console.error('[Video Proxy] Error:', e);
+    if (!res.headersSent) {
+      res.status(500).end();
+    }
   }
 }
 
@@ -930,6 +1141,42 @@ export default async function handler(req, res) {
     return res.status(200).end();
   }
 
+  // IP-based Rate Limiting
+  const ip = req.headers['x-forwarded-for'] || (req.socket && req.socket.remoteAddress) || (req.connection && req.connection.remoteAddress) || 'unknown';
+  if (isRateLimited(ip)) {
+    console.warn(`[Security] Rate limit exceeded for IP: ${ip}`);
+    return res.status(429).json({ error: 'Too many requests. Please try again later.' });
+  }
+
+  // Security Referrer / Origin Check
+  const origin = req.headers.origin || '';
+  const referer = req.headers.referer || '';
+
+  const isAllowedHost = (urlStr, type) => {
+    if (!urlStr) return true; // Allow empty headers to prevent blocking native browser media requests or direct testing
+    try {
+      const urlWithProto = urlStr.startsWith('http') ? urlStr : `https://${urlStr}`;
+      const parsed = new URL(urlWithProto);
+      const hostname = parsed.hostname;
+      const allowed = (
+        hostname === 'localhost' ||
+        hostname === '127.0.0.1' ||
+        hostname === 'cinephile1.vercel.app' ||
+        hostname.endsWith('.vercel.app')
+      );
+      console.log(`[Security] isAllowedHost checking ${type}: ${urlStr} -> hostname: ${hostname} -> allowed: ${allowed}`);
+      return allowed;
+    } catch (e) {
+      console.warn(`[Security] isAllowedHost error parsing ${type}: ${urlStr}`, e);
+      return false;
+    }
+  };
+
+  if (!isAllowedHost(origin, 'origin') || !isAllowedHost(referer, 'referer')) {
+    console.warn(`[Security] Blocked unauthorized request. Origin: ${origin}, Referer: ${referer}`);
+    return res.status(403).json({ error: 'Access Denied: Unauthorized origin or referrer.' });
+  }
+
   const { action, q, id, type, se, ep, rid, tabId, slug, subjectId: subjectIdParam } = req.query;
 
   try {
@@ -979,29 +1226,61 @@ export default async function handler(req, res) {
         break;
 
       case 'subtitle': {
-        const { url: subUrl } = req.query;
+        const { url: subUrl, exp, token } = req.query;
         if (!subUrl) return res.status(400).json({ error: 'Missing url' });
+        if (!verifyStreamSignature('subtitle', decodeURIComponent(subUrl), '', exp, token)) {
+          return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
+        }
         await handleSubtitleProxy(decodeURIComponent(subUrl), res);
         return;
       }
 
       case 'mpd': {
-        const { url: mpdUrl, sign } = req.query;
+        const { url: mpdUrl, sign, exp, token } = req.query;
         if (!mpdUrl) return res.status(400).json({ error: 'Missing url' });
-        await handleMpdProxy(decodeURIComponent(mpdUrl), sign ? decodeURIComponent(sign) : '', res);
+        if (!verifyStreamSignature('mpd', decodeURIComponent(mpdUrl), sign ? decodeURIComponent(sign) : '', exp, token)) {
+          return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
+        }
+        await handleMpdProxy(decodeURIComponent(mpdUrl), sign ? decodeURIComponent(sign) : '', exp, token, res);
         return;
       }
 
       case 'hls': {
-        const { url: hlsUrl, sign } = req.query;
+        const { url: hlsUrl, sign, exp, token } = req.query;
         if (!hlsUrl) return res.status(400).json({ error: 'Missing url' });
-        await handleHlsProxy(decodeURIComponent(hlsUrl), sign ? decodeURIComponent(sign) : '', res);
+        if (!verifyStreamSignature('hls', decodeURIComponent(hlsUrl), sign ? decodeURIComponent(sign) : '', exp, token)) {
+          return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
+        }
+        await handleHlsProxy(decodeURIComponent(hlsUrl), sign ? decodeURIComponent(sign) : '', exp, token, res);
+        return;
+      }
+
+      case 'segment': {
+        const { url: segUrl, sign, exp, token } = req.query;
+        if (!segUrl) return res.status(400).json({ error: 'Missing url' });
+        if (!verifyStreamSignature('segment', decodeURIComponent(segUrl), sign ? decodeURIComponent(sign) : '', exp, token)) {
+          return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
+        }
+        await handleSegmentProxy(decodeURIComponent(segUrl), sign ? decodeURIComponent(sign) : '', res);
+        return;
+      }
+
+      case 'video': {
+        const { url: videoUrl, exp, token } = req.query;
+        if (!videoUrl) return res.status(400).json({ error: 'Missing url' });
+        if (!verifyStreamSignature('video', decodeURIComponent(videoUrl), '', exp, token)) {
+          return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
+        }
+        await handleVideoProxy(decodeURIComponent(videoUrl), req, res);
         return;
       }
 
       case 'transcode': {
-        const { url: streamUrl } = req.query;
+        const { url: streamUrl, exp, token } = req.query;
         if (!streamUrl) return res.status(400).json({ error: 'Missing url' });
+        if (!verifyStreamSignature('transcode', decodeURIComponent(streamUrl), '', exp, token)) {
+          return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
+        }
         await handleTranscode(decodeURIComponent(streamUrl), req, res);
         return;
       }

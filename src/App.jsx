@@ -17,11 +17,16 @@ const PersonPage = lazy(() => import('./pages/Home/Person/PersonPage'));
 const AuthActionPage = lazy(() => import('./pages/Home/AuthActionPage'));
 const MovieBoxHomePage = lazy(() => import('./pages/Home/MovieBoxHome/MovieBoxHomePage'));
 const MovieBoxMoviesPage = lazy(() => import('./pages/Home/MovieBoxHome/MovieBoxMoviesPage'));
+import { useSecurityHardening } from './hooks/useSecurityHardening';
+
 const MovieBoxTVPage = lazy(() => import('./pages/Home/MovieBoxHome/MovieBoxTVPage'));
 const MovieBoxAnimePage = lazy(() => import('./pages/Home/MovieBoxHome/MovieBoxAnimePage'));
 const MovieBoxDetail = lazy(() => import('./pages/Home/MovieBoxHome/MovieBoxDetail'));
+const TermsOfService = lazy(() => import('./pages/Home/TermsOfService'));
+const DMCAPolicy = lazy(() => import('./pages/Home/DMCAPolicy'));
 
 function App() {
+  useSecurityHardening();
   return (
     <Router>
       <Routes>
@@ -38,6 +43,8 @@ function App() {
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/verify-email" element={<EmailVerificationPage />} />
           <Route path="/auth-action" element={<AuthActionPage />} />
+          <Route path="/terms" element={<TermsOfService />} />
+          <Route path="/dmca" element={<DMCAPolicy />} />
           {/* MovieBox collection routes */}
           <Route path="/moviebox" element={<MovieBoxHomePage />} />
           <Route path="/moviebox/movies" element={<MovieBoxMoviesPage />} />

@@ -423,7 +423,11 @@ const MovieDetails = ({ movieId: movieIdProp }) => {
             <span className="mx-2 opacity-50">|</span>
             <span>Developed by <span className="text-gray-300 font-medium">Muntazir Ali</span></span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <a href="/terms" onClick={(e) => { e.preventDefault(); navigate('/terms'); }} className="hover:text-white transition-colors font-medium">Terms</a>
+            <span className="opacity-30">·</span>
+            <a href="/dmca" onClick={(e) => { e.preventDefault(); navigate('/dmca'); }} className="hover:text-white transition-colors font-medium">DMCA</a>
+            <span className="mx-2 opacity-50">|</span>
             <span>© {new Date().getFullYear()} Cinephile</span>
             <span className="mx-2 opacity-50">|</span>
             <span>
