@@ -25,7 +25,7 @@ export function useMovieBoxHome() {
     if (!data) {
       setLoading(true);
     }
-    fetch('/api/moviebox?action=home')
+    fetch(`${import.meta.env.VITE_API_BASE_URL || ''}/api/moviebox?action=home`)
       .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then(json => {
         if (cancelled) return;

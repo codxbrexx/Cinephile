@@ -28,7 +28,7 @@ export function useMovieBoxTab(tabId = '0') {
       setLoading(true);
     }
 
-    fetch(`/api/moviebox?action=tabcontent&tabId=${encodeURIComponent(tabId)}`)
+    fetch(`${import.meta.env.VITE_API_BASE_URL || ''}/api/moviebox?action=tabcontent&tabId=${encodeURIComponent(tabId)}`)
       .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then(json => {
         if (cancelled) return;
