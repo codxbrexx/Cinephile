@@ -121,5 +121,5 @@ createServer(async (req, res) => {
     res.end(JSON.stringify({ ok: false, error: e.message }));
   }
 }).listen(3000, () => {
-  console.log('🎬 MovieBox dev API server running at http://localhost:3000');
+  console.log('🎬 Cinephile dev API server running at http://localhost:3000');
 });
