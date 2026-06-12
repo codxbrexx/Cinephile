@@ -14,8 +14,6 @@
  */
 
 import crypto from 'crypto';
-import { spawn } from 'child_process';
-import { Readable } from 'stream';
 
 // ─── Security Signature & Rate Limiting constants/helpers ─────────────────────
 const STREAM_SIGN_SECRET = process.env.STREAM_SIGN_SECRET || 'cinephile_default_secure_stream_signature_secret_key_12345';
@@ -1071,48 +1069,7 @@ async function handleVideoProxy(videoUrl, res) {
 }
 
 async function handleTranscode(url, req, res) {
-  try {
-    console.log('[Transcode] Starting real-time HEVC-to-H.264 transcoding for:', url);
-
-    res.setHeader('Content-Type', 'video/mp4');
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Cache-Control', 'no-cache');
-    res.status(200);
-
-    const ffmpeg = spawn('ffmpeg', [
-      '-loglevel', 'error',
-      '-headers', `Referer: https://movie-box.co/\r\nUser-Agent: ${SUBTITLE_USER_AGENT}\r\n`,
-      '-i', url,
-      '-c:v', 'libx264',
-      '-preset', 'ultrafast',
-      '-tune', 'zerolatency',
-      '-c:a', 'copy',
-      '-f', 'mp4',
-      '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
-      '-y',
-      '-'
-    ]);
-
-    // Pipe stdout to HTTP response stream
-    ffmpeg.stdout.pipe(res);
-
-    ffmpeg.stderr.on('data', (data) => {
-      console.error('[Transcode FFmpeg STDERR]:', data.toString());
-    });
-
-    ffmpeg.on('close', (code) => {
-      console.log(`[Transcode] FFmpeg exited with code ${code}`);
-      res.end();
-    });
-
-    req.on('close', () => {
-      console.log('[Transcode] Client closed request stream, killing FFmpeg process.');
-      ffmpeg.kill('SIGKILL');
-    });
-  } catch (e) {
-    console.error('[Transcode] Error:', e);
-    res.status(500).json({ ok: false, error: e.message });
-  }
+  res.status(500).json({ ok: false, error: 'Real-time transcoding is not supported on this platform.' });
 }
 
 // ─── Vercel handler ───────────────────────────────────────────────────────────
