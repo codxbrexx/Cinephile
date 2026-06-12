@@ -134,9 +134,7 @@ export default function SearchPage() {
     setError(null);
 
     const fetchFromMB = async (type, queryText) => {
-      const base = import.meta.env.DEV
-        ? ''
-        : (import.meta.env.VITE_API_BASE_URL || 'https://cinephile1.vercel.app');
+      const base = import.meta.env.VITE_API_BASE_URL || '';
       const url = `${base}/api/moviebox?action=search&q=${encodeURIComponent(queryText)}&type=${type}`;
       const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

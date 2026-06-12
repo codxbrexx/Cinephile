@@ -28,9 +28,7 @@ export function useMovieBoxDetail(slug, subjectId = null) {
     }
     setError(null);
     
-    const base = import.meta.env.DEV
-      ? ''
-      : (import.meta.env.VITE_API_BASE_URL || 'https://cinephile1.vercel.app');
+    const base = import.meta.env.VITE_API_BASE_URL || '';
     let url = `${base}/api/moviebox?action=detail`;
     if (slug) url += `&slug=${encodeURIComponent(slug)}`;
     if (subjectId) url += `&subjectId=${encodeURIComponent(subjectId)}`;

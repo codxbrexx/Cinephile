@@ -100,9 +100,7 @@ export default function MovieBoxDetail() {
     if (!detail?.subjectId || !isTV) return;
     let active = true;
     setLoadingEpisodes(true);
-    const base = import.meta.env.DEV
-      ? ''
-      : (import.meta.env.VITE_API_BASE_URL || 'https://cinephile1.vercel.app');
+    const base = import.meta.env.VITE_API_BASE_URL || '';
     fetch(`${base}/api/moviebox?action=resources&id=${detail.subjectId}&se=${season}`)
       .then(res => res.json())
       .then(json => {
