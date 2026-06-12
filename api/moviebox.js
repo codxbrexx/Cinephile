@@ -1149,7 +1149,8 @@ export default async function handler(req, res) {
         hostname === 'localhost' ||
         hostname === '127.0.0.1' ||
         hostname === 'cinephile1.vercel.app' ||
-        hostname.endsWith('.vercel.app')
+        hostname.endsWith('.vercel.app') ||
+        hostname.endsWith('.pages.dev')
       );
       console.log(`[Security] isAllowedHost checking ${type}: ${urlStr} -> hostname: ${hostname} -> allowed: ${allowed}`);
       return allowed;
