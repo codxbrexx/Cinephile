@@ -926,17 +926,20 @@ async function handleMpdProxy(mpdUrl, signCookie, exp, token, res) {
       /\b(initialization|media)="([^"]+)"/g,
       (match, attr, tpl) => {
         const absUrl = /^https?:\/\//i.test(tpl) ? tpl : `${mpdBase}${tpl}`;
-        let proxyUrl = `/api/moviebox?action=segment&url=${encodeURIComponent(absUrl)}` +
-                       (signCookie ? `&sign=${encodeURIComponent(signCookie)}` : '') +
-                       `&exp=${exp}&token=${segToken}`;
+        const { qs } = parseCloudfrontSignCookie(signCookie);
+        let signedUrl = absUrl;
+        if (qs) {
+          const sep = absUrl.includes('?') ? '&' : '?';
+          signedUrl = `${absUrl}${sep}${qs}`;
+        }
         // Restore dash.js placeholder patterns and XML escape ampersands
-        proxyUrl = proxyUrl
+        signedUrl = signedUrl
           .replace(/%24Number%24/g, '$Number$')
           .replace(/%24RepresentationID%24/g, '$RepresentationID$')
           .replace(/%24Time%24/g, '$Time$')
           .replace(/%24Bandwidth%24/g, '$Bandwidth$')
           .replace(/&/g, '&amp;');
-        return `${attr}="${proxyUrl}"`;
+        return `${attr}="${signedUrl}"`;
       }
     );
 
@@ -987,7 +990,6 @@ async function handleHlsProxy(hlsUrl, signCookie, exp, token, res) {
 
     // Base URL for resolving relative paths
     const hlsBase = hlsUrl.substring(0, hlsUrl.lastIndexOf('/') + 1);
-    const segToken = generateStreamSignature('segment', hlsBase, signCookie || '', exp);
 
     // Rewrite relative URLs inside the HLS manifest to absolute signed proxy URLs
     const lines = manifest.split('\n');
@@ -1006,9 +1008,12 @@ async function handleHlsProxy(hlsUrl, signCookie, exp, token, res) {
                `&exp=${exp}&token=${subToken}`;
       }
       
-      return `/api/moviebox?action=segment&url=${encodeURIComponent(absUrl)}` +
-             (signCookie ? `&sign=${encodeURIComponent(signCookie)}` : '') +
-             `&exp=${exp}&token=${segToken}`;
+      let signedUrl = absUrl;
+      if (qs) {
+        const sep = absUrl.includes('?') ? '&' : '?';
+        signedUrl = `${absUrl}${sep}${qs}`;
+      }
+      return signedUrl;
     });
 
     const finalManifest = rewrittenLines.join('\n');
