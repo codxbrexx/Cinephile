@@ -142,7 +142,7 @@ export default function MovieBoxHomePage() {
       <div className="min-h-screen bg-[#070b14] flex items-center justify-center">
         <div className="text-center space-y-3">
           <p className="text-2xl">😞</p>
-          <p className="text-white font-semibold">Couldn't load MovieBox content</p>
+          <p className="text-white font-semibold">Failed to load content</p>
           <p className="text-gray-500 text-sm">{error}</p>
           <button
             onClick={() => window.location.reload()}

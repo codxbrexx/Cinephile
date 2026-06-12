@@ -12,7 +12,9 @@
  */
 import { useState, useEffect, useRef } from 'react';
 
-const API_BASE = '/api/moviebox';
+const API_BASE = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'))
+  ? '/api/moviebox'
+  : 'https://cinephile1.vercel.app/api/moviebox';
 
 // Cached value for HEVC support
 let _hevcSupported = null;

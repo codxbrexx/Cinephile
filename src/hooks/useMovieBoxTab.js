@@ -28,7 +28,9 @@ export function useMovieBoxTab(tabId = '0') {
       setLoading(true);
     }
 
-    const base = '';
+    const base = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'))
+      ? ''
+      : 'https://cinephile1.vercel.app';
     fetch(`${base}/api/moviebox?action=tabcontent&tabId=${encodeURIComponent(tabId)}`)
       .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then(json => {
