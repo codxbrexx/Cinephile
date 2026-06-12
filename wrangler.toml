@@ -1,0 +1,5 @@
+# wrangler.toml
+# Configuration for Cloudflare Pages to enable Node.js compatibility APIs.
+
+compatibility_date = "2026-06-12"
+compatibility_flags = [ "nodejs_compat" ]
