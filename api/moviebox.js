@@ -369,7 +369,7 @@ async function handleSearch(q, type) {
   return mergedItems;
 }
 
-async function handleResources(subjectId, se = 0, ep = 0) {
+async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
   const [page1, page2, page3] = await Promise.all([
     apiRequest(RESOURCE_PATH, { params: { subjectId, se, ep, page: 1, perPage: 20 }, includePlayMode: false }),
     apiRequest(RESOURCE_PATH, { params: { subjectId, se, ep, page: 2, perPage: 20 }, includePlayMode: false }),
@@ -402,7 +402,7 @@ async function handleResources(subjectId, se = 0, ep = 0) {
 
     const actionName = isHevc ? 'transcode' : 'video';
     const token = generateStreamSignature(actionName, r.resourceLink || '', '', exp);
-    const proxyUrl = `/api/moviebox?action=${actionName}&url=${encodeURIComponent(r.resourceLink || '')}&exp=${exp}&token=${token}`;
+    const proxyUrl = `${baseUrl}/api/moviebox?action=${actionName}&url=${encodeURIComponent(r.resourceLink || '')}&exp=${exp}&token=${token}`;
 
     return {
       resourceId:   r.resourceId,
@@ -417,7 +417,7 @@ async function handleResources(subjectId, se = 0, ep = 0) {
       extCaptions:  (r.extCaptions ?? []).map(c => {
         const subExp = Date.now() + 15 * 60 * 1000;
         const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
-        const subProxyUrl = `/api/moviebox?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
+        const subProxyUrl = `${baseUrl}/api/moviebox?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
         return {
           lan:  c.lan,
           name: c.lanName || c.lan,
@@ -430,7 +430,7 @@ async function handleResources(subjectId, se = 0, ep = 0) {
   return list;
 }
 
-async function handlePlayInfo(subjectId, se = 0, ep = 0) {
+async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0) {
   const data = await apiRequest(PLAY_INFO_PATH, {
     params: { subjectId, se, ep },
     includePlayMode: true,
@@ -441,7 +441,7 @@ async function handlePlayInfo(subjectId, se = 0, ep = 0) {
     const actionName = format === 'DASH' ? 'mpd' : format === 'HLS' ? 'hls' : 'video';
     const exp = Date.now() + 15 * 60 * 1000;
     const token = generateStreamSignature(actionName, s.url || '', s.signCookie ?? '', exp);
-    const proxyUrl = `/api/moviebox?action=${actionName}&url=${encodeURIComponent(s.url || '')}` +
+    const proxyUrl = `${baseUrl}/api/moviebox?action=${actionName}&url=${encodeURIComponent(s.url || '')}` +
                      (s.signCookie ? `&sign=${encodeURIComponent(s.signCookie)}` : '') +
                      `&exp=${exp}&token=${token}`;
 
@@ -459,7 +459,7 @@ async function handlePlayInfo(subjectId, se = 0, ep = 0) {
   const captions = (data.captions ?? data.extCaptions ?? []).map(c => {
     const subExp = Date.now() + 15 * 60 * 1000;
     const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
-    const subProxyUrl = `/api/moviebox?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
+    const subProxyUrl = `${baseUrl}/api/moviebox?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
     return {
       id:   c.id,
       lan:  c.lan,
@@ -471,7 +471,7 @@ async function handlePlayInfo(subjectId, se = 0, ep = 0) {
   return { streams, captions, title: data.title };
 }
 
-async function handleCaptions(subjectId, resourceId) {
+async function handleCaptions(baseUrl, subjectId, resourceId) {
   const data = await apiRequest(EXT_CAPTIONS_PATH, {
     params: { subjectId, resourceId },
   });
@@ -479,7 +479,7 @@ async function handleCaptions(subjectId, resourceId) {
   const captions = (data.extCaptions ?? []).map(c => {
     const subExp = Date.now() + 15 * 60 * 1000;
     const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
-    const subProxyUrl = `/api/moviebox?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
+    const subProxyUrl = `${baseUrl}/api/moviebox?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
     return {
       id:   c.id,
       lan:  c.lan,
@@ -960,7 +960,7 @@ async function handleMpdProxy(mpdUrl, signCookie, exp, token, res) {
   }
 }
 
-async function handleHlsProxy(hlsUrl, signCookie, exp, token, res) {
+async function handleHlsProxy(baseUrl, hlsUrl, signCookie, exp, token, res) {
   try {
     const { qs } = parseCloudfrontSignCookie(signCookie);
     let signedHlsUrl = hlsUrl;
@@ -1003,7 +1003,7 @@ async function handleHlsProxy(hlsUrl, signCookie, exp, token, res) {
       const isSubPlaylist = absUrl.toLowerCase().includes('.m3u8');
       if (isSubPlaylist) {
         const subToken = generateStreamSignature('hls', absUrl, signCookie || '', exp);
-        return `/api/moviebox?action=hls&url=${encodeURIComponent(absUrl)}` +
+        return `${baseUrl}/api/moviebox?action=hls&url=${encodeURIComponent(absUrl)}` +
                (signCookie ? `&sign=${encodeURIComponent(signCookie)}` : '') +
                `&exp=${exp}&token=${subToken}`;
       }
@@ -1124,6 +1124,11 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   res.setHeader('Cache-Control', 'no-store');
 
+  const host = req.headers.host || 'cinephile1.vercel.app';
+  const isLocal = host.includes('localhost') || host.includes('127.0.0.1');
+  const proto = req.headers['x-forwarded-proto'] || (isLocal ? 'http' : 'https');
+  const baseUrl = `${proto}://${host}`;
+
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
   }
@@ -1200,17 +1205,17 @@ export default async function handler(req, res) {
 
       case 'resources':
         if (!id) return res.status(400).json({ error: 'Missing id' });
-        result = await handleResources(id, Number(se ?? 0), Number(ep ?? 0));
+        result = await handleResources(baseUrl, id, Number(se ?? 0), Number(ep ?? 0));
         break;
 
       case 'playinfo':
         if (!id) return res.status(400).json({ error: 'Missing id' });
-        result = await handlePlayInfo(id, Number(se ?? 0), Number(ep ?? 0));
+        result = await handlePlayInfo(baseUrl, id, Number(se ?? 0), Number(ep ?? 0));
         break;
 
       case 'captions':
         if (!id || !rid) return res.status(400).json({ error: 'Missing id or rid' });
-        result = await handleCaptions(id, rid);
+        result = await handleCaptions(baseUrl, id, rid);
         break;
 
       case 'subtitle': {
@@ -1239,7 +1244,7 @@ export default async function handler(req, res) {
         if (!verifyStreamSignature('hls', decodeURIComponent(hlsUrl), sign ? decodeURIComponent(sign) : '', exp, token)) {
           return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
         }
-        await handleHlsProxy(decodeURIComponent(hlsUrl), sign ? decodeURIComponent(sign) : '', exp, token, res);
+        await handleHlsProxy(baseUrl, decodeURIComponent(hlsUrl), sign ? decodeURIComponent(sign) : '', exp, token, res);
         return;
       }
 
