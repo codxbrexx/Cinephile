@@ -159,7 +159,7 @@ export default function MovieBoxHomePage() {
     <div className="min-h-screen bg-[#070b14]">
       <SEO
         title="Cinephile — Stream Movies & TV Shows"
-        description="Watch trending movies and TV shows for free. Browse by genre, discover new releases, and stream instantly on Cinephile — powered by TMDB."
+        description="Watch trending movies and TV shows for free. Browse by genre, discover new releases, and stream instantly on Cinephile."
         noSuffix
       />
       {/* Hero Banner */}

@@ -31,7 +31,7 @@ export default function SEO({
 
   const metaDescription =
     description ||
-    'Discover and stream trending movies and TV shows. Browse by genre, search titles, and watch instantly — powered by TMDB.';
+    'Discover and stream trending movies and TV shows. Browse by genre, search titles, and watch instantly.';
 
   const metaImage  = image  || DEFAULT_IMAGE;
   const canonical  = (() => {

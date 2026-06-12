@@ -47,7 +47,7 @@ export default function HomePage() {
     >
       <SEO
         title="Cinephile — Stream Movies & TV Shows"
-        description="Watch trending movies and TV shows for free. Browse by genre, discover new releases, and stream instantly on Cinephile — powered by TMDB."
+        description="Watch trending movies and TV shows for free. Browse by genre, discover new releases, and stream instantly on Cinephile."
         noSuffix
       />
       
