@@ -13,7 +13,7 @@
  *   captions     ?action=captions&id=<subjectId>&rid=<resourceId>
  */
 
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 
 // ─── Security Signature & Rate Limiting constants/helpers ─────────────────────
 const STREAM_SIGN_SECRET = process.env.STREAM_SIGN_SECRET || 'cinephile_default_secure_stream_signature_secret_key_12345';
