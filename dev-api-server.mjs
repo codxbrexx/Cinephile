@@ -37,6 +37,20 @@ createServer(async (req, res) => {
     _body: null,
     setHeader(k, v) { this._headers[k] = v; },
     status(code) { this._status = code; return this; },
+    writeHead(statusCode, statusMessage, headers) {
+      let actualHeaders = headers;
+      if (typeof statusMessage === 'object') {
+        actualHeaders = statusMessage;
+      }
+      this._status = statusCode;
+      if (actualHeaders) {
+        Object.entries(actualHeaders).forEach(([k, v]) => this.setHeader(k, v));
+      }
+      if (!res.headersSent) {
+        res.writeHead(this._status, this._headers);
+      }
+      return this;
+    },
     json(data) {
       this._body = JSON.stringify(data);
       if (!res.headersSent) {
