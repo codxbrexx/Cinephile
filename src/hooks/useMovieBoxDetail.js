@@ -28,7 +28,7 @@ export function useMovieBoxDetail(slug, subjectId = null) {
     }
     setError(null);
     
-    const base = import.meta.env.VITE_API_BASE_URL || '';
+    const base = '';
     let url = `${base}/api/moviebox?action=detail`;
     if (slug) url += `&slug=${encodeURIComponent(slug)}`;
     if (subjectId) url += `&subjectId=${encodeURIComponent(subjectId)}`;

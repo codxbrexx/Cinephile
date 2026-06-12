@@ -100,7 +100,7 @@ export default function MovieBoxDetail() {
     if (!detail?.subjectId || !isTV) return;
     let active = true;
     setLoadingEpisodes(true);
-    const base = import.meta.env.VITE_API_BASE_URL || '';
+    const base = '';
     fetch(`${base}/api/moviebox?action=resources&id=${detail.subjectId}&se=${season}`)
       .then(res => res.json())
       .then(json => {

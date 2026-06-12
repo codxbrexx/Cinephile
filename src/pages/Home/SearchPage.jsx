@@ -134,7 +134,7 @@ export default function SearchPage() {
     setError(null);
 
     const fetchFromMB = async (type, queryText) => {
-      const base = import.meta.env.VITE_API_BASE_URL || '';
+      const base = '';
       const url = `${base}/api/moviebox?action=search&q=${encodeURIComponent(queryText)}&type=${type}`;
       const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
