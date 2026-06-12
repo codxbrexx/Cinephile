@@ -28,7 +28,10 @@ export function useMovieBoxTab(tabId = '0') {
       setLoading(true);
     }
 
-    fetch(`${import.meta.env.VITE_API_BASE_URL || ''}/api/moviebox?action=tabcontent&tabId=${encodeURIComponent(tabId)}`)
+    const base = import.meta.env.DEV
+      ? ''
+      : (import.meta.env.VITE_API_BASE_URL || 'https://cinephile1.vercel.app');
+    fetch(`${base}/api/moviebox?action=tabcontent&tabId=${encodeURIComponent(tabId)}`)
       .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then(json => {
         if (cancelled) return;

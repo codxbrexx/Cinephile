@@ -25,7 +25,10 @@ export function useMovieBoxHome() {
     if (!data) {
       setLoading(true);
     }
-    fetch(`${import.meta.env.VITE_API_BASE_URL || ''}/api/moviebox?action=home`)
+    const base = import.meta.env.DEV
+      ? ''
+      : (import.meta.env.VITE_API_BASE_URL || 'https://cinephile1.vercel.app');
+    fetch(`${base}/api/moviebox?action=home`)
       .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then(json => {
         if (cancelled) return;

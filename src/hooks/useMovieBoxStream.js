@@ -12,7 +12,9 @@
  */
 import { useState, useEffect, useRef } from 'react';
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '') + '/api/moviebox';
+const API_BASE = import.meta.env.DEV
+  ? '/api/moviebox'
+  : (import.meta.env.VITE_API_BASE_URL || 'https://cinephile1.vercel.app') + '/api/moviebox';
 
 // Cached value for HEVC support
 let _hevcSupported = null;
