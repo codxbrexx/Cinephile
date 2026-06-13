@@ -8,24 +8,16 @@ export async function onRequest(context) {
   const query = Object.fromEntries(url.searchParams.entries());
   const action = query.action;
 
-  // Cache configuration
+  // Cache configuration with safety checks
   const cacheableActions = ['home', 'tabcontent', 'detail', 'suggest', 'search'];
-  const isCacheable = request.method === 'GET' && cacheableActions.includes(action);
-  const cache = caches.default;
-  const cacheKey = new Request(request.url, request);
+  const cache = (typeof caches !== 'undefined' && caches.default) ? caches.default : null;
+  const isCacheable = !!(cache && request.method === 'GET' && cacheableActions.includes(action));
 
   if (isCacheable) {
     try {
-      const cachedResponse = await cache.match(cacheKey);
+      const cachedResponse = await cache.match(request);
       if (cachedResponse) {
-        // Return cached response but ensure CORS headers are present
-        const corsHeaders = new Headers(cachedResponse.headers);
-        corsHeaders.set('Access-Control-Allow-Origin', '*');
-        return new Response(cachedResponse.body, {
-          status: cachedResponse.status,
-          statusText: cachedResponse.statusText,
-          headers: corsHeaders
-        });
+        return cachedResponse;
       }
     } catch (e) {
       console.error('[Cloudflare Edge Cache] Match error:', e);
@@ -108,11 +100,16 @@ export async function onRequest(context) {
     });
   }
 
-  // Handle redirects
+  // Handle redirects safely
   if (responseStatus === 302 || responseStatus === 301) {
     const location = responseHeaders.get('Location');
     if (location) {
-      return Response.redirect(location, responseStatus);
+      try {
+        const absoluteLocation = new URL(location, request.url).toString();
+        return Response.redirect(absoluteLocation, responseStatus);
+      } catch (e) {
+        return Response.redirect(location, responseStatus);
+      }
     }
   }
 
@@ -131,7 +128,6 @@ export async function onRequest(context) {
       ttl = 600; // 10 minutes for autocomplete and search queries
     }
 
-    // Set Edge-cache headers for Cloudflare Cache API
     responseHeaders.set('Cache-Control', `public, max-age=${ttl}`);
     
     const cacheResponse = new Response(responseBody, {
@@ -140,8 +136,11 @@ export async function onRequest(context) {
     });
 
     try {
-      // Use waitUntil to run background cache put without delaying user response
-      context.waitUntil(cache.put(cacheKey, cacheResponse.clone()));
+      if (context.waitUntil) {
+        context.waitUntil(cache.put(request, cacheResponse.clone()));
+      } else {
+        await cache.put(request, cacheResponse.clone());
+      }
     } catch (e) {
       console.error('[Cloudflare Edge Cache] Put error:', e);
     }
