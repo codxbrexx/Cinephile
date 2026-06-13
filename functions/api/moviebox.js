@@ -6,6 +6,31 @@ export async function onRequest(context) {
 
   // Parse query parameters
   const query = Object.fromEntries(url.searchParams.entries());
+  const action = query.action;
+
+  // Cache configuration
+  const cacheableActions = ['home', 'tabcontent', 'detail', 'suggest', 'search'];
+  const isCacheable = request.method === 'GET' && cacheableActions.includes(action);
+  const cache = caches.default;
+  const cacheKey = new Request(request.url, request);
+
+  if (isCacheable) {
+    try {
+      const cachedResponse = await cache.match(cacheKey);
+      if (cachedResponse) {
+        // Return cached response but ensure CORS headers are present
+        const corsHeaders = new Headers(cachedResponse.headers);
+        corsHeaders.set('Access-Control-Allow-Origin', '*');
+        return new Response(cachedResponse.body, {
+          status: cachedResponse.status,
+          statusText: cachedResponse.statusText,
+          headers: corsHeaders
+        });
+      }
+    } catch (e) {
+      console.error('[Cloudflare Edge Cache] Match error:', e);
+    }
+  }
 
   // Parse headers
   const headers = {};
@@ -91,8 +116,38 @@ export async function onRequest(context) {
     }
   }
 
-  return new Response(responseBody, {
+  // Construct response
+  const finalResponse = new Response(responseBody, {
     status: responseStatus,
     headers: responseHeaders,
   });
+
+  // Store in Cloudflare Edge Cache if valid
+  if (isCacheable && responseStatus === 200 && responseBody) {
+    let ttl = 300; // 5 minutes default (home, tabcontent)
+    if (action === 'detail') {
+      ttl = 1800; // 30 minutes for static movie/show detail views
+    } else if (action === 'suggest' || action === 'search') {
+      ttl = 600; // 10 minutes for autocomplete and search queries
+    }
+
+    // Set Edge-cache headers for Cloudflare Cache API
+    responseHeaders.set('Cache-Control', `public, max-age=${ttl}`);
+    
+    const cacheResponse = new Response(responseBody, {
+      status: responseStatus,
+      headers: responseHeaders,
+    });
+
+    try {
+      // Use waitUntil to run background cache put without delaying user response
+      context.waitUntil(cache.put(cacheKey, cacheResponse.clone()));
+    } catch (e) {
+      console.error('[Cloudflare Edge Cache] Put error:', e);
+    }
+
+    return cacheResponse;
+  }
+
+  return finalResponse;
 }
