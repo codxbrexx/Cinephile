@@ -1,10 +1,8 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <!-- Monetag Ads (zone 11141956) --><!--
-    <script>(function(s){s.dataset.zone='11141956',s.src='https://nap5k.com/tag.min.js'})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement('script')))</script>
-    -->
-    <!-- Monetag Ads and Push Notifications (Deferred until window load for performance optimization) -->
+    <!-- Monetag Ads and Push Notifications (Commented Out/Disabled) -->
+    <!--
     <script>
       window.addEventListener('load', () => {
         // Push Notification (zone 11141975)
@@ -24,10 +22,19 @@
         document.body.appendChild(popScript);
       });
     </script>
+    -->
 
     <script>
       if (window.location.hostname === 'cinephile1.vercel.app') {
         window.location.replace('https://cinephilee.pages.dev' + window.location.pathname + window.location.search);
+      }
+      // Unregister any active service workers (e.g. Monetag) to clean up background processes
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(regs => {
+          for (let reg of regs) {
+            reg.unregister();
+          }
+        }).catch(() => {});
       }
     </script>
     <meta charset="UTF-8" />
