@@ -4,10 +4,26 @@
     <!-- Monetag Ads (zone 11141956) --><!--
     <script>(function(s){s.dataset.zone='11141956',s.src='https://nap5k.com/tag.min.js'})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement('script')))</script>
     -->
-    <!-- Monetag Push Notification (zone 11141975) -->
-    <script src="https://5gvci.com/act/files/tag.min.js?z=11141975" data-cfasync="false" async></script>
-    <!-- Monetag Popunder (zone 11141977) -->
-    <script>(function(s){s.dataset.zone='11141977',s.src='https://al5sm.com/tag.min.js'})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement('script')))</script>
+    <!-- Monetag Ads and Push Notifications (Deferred until window load for performance optimization) -->
+    <script>
+      window.addEventListener('load', () => {
+        // Push Notification (zone 11141975)
+        const pushScript = document.createElement('script');
+        pushScript.src = "https://5gvci.com/act/files/tag.min.js?z=11141975";
+        pushScript.setAttribute('data-cfasync', 'false');
+        pushScript.setAttribute('fetchpriority', 'low');
+        pushScript.async = true;
+        document.body.appendChild(pushScript);
+
+        // Popunder (zone 11141977)
+        const popScript = document.createElement('script');
+        popScript.src = "https://al5sm.com/tag.min.js";
+        popScript.dataset.zone = '11141977';
+        popScript.setAttribute('fetchpriority', 'low');
+        popScript.async = true;
+        document.body.appendChild(popScript);
+      });
+    </script>
 
     <script>
       if (window.location.hostname === 'cinephile1.vercel.app') {
@@ -133,7 +149,7 @@
     </script>
 
     <!-- Google Tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-D4PLJZCDN3"></script>
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-D4PLJZCDN3" fetchpriority="low"></script>
     <script>
       window.dataLayer = window.dataLayer || [];
       function gtag(){dataLayer.push(arguments);}

@@ -78,6 +78,7 @@ export default function MovieBoxHero({ movies = [], onWatch, onDetail }) {
                 src={movie.poster_url}
                 alt=""
                 aria-hidden
+                fetchpriority="high"
                 className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${imgLoaded[current] ? 'opacity-100' : 'opacity-0'}`}
                 style={{ objectPosition: 'center 20%' }}
                 onLoad={() => setImgLoaded(p => ({ ...p, [current]: true }))}

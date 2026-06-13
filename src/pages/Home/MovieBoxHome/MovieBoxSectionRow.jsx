@@ -6,7 +6,7 @@ import MovieBoxCard from './MovieBoxCard';
  * MovieBoxSectionRow — A labelled horizontal scroll row of MovieBoxCard items.
  * Matches the layout of MovieBox.pk curated sections.
  */
-export default function MovieBoxSectionRow({ section, movies = [], onMovieClick, icon }) {
+export default function MovieBoxSectionRow({ section, movies = [], onMovieClick, icon, isLazy }) {
   const scrollRef = useRef(null);
 
   const scroll = useCallback((dir) => {
@@ -18,7 +18,13 @@ export default function MovieBoxSectionRow({ section, movies = [], onMovieClick,
   if (!movies.length) return null;
 
   return (
-    <section className="relative w-full">
+    <section
+      className="relative w-full"
+      style={isLazy ? {
+        contentVisibility: 'auto',
+        containIntrinsicSize: 'auto 290px'
+      } : {}}
+    >
       {/* Section header */}
       <div className="flex items-center justify-between px-4 md:px-6 mb-3">
         <div className="flex items-center">

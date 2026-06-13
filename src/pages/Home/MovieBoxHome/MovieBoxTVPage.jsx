@@ -93,12 +93,13 @@ export default function MovieBoxTVPage() {
           {sections.length === 0 ? (
             <p className="text-gray-500 text-center pt-24">No sections found.</p>
           ) : (
-            sections.map(sec => (
+            sections.map((sec, idx) => (
               <MovieBoxSectionRow
                 key={sec.section}
                 section={SECTION_TITLE_MAP[sec.section] || sec.section}
                 movies={sec.movies}
                 onMovieClick={handleMovieClick}
+                isLazy={idx > 1}
               />
             ))
           )}

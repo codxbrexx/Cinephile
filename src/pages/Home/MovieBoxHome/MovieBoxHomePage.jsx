@@ -173,13 +173,14 @@ export default function MovieBoxHomePage() {
 
       {/* Content Sections */}
       <div className="flex flex-col gap-8 py-8">
-        {contentSections.map((sec) => (
+        {contentSections.map((sec, idx) => (
           <MovieBoxSectionRow
             key={sec.section}
             section={SECTION_TITLE_MAP[sec.section] || sec.section}
             movies={sec.movies}
             onMovieClick={handleMovieClick}
             icon={SECTION_ICONS[sec.section] ?? null}
+            isLazy={idx > 1}
           />
         ))}
       </div>
