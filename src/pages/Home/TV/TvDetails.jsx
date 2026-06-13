@@ -9,7 +9,7 @@ import React, {
 import { useParams, useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import PropTypes from "prop-types";
 import { motion, AnimatePresence } from "framer-motion";
-import { fetchSeriesDetails, fetchAllEpisodes, fetchRelatedSeries } from "../Fetcher";
+import { fetchSeriesDetails, fetchSeasonEpisodes, fetchRelatedSeries } from "../Fetcher";
 import { getIdFromDetailSlug, toDetailPath } from "../urlUtils";
 import { saveToContinueWatching } from "../../../utils/continueWatching";
 import { FaRedo, FaStar, FaArrowLeft, FaTv, FaStepBackward, FaStepForward, FaInfoCircle, FaBookmark } from "react-icons/fa";
@@ -59,6 +59,9 @@ const TvDetails = ({ tvId: tvIdProp }) => {
   const [viewingSeason, setViewingSeason] = useState(null);
   const [playingSeason, setPlayingSeason] = useState(null);
   const [playingEpisode, setPlayingEpisode] = useState(null);
+  const [episodesCache, setEpisodesCache] = useState({});
+  const [loadingEpisodes, setLoadingEpisodes] = useState(false);
+  const [episodesError, setEpisodesError] = useState(null);
   const [showOverview, setShowOverview] = useState(false);
   const [episodeQuery, setEpisodeQuery] = useState('');
   const [isDraggingEpisodes, setIsDraggingEpisodes] = useState(false);
@@ -98,6 +101,9 @@ const TvDetails = ({ tvId: tvIdProp }) => {
     setViewingSeason(null);
     setPlayingSeason(null);
     setPlayingEpisode(null);
+    setEpisodesCache({});
+    setLoadingEpisodes(false);
+    setEpisodesError(null);
     setShowOverview(false);
     setEpisodeQuery('');
     setRelated([]);
@@ -115,14 +121,13 @@ const TvDetails = ({ tvId: tvIdProp }) => {
     setError(null);
     setRetrying(true);
     try {
-      const [seriesData, seasonsData, relatedData] = await Promise.all([
+      const [seriesData, relatedData] = await Promise.all([
         fetchSeriesDetails(tvId),
-        fetchAllEpisodes(tvId),
         fetchRelatedSeries(tvId),
       ]);
       setTv(seriesData);
       setRelated((relatedData ?? []).filter((item) => item?.id && item.id !== seriesData.id).slice(0, 18));
-      const filtered = (seasonsData ?? [])
+      const filtered = (seriesData.seasons ?? [])
         .filter(s => s.season_number > 0)
         .sort((a, b) => a.season_number - b.season_number);
       setAllSeasons(filtered);
@@ -149,9 +154,27 @@ const TvDetails = ({ tvId: tvIdProp }) => {
         const selectedSeason =
           (urlSeason && filtered.find((s) => s.season_number === urlSeason))
           ?? filtered[0];
+
+        // Fetch episodes for the initial season
+        setLoadingEpisodes(true);
+        setEpisodesError(null);
+        let initialEpisodes = [];
+        try {
+          const seasonData = await fetchSeasonEpisodes(tvId, selectedSeason.season_number);
+          initialEpisodes = seasonData.episodes ?? [];
+          setEpisodesCache(prev => ({
+            ...prev,
+            [selectedSeason.season_number]: initialEpisodes
+          }));
+        } catch (err) {
+          setEpisodesError("Failed to load episodes for this season.");
+        } finally {
+          setLoadingEpisodes(false);
+        }
+
         const selectedEpisode =
-          (urlEpisode && selectedSeason.episodes?.find((e) => e.episode_number === urlEpisode)?.episode_number)
-          ?? selectedSeason.episodes?.find((e) => e.episode_number)?.episode_number
+          (urlEpisode && initialEpisodes.find((e) => e.episode_number === urlEpisode)?.episode_number)
+          ?? initialEpisodes.find((e) => e.episode_number)?.episode_number
           ?? 1;
 
         setViewingSeason(selectedSeason.season_number);
@@ -164,7 +187,44 @@ const TvDetails = ({ tvId: tvIdProp }) => {
       setLoading(false);
       setRetrying(false);
     }
-  }, [tvId]);
+  }, [tvId, numericTvId]);
+
+  const handleSeasonChange = useCallback(async (seasonNumber) => {
+    if (viewingSeason === seasonNumber && episodesCache[seasonNumber]) return;
+
+    setViewingSeason(seasonNumber);
+    setEpisodesError(null);
+
+    if (!episodesCache[seasonNumber]) {
+      setLoadingEpisodes(true);
+      try {
+        const seasonData = await fetchSeasonEpisodes(tvId, seasonNumber);
+        const eps = seasonData.episodes ?? [];
+        setEpisodesCache(prev => ({
+          ...prev,
+          [seasonNumber]: eps
+        }));
+        const defaultEpisode =
+          eps.find((ep) => ep.episode_number === 1)?.episode_number
+          ?? eps[0]?.episode_number
+          ?? 1;
+        setPlayingSeason(seasonNumber);
+        setPlayingEpisode(defaultEpisode);
+      } catch (err) {
+        setEpisodesError("Failed to load episodes for this season.");
+      } finally {
+        setLoadingEpisodes(false);
+      }
+    } else {
+      const eps = episodesCache[seasonNumber];
+      const defaultEpisode =
+        eps.find((ep) => ep.episode_number === 1)?.episode_number
+        ?? eps[0]?.episode_number
+        ?? 1;
+      setPlayingSeason(seasonNumber);
+      setPlayingEpisode(defaultEpisode);
+    }
+  }, [tvId, viewingSeason, episodesCache]);
 
   useEffect(() => {
     load();
@@ -213,22 +273,51 @@ const TvDetails = ({ tvId: tvIdProp }) => {
     const urlEpisode = getValidParamNumber(params, 'episode');
     if (urlSeason === null && urlEpisode === null) return;
 
-    const selectedSeason = allSeasons.find((s) => s.season_number === urlSeason) ?? allSeasons[0];
-    const selectedEpisode =
-      selectedSeason.episodes?.find((e) => e.episode_number === urlEpisode)?.episode_number
-      ?? selectedSeason.episodes?.find((e) => e.episode_number)?.episode_number
-      ?? 1;
+    const targetSeasonNumber = urlSeason ?? allSeasons[0].season_number;
 
-    if (viewingSeason !== selectedSeason.season_number) {
-      setViewingSeason(selectedSeason.season_number);
-    }
-    if (playingSeason !== selectedSeason.season_number) {
-      setPlayingSeason(selectedSeason.season_number);
-    }
-    if (playingEpisode !== selectedEpisode) {
-      setPlayingEpisode(selectedEpisode);
-    }
-  }, [allSeasons, location.search, loading, tv, numericTvId]);
+    let cancelled = false;
+    (async () => {
+      let eps = episodesCache[targetSeasonNumber];
+      if (!eps) {
+        setLoadingEpisodes(true);
+        setEpisodesError(null);
+        try {
+          const seasonData = await fetchSeasonEpisodes(tvId, targetSeasonNumber);
+          if (cancelled) return;
+          eps = seasonData.episodes ?? [];
+          setEpisodesCache(prev => ({
+            ...prev,
+            [targetSeasonNumber]: eps
+          }));
+        } catch (err) {
+          if (cancelled) return;
+          setEpisodesError("Failed to load episodes for this season.");
+          return;
+        } finally {
+          if (!cancelled) setLoadingEpisodes(false);
+        }
+      }
+
+      if (cancelled) return;
+
+      const selectedEpisode =
+        eps?.find((e) => e.episode_number === urlEpisode)?.episode_number
+        ?? eps?.find((e) => e.episode_number)?.episode_number
+        ?? 1;
+
+      if (viewingSeason !== targetSeasonNumber) {
+        setViewingSeason(targetSeasonNumber);
+      }
+      if (playingSeason !== targetSeasonNumber) {
+        setPlayingSeason(targetSeasonNumber);
+      }
+      if (playingEpisode !== selectedEpisode) {
+        setPlayingEpisode(selectedEpisode);
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [allSeasons, location.search, loading, tv, numericTvId, tvId, episodesCache, viewingSeason, playingSeason, playingEpisode]);
 
   useEffect(() => {
     if (!allSeasons.length || playingSeason === null || playingEpisode === null) return;
@@ -278,7 +367,8 @@ const TvDetails = ({ tvId: tvIdProp }) => {
   }, [viewingSeason, playingSeason, playingEpisode]);
 
   const currentSeasonData = allSeasons.find(s => s.season_number === viewingSeason);
-  const sortedEpisodes = [...(currentSeasonData?.episodes ?? [])].sort((a, b) => a.episode_number - b.episode_number);
+  const currentSeasonEpisodes = episodesCache[viewingSeason] ?? [];
+  const sortedEpisodes = [...currentSeasonEpisodes].sort((a, b) => a.episode_number - b.episode_number);
   const filteredEpisodes = sortedEpisodes.filter((ep) => {
     const q = episodeQuery.trim().toLowerCase();
     if (!q) return true;
@@ -683,7 +773,7 @@ const TvDetails = ({ tvId: tvIdProp }) => {
                 <div>
                   <h2 className="text-lg md:text-xl font-bold text-white mb-0.5">Episodes</h2>
                   <p className="text-gray-400 text-xs font-medium">
-                    {currentSeasonData?.episodes?.length ?? 0} episodes in Season {viewingSeason}
+                    {currentSeasonData?.episode_count ?? currentSeasonEpisodes.length} episodes in Season {viewingSeason}
                   </p>
                 </div>
               </div>
@@ -722,13 +812,7 @@ const TvDetails = ({ tvId: tvIdProp }) => {
                             e.stopPropagation();
                             return;
                           }
-                          const defaultEpisode =
-                            season.episodes?.find((ep) => ep.episode_number === 1)?.episode_number
-                            ?? season.episodes?.[0]?.episode_number
-                            ?? 1;
-                          setViewingSeason(season.season_number);
-                          setPlayingSeason(season.season_number);
-                          setPlayingEpisode(defaultEpisode);
+                          handleSeasonChange(season.season_number);
                         }}
                         className={`shrink-0 px-5 py-2.5 rounded-full text-sm font-semibold transition-all duration-300 ${isViewing ? 'bg-red-600 text-white shadow-[0_4px_14px_rgba(220,38,38,0.4)]' : 'bg-white/[0.04] text-gray-400 hover:bg-white/[0.08] hover:text-white border border-white/5'}`}
                       >
@@ -742,7 +826,23 @@ const TvDetails = ({ tvId: tvIdProp }) => {
 
             {/* Episodes List */}
             <div className="p-5 md:px-8 pt-4 pb-8">
-              {filteredEpisodes.length > 0 ? (
+              {loadingEpisodes ? (
+                <div className="flex gap-4 overflow-x-auto hide-scrollbar pb-4">
+                  {Array.from({ length: 5 }).map((_, i) => (
+                    <div
+                      key={i}
+                      className="shrink-0 w-[180px] sm:w-[220px] aspect-video rounded-2xl bg-white/[0.03] animate-pulse border border-white/5 flex flex-col justify-end p-4 gap-2"
+                    >
+                      <div className="w-12 h-4 rounded bg-white/10" />
+                      <div className="w-3/4 h-4 rounded bg-white/10" />
+                    </div>
+                  ))}
+                </div>
+              ) : episodesError ? (
+                <div className="py-10 text-center text-red-400 bg-red-900/10 rounded-2xl border border-red-500/20">
+                  <p className="text-sm">{episodesError}</p>
+                </div>
+              ) : filteredEpisodes.length > 0 ? (
                 <div
                   ref={episodeListRef}
                   onMouseDown={onEpisodeMouseDown}

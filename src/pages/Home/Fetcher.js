@@ -204,6 +204,30 @@ export const fetchSeriesDetails = async (tvId) => {
 
 
 /**
+ * Fetch details for a specific season of a TV series (contains its episodes list)
+ * @param {number} tvId - The ID of the TV series
+ * @param {number} seasonNumber - The season number to fetch
+ */
+export const fetchSeasonEpisodes = async (tvId, seasonNumber) => {
+  try {
+    const url = new URL(`${BASE_URL}/tv/${tvId}/season/${seasonNumber}`);
+    url.searchParams.append('api_key', API_KEY);
+    url.searchParams.append('language', 'en-US');
+
+    const response = await fetch(url);
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(errorData.status_message || `Failed to fetch season ${seasonNumber}`);
+    }
+
+    const seasonData = await response.json();
+    return seasonData;
+  } catch (error) {
+    throw new Error(`Season ${seasonNumber} fetch failed: ${error.message}`);
+  }
+};
+
+/**
  * Fetch details for all episodes of each season for a specific TV series
  * @param {number} tvId - The ID of the TV series
  */
