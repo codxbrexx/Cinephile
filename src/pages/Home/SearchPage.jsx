@@ -9,6 +9,8 @@ import SEO from './SEO';
 
 const GRID_CLASSES = 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-3 sm:gap-4 mt-4';
 
+const searchCache = {};
+
 const makeSlug = (title) => {
   return title
     .toLowerCase()
@@ -134,6 +136,10 @@ export default function SearchPage() {
     setError(null);
 
     const fetchFromMB = async (type, queryText) => {
+      const cacheKey = `${type}_${queryText.toLowerCase().trim()}`;
+      if (searchCache[cacheKey]) {
+        return searchCache[cacheKey];
+      }
       const base = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'))
         ? ''
         : 'https://cinephile1.vercel.app';
@@ -141,7 +147,9 @@ export default function SearchPage() {
       const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
-      return json.ok ? (json.data ?? []) : [];
+      const data = json.ok ? (json.data ?? []) : [];
+      searchCache[cacheKey] = data;
+      return data;
     };
 
     const runSearch = async () => {

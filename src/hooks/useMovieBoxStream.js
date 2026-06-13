@@ -358,6 +358,28 @@ function parseResourcesResult(resources) {
   return { streamUrl, streamFormat: 'mp4', qualities, subtitles };
 }
 
+const STREAM_CACHE_TTL = 10 * 60 * 1000; // 10 minutes cache since token lasts 15 minutes
+
+const getStreamCacheKey = (subjectId, title, season, episode, lang) => {
+  const identifier = subjectId || title;
+  return `cinephile_stream_cache_${identifier}_${season}_${episode}_${lang}`;
+};
+
+const getCachedStream = (key) => {
+  if (!key) return null;
+  try {
+    const cached = sessionStorage.getItem(key);
+    if (!cached) return null;
+    const { data, timestamp } = JSON.parse(cached);
+    if (Date.now() - timestamp < STREAM_CACHE_TTL) {
+      return data;
+    }
+    return null;
+  } catch (e) {
+    return null;
+  }
+};
+
 export function useMovieBoxStream({
   title,
   year,
@@ -368,17 +390,42 @@ export function useMovieBoxStream({
   enabled = true,
   subjectId: subjectIdProp = null,
 }) {
-  const [state, setState] = useState({
-    loading:      false,
-    error:        null,
-    streamUrl:    null,
-    streamFormat: null,
-    fallbackUrl:  null,
-    qualities:    [],
-    subtitles:    [],
-    subjectId:    null,
-    languages:    [],
-    activeLang:   'en',
+  const prefLang = typeof window !== 'undefined'
+    ? localStorage.getItem('cinephile_pref_lang') || targetLang
+    : targetLang;
+
+  const cacheKey = enabled && (title || subjectIdProp)
+    ? getStreamCacheKey(subjectIdProp, title, type === 'tv' ? season : 0, type === 'tv' ? episode : 0, prefLang)
+    : null;
+
+  const [state, setState] = useState(() => {
+    const cachedRecord = getCachedStream(cacheKey);
+    if (cachedRecord) {
+      return {
+        loading:      false,
+        error:        null,
+        streamUrl:    cachedRecord.streamUrl,
+        streamFormat: cachedRecord.streamFormat,
+        fallbackUrl:  cachedRecord.fallbackUrl,
+        qualities:    cachedRecord.qualities,
+        subtitles:    cachedRecord.subtitles,
+        subjectId:    cachedRecord.subjectId,
+        languages:    cachedRecord.languages,
+        activeLang:   cachedRecord.activeLang,
+      };
+    }
+    return {
+      loading:      false,
+      error:        null,
+      streamUrl:    null,
+      streamFormat: null,
+      fallbackUrl:  null,
+      qualities:    [],
+      subtitles:    [],
+      subjectId:    null,
+      languages:    [],
+      activeLang:   prefLang,
+    };
   });
 
   const abortRef = useRef(null);
@@ -387,13 +434,28 @@ export function useMovieBoxStream({
     if (!enabled) return;
     if (!title && !subjectIdProp) return;
 
-    const prefLang = typeof window !== 'undefined'
-      ? localStorage.getItem('cinephile_pref_lang') || targetLang
-      : targetLang;
-
     if (abortRef.current) abortRef.current = false;
     const alive = { current: true };
     abortRef.current = alive.current;
+
+    // Check if cache is fresh inside effect
+    const currentKey = getStreamCacheKey(subjectIdProp, title, type === 'tv' ? season : 0, type === 'tv' ? episode : 0, prefLang);
+    const cached = getCachedStream(currentKey);
+    if (cached) {
+      setState({
+        loading:      false,
+        error:        null,
+        streamUrl:    cached.streamUrl,
+        streamFormat: cached.streamFormat,
+        fallbackUrl:  cached.fallbackUrl,
+        qualities:    cached.qualities,
+        subtitles:    cached.subtitles,
+        subjectId:    cached.subjectId,
+        languages:    cached.languages,
+        activeLang:   cached.activeLang,
+      });
+      return;
+    }
 
     setState({
       loading:      true,
@@ -496,7 +558,7 @@ export function useMovieBoxStream({
 
         if (!finalUrl) throw new Error('No playable stream (H.264 compatible) found for this title.');
 
-        setState({
+        const resultState = {
           loading:      false,
           error:        null,
           streamUrl:    finalUrl,
@@ -507,7 +569,17 @@ export function useMovieBoxStream({
           subjectId,
           languages,
           activeLang,
-        });
+        };
+
+        // Cache the stream state
+        try {
+          const cacheKeyToStore = getStreamCacheKey(subjectIdProp || subjectId, title, type === 'tv' ? season : 0, type === 'tv' ? episode : 0, prefLang);
+          sessionStorage.setItem(cacheKeyToStore, JSON.stringify({ data: resultState, timestamp: Date.now() }));
+        } catch (e) {
+          // ignore sessionStorage full
+        }
+
+        setState(resultState);
 
       } catch (err) {
         if (!alive.current) return;

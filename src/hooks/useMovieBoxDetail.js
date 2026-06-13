@@ -23,9 +23,11 @@ export function useMovieBoxDetail(slug, subjectId = null) {
     let cancelled = false;
     const cached = getCachedData(cacheKey);
     setData(cached);
-    if (!cached) {
-      setLoading(true);
+    if (cached) {
+      setLoading(false);
+      return;
     }
+    setLoading(true);
     setError(null);
     
     const base = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'))

@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
 
 const getCacheKey = (tabId) => `cinephile_cache_tab_${tabId}`;
+const CACHE_TTL = 10 * 60 * 1000; // 10 minutes client cache
 
-const getCachedData = (tabId) => {
+const getCachedRecord = (tabId) => {
   try {
     const cached = localStorage.getItem(getCacheKey(tabId));
     return cached ? JSON.parse(cached) : null;
@@ -12,19 +13,29 @@ const getCachedData = (tabId) => {
 };
 
 /**
- * Fetches a MovieBox tab (Movies / TV / 0=Home) section list with Stale-While-Revalidate caching.
+ * Fetches a MovieBox tab (Movies / TV / 0=Home) section list with caching.
  * @param {string} tabId - 'Movie', 'TV', 'Animation', '0', etc.
  */
 export function useMovieBoxTab(tabId = '0') {
-  const [data, setData] = useState(() => getCachedData(tabId));
+  const cachedRecord = getCachedRecord(tabId);
+  const initialData = cachedRecord ? cachedRecord.data : null;
+
+  const [data, setData] = useState(initialData);
   const [loading, setLoading] = useState(!data);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
-    const cached = getCachedData(tabId);
-    setData(cached);
-    if (!cached) {
+    const record = getCachedRecord(tabId);
+    
+    // Check if cache is fresh
+    if (record && record.timestamp && (Date.now() - record.timestamp < CACHE_TTL)) {
+      setData(record.data);
+      setLoading(false);
+      return;
+    }
+
+    if (!data) {
       setLoading(true);
     }
 
@@ -37,7 +48,7 @@ export function useMovieBoxTab(tabId = '0') {
         if (cancelled) return;
         const result = json.data ?? json;
         try {
-          localStorage.setItem(getCacheKey(tabId), JSON.stringify(result));
+          localStorage.setItem(getCacheKey(tabId), JSON.stringify({ data: result, timestamp: Date.now() }));
         } catch (e) {
           // ignore localStorage quota errors
         }
@@ -45,7 +56,7 @@ export function useMovieBoxTab(tabId = '0') {
         setError(null);
       })
       .catch(e => {
-        if (!cancelled && !cached) setError(e.message);
+        if (!cancelled && !data) setError(e.message);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

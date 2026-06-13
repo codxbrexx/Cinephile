@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
 
 const CACHE_KEY = 'cinephile_cache_home';
+const CACHE_TTL = 10 * 60 * 1000; // 10 minutes client cache
 
-const getCachedData = () => {
+const getCachedRecord = () => {
   try {
     const cached = localStorage.getItem(CACHE_KEY);
     return cached ? JSON.parse(cached) : null;
@@ -13,15 +14,27 @@ const getCachedData = () => {
 
 /**
  * Fetches the MovieBox home feed (Banner + Trending Now + Hot + Cinema etc.)
- * via /api/moviebox?action=home with Stale-While-Revalidate caching.
+ * via /api/moviebox?action=home with caching.
  */
 export function useMovieBoxHome() {
-  const [data, setData] = useState(getCachedData);
+  const cachedRecord = getCachedRecord();
+  const initialData = cachedRecord ? cachedRecord.data : null;
+
+  const [data, setData] = useState(initialData);
   const [loading, setLoading] = useState(!data);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
+    const record = getCachedRecord();
+
+    // Skip network request if cache is fresh
+    if (record && record.timestamp && (Date.now() - record.timestamp < CACHE_TTL)) {
+      setData(record.data);
+      setLoading(false);
+      return;
+    }
+
     if (!data) {
       setLoading(true);
     }
@@ -34,7 +47,7 @@ export function useMovieBoxHome() {
         if (cancelled) return;
         const result = json.data ?? json;
         try {
-          localStorage.setItem(CACHE_KEY, JSON.stringify(result));
+          localStorage.setItem(CACHE_KEY, JSON.stringify({ data: result, timestamp: Date.now() }));
         } catch (e) {
           // ignore localStorage quota errors
         }

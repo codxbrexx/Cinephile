@@ -183,46 +183,12 @@ export function useSecurityHardening() {
 
     trapIntervalId = setInterval(runDebuggerTrap, 800);
 
-    // 6. Network Tab Decoy Fetches
-    const decoyEndpoints = [
-      '/api/analytics/track',
-      '/api/session/verify',
-      '/api/recommendations/decoy',
-      '/api/metadata/ping',
-      '/api/security/heartbeat'
-    ];
-
-    const triggerDecoyFetch = () => {
-      const endpoint = decoyEndpoints[Math.floor(Math.random() * decoyEndpoints.length)];
-      const payload = {
-        ts: Date.now(),
-        entropy: Math.random().toString(36).substring(2),
-        token: btoa(Math.random().toString()).substring(0, 16),
-      };
-
-      fetch(`${endpoint}?_d=${Date.now()}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ data: payload })
-      }).catch(() => {
-        // Silently catch since they point to invalid/mock api routes on purpose
-      });
-    };
-
-    const decoyIntervalId = setInterval(() => {
-      // Trigger random decoys every 4 to 12 seconds
-      if (Math.random() > 0.4) {
-        triggerDecoyFetch();
-      }
-    }, 6000);
-
     return () => {
       document.removeEventListener('contextmenu', handleContextMenu);
       document.removeEventListener('dragstart', handleDragStart);
       document.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('resize', detectDevTools);
       clearInterval(trapIntervalId);
-      clearInterval(decoyIntervalId);
       const overlay = document.getElementById(overlayId);
       if (overlay) overlay.remove();
       document.body.style.overflow = '';
