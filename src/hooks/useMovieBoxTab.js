@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 
 const getCacheKey = (tabId) => `cinephile_cache_tab_${tabId}`;
-const CACHE_TTL = 10 * 60 * 1000; // 10 minutes client cache
+const CACHE_TTL = 12 * 60 * 60 * 1000; // 12 hours client cache
 
 const getCachedRecord = (tabId) => {
   try {

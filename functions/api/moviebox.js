@@ -121,11 +121,13 @@ export async function onRequest(context) {
 
   // Store in Cloudflare Edge Cache if valid
   if (isCacheable && responseStatus === 200 && responseBody) {
-    let ttl = 300; // 5 minutes default (home, tabcontent)
+    let ttl = 43200; // 12 hours default (home, tabcontent)
     if (action === 'detail') {
-      ttl = 1800; // 30 minutes for static movie/show detail views
-    } else if (action === 'suggest' || action === 'search') {
-      ttl = 600; // 10 minutes for autocomplete and search queries
+      ttl = 86400; // 24 hours for static movie/show detail views
+    } else if (action === 'suggest') {
+      ttl = 86400; // 24 hours for autocomplete suggestions
+    } else if (action === 'search') {
+      ttl = 7200; // 2 hours for search queries
     }
 
     responseHeaders.set('Cache-Control', `public, max-age=${ttl}`);

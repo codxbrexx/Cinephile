@@ -5,6 +5,7 @@ import { BiCalendar, BiTime, BiGlobe } from 'react-icons/bi';
 import { MdHighQuality } from 'react-icons/md';
 import { useMovieBoxDetail } from '../../../hooks/useMovieBoxDetail';
 import { useMovieBoxStream } from '../../../hooks/useMovieBoxStream';
+import { fetchWithCache } from '../../../utils/movieboxCache';
 import SEO from '../SEO';
 
 const VideoJsPlayer = lazy(() => import('../../../components/VideoJsPlayer'));
@@ -103,8 +104,7 @@ export default function MovieBoxDetail() {
     const base = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'))
       ? ''
       : 'https://cinephile1.vercel.app';
-    fetch(`${base}/api/moviebox?action=resources&id=${detail.subjectId}&se=${season}`)
-      .then(res => res.json())
+    fetchWithCache(`${base}/api/moviebox?action=resources&id=${detail.subjectId}&se=${season}`, 'session', 10 * 60 * 1000)
       .then(json => {
         if (!active) return;
         if (json.ok && Array.isArray(json.data)) {

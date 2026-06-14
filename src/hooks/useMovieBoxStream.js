@@ -11,6 +11,7 @@
  *      a given title and expose them as a list so the UI can render a language switcher.
  */
 import { useState, useEffect, useRef } from 'react';
+import { fetchWithCache } from '../utils/movieboxCache';
 
 const API_BASE = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'))
   ? '/api/moviebox'
@@ -76,15 +77,8 @@ function isHEVCSupported() {
 
 async function mbFetch(params) {
   const qs  = new URLSearchParams(params).toString();
-  const res = await fetch(`${API_BASE}?${qs}`);
-  if (!res.ok) {
-    try {
-      const json = await res.json();
-      if (json?.error) throw new Error(`${json.error} (${res.status})`);
-    } catch (_) {}
-    throw new Error(`HTTP ${res.status}`);
-  }
-  const json = await res.json();
+  const url = `${API_BASE}?${qs}`;
+  const json = await fetchWithCache(url, 'session', 10 * 60 * 1000);
   if (!json.ok) throw new Error(json.error ?? 'API error');
   return json.data;
 }

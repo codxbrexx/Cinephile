@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 
 const CACHE_KEY = 'cinephile_cache_home';
-const CACHE_TTL = 10 * 60 * 1000; // 10 minutes client cache
+const CACHE_TTL = 12 * 60 * 60 * 1000; // 12 hours client cache
 
 const getCachedRecord = () => {
   try {

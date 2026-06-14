@@ -1,12 +1,18 @@
 import { useState, useEffect } from 'react';
 
 const getCacheKey = (key) => `cinephile_cache_detail_${key}`;
+const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours cache
 
 const getCachedData = (key) => {
   if (!key) return null;
   try {
-    const cached = sessionStorage.getItem(getCacheKey(key));
-    return cached ? JSON.parse(cached) : null;
+    const cached = localStorage.getItem(getCacheKey(key));
+    if (!cached) return null;
+    const { data, timestamp } = JSON.parse(cached);
+    if (Date.now() - timestamp < CACHE_TTL) {
+      return data;
+    }
+    return null;
   } catch (e) {
     return null;
   }
@@ -44,7 +50,10 @@ export function useMovieBoxDetail(slug, subjectId = null) {
         const result = json.data ?? json;
         if (cacheKey) {
           try {
-            sessionStorage.setItem(getCacheKey(cacheKey), JSON.stringify(result));
+            localStorage.setItem(getCacheKey(cacheKey), JSON.stringify({
+              data: result,
+              timestamp: Date.now()
+            }));
           } catch (e) {
             // ignore quota errors
           }
