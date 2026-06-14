@@ -1,1 +1,2 @@
+/api/* https://cinephile1.vercel.app/api/:splat 302
 /* /index.html 200

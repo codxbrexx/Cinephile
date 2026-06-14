@@ -101,7 +101,7 @@ export default function MovieBoxDetail() {
     if (!detail?.subjectId || !isTV) return;
     let active = true;
     setLoadingEpisodes(true);
-    const base = '';
+    const base = 'https://cinephile1.vercel.app';
     fetchWithCache(`${base}/api/moviebox?action=resources&id=${detail.subjectId}&se=${season}`, 'session', 10 * 60 * 1000)
       .then(json => {
         if (!active) return;

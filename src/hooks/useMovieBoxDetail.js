@@ -36,7 +36,7 @@ export function useMovieBoxDetail(slug, subjectId = null) {
     setLoading(true);
     setError(null);
     
-    const base = '';
+    const base = 'https://cinephile1.vercel.app';
     let url = `${base}/api/moviebox?action=detail`;
     if (slug) url += `&slug=${encodeURIComponent(slug)}`;
     if (subjectId) url += `&subjectId=${encodeURIComponent(subjectId)}`;

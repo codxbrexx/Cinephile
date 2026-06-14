@@ -140,7 +140,7 @@ export default function SearchPage() {
       if (searchCache[cacheKey]) {
         return searchCache[cacheKey];
       }
-      const base = '';
+      const base = 'https://cinephile1.vercel.app';
       const url = `${base}/api/moviebox?action=search&q=${encodeURIComponent(queryText)}&type=${type}`;
       const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

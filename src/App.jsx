@@ -22,11 +22,13 @@ const MovieBoxAnimePage = lazy(() => import('./pages/Home/MovieBoxHome/MovieBoxA
 const MovieBoxDetail = lazy(() => import('./pages/Home/MovieBoxHome/MovieBoxDetail'));
 const TermsOfService = lazy(() => import('./pages/Home/TermsOfService'));
 const DMCAPolicy = lazy(() => import('./pages/Home/DMCAPolicy'));
+import TelegramModal from './components/TelegramModal';
 
 function App() {
   useSecurityHardening();
   return (
     <Router>
+      <TelegramModal />
       <Routes>
         <Route element={<ParentComponent />}>
           <Route index element={<MovieBoxHomePage />} />

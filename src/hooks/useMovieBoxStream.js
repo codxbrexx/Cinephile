@@ -13,7 +13,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { fetchWithCache } from '../utils/movieboxCache';
 
-const API_BASE = '/api/moviebox';
+const API_BASE = 'https://cinephile1.vercel.app/api/moviebox';
 
 // Cached value for HEVC support
 let _hevcSupported = null;
