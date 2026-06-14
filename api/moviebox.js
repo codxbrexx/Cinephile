@@ -59,15 +59,6 @@ function verifyStreamSignature(action, url, sign, exp, token) {
     verifyUrl = url.substring(0, url.lastIndexOf('/') + 1);
   }
   const expectedToken = generateStreamSignature(action, verifyUrl, sign, exp);
-  console.log(`[Security] verifyStreamSignature:`, {
-    action,
-    verifyUrl,
-    sign,
-    exp,
-    token,
-    expectedToken,
-    match: token === expectedToken
-  });
   const bufA = Buffer.from(token, 'hex');
   const bufB = Buffer.from(expectedToken, 'hex');
   if (bufA.length !== bufB.length) {
@@ -1124,7 +1115,6 @@ export default async function handler(req, res) {
         hostname === 'cinephile.app' ||
         hostname.endsWith('.cinephile.app')
       );
-      console.log(`[Security] isAllowedHost checking ${type}: ${urlStr} -> hostname: ${hostname} -> allowed: ${allowed}`);
       return allowed;
     } catch (e) {
       console.warn(`[Security] isAllowedHost error parsing ${type}: ${urlStr}`, e);
