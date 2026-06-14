@@ -18,8 +18,8 @@ import App from './App.jsx'
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 60 * 1000,
-      gcTime: 10 * 60 * 1000,
+      staleTime: 15 * 60 * 1000, // 15 minutes in-memory cache
+      gcTime: 30 * 60 * 1000, // 30 minutes garbage collection
       retry: 1,
       refetchOnWindowFocus: false,
     },

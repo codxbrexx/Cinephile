@@ -1097,6 +1097,14 @@ export default async function handler(req, res) {
     return res.status(429).json({ error: 'Too many requests. Please try again later.' });
   }
 
+  // Bot & Web Crawler Protection
+  const ua = (req.headers['user-agent'] || '').toLowerCase();
+  const isBot = /bot|spider|crawler|scrape|ahrefs|semrush|bytespider|yandex|googlebot|bingbot|duckduckbot|baiduspider|curl|wget|python|node|axios/i.test(ua);
+  if (isBot) {
+    console.warn(`[Security] Blocking bot request from UA: ${ua}`);
+    return res.status(403).json({ error: 'Access denied: Bots and crawlers are not allowed.' });
+  }
+
   // Security Referrer / Origin Check
   const origin = req.headers.origin || '';
   const referer = req.headers.referer || '';
