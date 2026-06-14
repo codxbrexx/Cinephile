@@ -38,9 +38,7 @@ export function useMovieBoxHome() {
     if (!data) {
       setLoading(true);
     }
-    const base = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'))
-      ? ''
-      : 'https://cinephile1.vercel.app';
+    const base = '';
     fetch(`${base}/api/moviebox?action=home`)
       .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then(json => {
