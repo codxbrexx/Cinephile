@@ -39,7 +39,7 @@ export function useCinephileTab(tabId = '0') {
       setLoading(true);
     }
 
-    const base = '';
+    const base = import.meta.env.VITE_API_BASE || '';
     fetch(`${base}/api/cinephile?action=tabcontent&tabId=${encodeURIComponent(tabId)}`)
       .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then(json => {

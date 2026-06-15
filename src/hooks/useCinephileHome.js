@@ -38,7 +38,7 @@ export function useCinephileHome() {
     if (!data) {
       setLoading(true);
     }
-    const base = '';
+    const base = import.meta.env.VITE_API_BASE || '';
     fetch(`${base}/api/cinephile?action=home`)
       .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then(json => {

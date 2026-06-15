@@ -1100,12 +1100,21 @@ export default async function handler(req, res) {
   const origin = req.headers.origin || '';
   const referer = req.headers.referer || '';
 
+  const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS 
+    ? process.env.ALLOWED_ORIGINS.split(',').map(s => s.trim().toLowerCase())
+    : [];
+
   const isAllowedHost = (urlStr, type) => {
     if (!urlStr) return true; // Allow empty headers
     try {
       const urlWithProto = urlStr.startsWith('http') ? urlStr : `https://${urlStr}`;
       const parsed = new URL(urlWithProto);
       const hostname = parsed.hostname;
+
+      // Check custom allowed origins from env
+      if (ALLOWED_ORIGINS.some(origin => hostname === origin || hostname.endsWith('.' + origin))) {
+        return true;
+      }
 
       const isLocal = (
         hostname === 'localhost' ||

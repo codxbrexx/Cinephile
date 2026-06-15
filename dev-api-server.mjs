@@ -19,8 +19,10 @@ async function loadHandler() {
   return handler;
 }
 
+const PORT = process.env.PORT || 3000;
+
 createServer(async (req, res) => {
-  const url = new URL(req.url, `http://localhost:3000`);
+  const url = new URL(req.url, `http://localhost:${PORT}`);
 
   if (!url.pathname.startsWith('/api/')) {
     res.writeHead(404);
@@ -120,6 +122,6 @@ createServer(async (req, res) => {
     res.writeHead(500, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: false, error: e.message }));
   }
-}).listen(3000, () => {
-  console.log('🎬 Cinephile dev API server running at http://localhost:3000');
+}).listen(PORT, '0.0.0.0', () => {
+  console.log(`🎬 Cinephile dev API server running on port ${PORT}`);
 });
