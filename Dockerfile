@@ -2,14 +2,9 @@ FROM node:20-alpine
 
 WORKDIR /app
 
-# Copy package config files
-COPY --chown=node:node package*.json ./
-
-# Install production dependencies only
-RUN npm ci --only=production
-
-# Copy the rest of the application files
-COPY --chown=node:node . .
+# Copy only the backend application files
+COPY --chown=node:node dev-api-server.mjs README.md ./
+COPY --chown=node:node api ./api
 
 # Switch to the non-root user (node user has UID 1000 in official alpine images)
 USER node
