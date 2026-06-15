@@ -38,7 +38,6 @@ export default function VideoJsPlayer({
   const [activeMenu, setActiveMenu] = useState('main'); // 'main' | 'quality' | 'audio' | 'speed'
   const [showSubtitleMenu, setShowSubtitleMenu] = useState(false);
   const [showAudioMenu, setShowAudioMenu] = useState(false);
-  const [showScalingMenu, setShowScalingMenu] = useState(false);
   const [scalingMode, setScalingMode] = useState('contain');
   const [activeSubtitle, setActiveSubtitle] = useState('off');
   const [centerAnim, setCenterAnim] = useState(null); // 'play' | 'pause'
@@ -274,7 +273,7 @@ export default function VideoJsPlayer({
       setShowControls(true);
       clearTimeout(timeoutId);
       timeoutId = setTimeout(() => {
-        if (!showSettings && !showSubtitleMenu && !showAudioMenu && !showScalingMenu) {
+        if (!showSettings && !showSubtitleMenu && !showAudioMenu) {
           setShowControls(false);
         }
       }, delay);
@@ -282,7 +281,7 @@ export default function VideoJsPlayer({
 
     const handleMouseMove = () => resetTimer();
     const handleMouseLeave = () => {
-      if (isPlaying && !showSettings && !showSubtitleMenu && !showAudioMenu && !showScalingMenu) {
+      if (isPlaying && !showSettings && !showSubtitleMenu && !showAudioMenu) {
         setShowControls(false);
       }
     };
@@ -301,12 +300,26 @@ export default function VideoJsPlayer({
         container.removeEventListener('mouseleave', handleMouseLeave);
       }
     };
-  }, [isPlaying, showSettings, showSubtitleMenu, showAudioMenu, showScalingMenu]);
+  }, [isPlaying, showSettings, showSubtitleMenu, showAudioMenu]);
 
-  // Sync fullscreen change events (like Esc key)
+  // Sync fullscreen change events (like Esc key) and lock orientation on mobile
   useEffect(() => {
     const handleFullscreenChange = () => {
-      setIsFullscreen(!!document.fullscreenElement);
+      const isFs = !!document.fullscreenElement;
+      setIsFullscreen(isFs);
+      if (isFs) {
+        if (screen.orientation && typeof screen.orientation.lock === 'function') {
+          screen.orientation.lock('landscape').catch((err) => {
+            console.warn('Orientation lock failed:', err);
+          });
+        }
+      } else {
+        if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+          try {
+            screen.orientation.unlock();
+          } catch (err) {}
+        }
+      }
     };
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     return () => {
@@ -636,7 +649,7 @@ export default function VideoJsPlayer({
           {/* Buttons Row */}
           <div className="flex items-center justify-between mt-1">
             {/* Left controls */}
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1.5 sm:gap-3">
               {/* Play / Pause */}
               <button
                 onClick={togglePlay}
@@ -653,7 +666,7 @@ export default function VideoJsPlayer({
               {/* Skip Back 10s */}
               <button
                 onClick={() => skip(-10)}
-                className="text-white hover:text-red-500 transition-colors p-1"
+                className="hidden xs:block text-white hover:text-red-500 transition-colors p-1"
                 title="Skip back 10s"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><polyline points="3 3 3 8 8 8"/><text x="12" y="15" fontSize="8" fontWeight="bold" textAnchor="middle" fill="currentColor" stroke="none">10</text></svg>
@@ -662,14 +675,14 @@ export default function VideoJsPlayer({
               {/* Skip Forward 10s */}
               <button
                 onClick={() => skip(10)}
-                className="text-white hover:text-red-500 transition-colors p-1"
+                className="hidden xs:block text-white hover:text-red-500 transition-colors p-1"
                 title="Skip forward 10s"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M21 12a9 9 0 1 1-9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><polyline points="21 3 21 8 16 8"/><text x="12" y="15" fontSize="8" fontWeight="bold" textAnchor="middle" fill="currentColor" stroke="none">10</text></svg>
               </button>
 
               {/* Volume Controller */}
-              <div className="flex items-center gap-1.5 group/volume">
+              <div className="hidden sm:flex items-center gap-1.5 group/volume">
                 <button
                   onClick={toggleMute}
                   className="text-white hover:text-red-500 transition-colors p-1"
@@ -701,69 +714,7 @@ export default function VideoJsPlayer({
             </div>
 
             {/* Right controls */}
-            <div className="flex items-center gap-3">
-              {/* Fit to Content (Aspect Ratio Scaling) Option */}
-              <div className="relative">
-                <button
-                  onClick={() => {
-                    setShowScalingMenu(!showScalingMenu);
-                    setShowSubtitleMenu(false);
-                    setShowSettings(false);
-                    setShowAudioMenu(false);
-                  }}
-                  className={`hover:text-red-500 transition-colors p-1 ${scalingMode !== 'contain' ? 'text-red-500' : 'text-white'}`}
-                  title="Screen Fit / Scaling Mode"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
-                    {/* Corner Brackets */}
-                    <path d="M3 7V4a1 1 0 0 1 1-1h3" />
-                    <path d="M17 3h3a1 1 0 0 1 1 1v3" />
-                    <path d="M3 17v3a1 1 0 0 0 1 1h3" />
-                    <path d="M17 21h3a1 1 0 0 0 1-1v-3" />
-                    
-                    {/* Centered Rectangle */}
-                    <rect x="8" y="9" width="8" height="6" rx="1" strokeWidth="1.5" />
-                    
-                    {/* Inward Arrows */}
-                    <path d="M4.5 4.5l3 3" />
-                    <path d="M7.5 5.5v2h-2" />
-                    <path d="M19.5 4.5l-3 3" />
-                    <path d="M16.5 5.5v2h2" />
-                    <path d="M4.5 19.5l3-3" />
-                    <path d="M5.5 16.5h2v2" />
-                    <path d="M19.5 19.5l-3-3" />
-                    <path d="M18.5 16.5h-2v2" />
-                  </svg>
-                </button>
-
-                {showScalingMenu && (
-                  <div className="absolute right-0 bottom-full mb-2 w-36 rounded-xl bg-black/90 border border-white/10 backdrop-blur-xl p-2 shadow-2xl z-30">
-                    <p className="text-[9px] font-black text-gray-500 uppercase tracking-wider mb-1 px-2">Screen Fit</p>
-                    <div className="flex flex-col gap-0.5">
-                      <button
-                        onClick={() => { setScalingMode('contain'); setShowScalingMenu(false); }}
-                        className={`w-full text-left px-2 py-1 rounded-lg text-xs font-semibold transition-all ${
-                          scalingMode === 'contain'
-                            ? 'bg-red-600 text-white shadow-md'
-                            : 'text-gray-300 hover:bg-white/5 hover:text-white'
-                        }`}
-                      >
-                        Fit to Content
-                      </button>
-                      <button
-                        onClick={() => { setScalingMode('cover'); setShowScalingMenu(false); }}
-                        className={`w-full text-left px-2 py-1 rounded-lg text-xs font-semibold transition-all ${
-                          scalingMode === 'cover'
-                            ? 'bg-red-600 text-white shadow-md'
-                            : 'text-gray-300 hover:bg-white/5 hover:text-white'
-                        }`}
-                      >
-                        Zoom to Fill
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
+            <div className="flex items-center gap-1.5 sm:gap-3">
 
               {/* Subtitles Option */}
               {subtitles && subtitles.length > 0 && (
@@ -773,7 +724,6 @@ export default function VideoJsPlayer({
                       setShowSubtitleMenu(!showSubtitleMenu);
                       setShowSettings(false);
                       setShowAudioMenu(false);
-                      setShowScalingMenu(false);
                     }}
                     className={`hover:text-red-500 transition-colors p-1 ${activeSubtitle !== 'off' ? 'text-red-500' : 'text-white'}`}
                     title="Subtitles"
@@ -827,7 +777,6 @@ export default function VideoJsPlayer({
                       setShowAudioMenu(!showAudioMenu);
                       setShowSettings(false);
                       setShowSubtitleMenu(false);
-                      setShowScalingMenu(false);
                     }}
                     className={`hover:text-red-500 transition-colors p-1 ${activeLang !== 'en' ? 'text-red-500' : 'text-white'}`}
                     title="Audio Track / Language"
@@ -875,7 +824,6 @@ export default function VideoJsPlayer({
                     setActiveMenu('main');
                     setShowSubtitleMenu(false);
                     setShowAudioMenu(false);
-                    setShowScalingMenu(false);
                   }}
                   className="text-white hover:text-red-500 transition-colors p-1"
                   title="Settings"
@@ -926,6 +874,18 @@ export default function VideoJsPlayer({
                           <span>Speed</span>
                           <span className="flex items-center gap-1 text-[11px] text-gray-400 font-bold">
                             {playbackRate === 1 ? 'Normal' : `${playbackRate}x`}
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="w-3 h-3"><path d="M9 5l7 7-7 7"/></svg>
+                          </span>
+                        </button>
+
+                        {/* Adjust Screen Option */}
+                        <button
+                          onClick={() => setActiveMenu('scaling')}
+                          className="flex items-center justify-between w-full px-2.5 py-2 rounded-xl text-xs font-semibold text-gray-300 hover:bg-white/5 hover:text-white transition-all"
+                        >
+                          <span>Adjust Screen</span>
+                          <span className="flex items-center gap-1 text-[11px] text-gray-400 font-bold">
+                            {scalingMode === 'contain' ? 'Fit to Screen' : 'Zoom to Fill'}
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="w-3 h-3"><path d="M9 5l7 7-7 7"/></svg>
                           </span>
                         </button>
@@ -1022,6 +982,40 @@ export default function VideoJsPlayer({
                             </button>
                           );
                         })}
+                      </div>
+                    )}
+
+                    {/* Submenu: Adjust Screen */}
+                    {activeMenu === 'scaling' && (
+                      <div className="flex flex-col gap-0.5 animate-fadeIn">
+                        <button
+                          onClick={() => setActiveMenu('main')}
+                          className="flex items-center gap-1.5 text-xs font-bold text-gray-400 hover:text-white mb-2 px-1 py-1 w-full text-left"
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="w-3 h-3"><path d="M15 19l-7-7 7-7"/></svg>
+                          <span>Back</span>
+                        </button>
+                        <p className="text-[9px] font-black text-gray-500 uppercase tracking-wider mb-1 px-1.5">Adjust Screen</p>
+                        <button
+                          onClick={() => { setScalingMode('contain'); setShowSettings(false); }}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                            scalingMode === 'contain'
+                              ? 'bg-red-600 text-white shadow-md'
+                              : 'text-gray-300 hover:bg-white/5 hover:text-white'
+                          }`}
+                        >
+                          Fit to Screen
+                        </button>
+                        <button
+                          onClick={() => { setScalingMode('cover'); setShowSettings(false); }}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                            scalingMode === 'cover'
+                              ? 'bg-red-600 text-white shadow-md'
+                              : 'text-gray-300 hover:bg-white/5 hover:text-white'
+                          }`}
+                        >
+                          Zoom to Fill
+                        </button>
                       </div>
                     )}
                   </div>
