@@ -122,6 +122,7 @@ export default function PersonPage() {
                 <img 
                   src={`https://image.tmdb.org/t/p/h632${person.profile_path}`} 
                   alt={person.name}
+                  fetchpriority="high"
                   className="w-full h-full object-cover"
                 />
               ) : (

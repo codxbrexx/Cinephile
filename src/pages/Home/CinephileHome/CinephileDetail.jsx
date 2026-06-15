@@ -224,6 +224,7 @@ export default function CinephileDetail() {
               src={detail.poster_url}
               alt=""
               aria-hidden
+              fetchpriority="high"
               className="absolute inset-0 w-full h-full object-cover"
               style={{ objectPosition: 'center 20%' }}
             />

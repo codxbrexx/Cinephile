@@ -131,7 +131,7 @@ export default function HeroBanner() {
         <img
           src={`${BACKDROP}${item.backdrop_path}`}
           alt={title}
-          loading="lazy"
+          fetchpriority="high"
           className="w-full h-full object-cover object-center"
         />
         {/* Cinematic overlays */}

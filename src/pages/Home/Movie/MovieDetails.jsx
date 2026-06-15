@@ -251,6 +251,7 @@ const MovieDetails = ({ movieId: movieIdProp }) => {
             <img
               src={`${BACKDROP}${movie.backdrop_path}`}
               alt=""
+              fetchpriority="high"
               className="w-full h-full object-cover object-top"
               style={{ filter: "brightness(0.6) contrast(1.1) saturate(1.1)", transform: "scale(1.02)" }}
             />

@@ -6,7 +6,7 @@ import obfuscatorPlugin from 'vite-plugin-javascript-obfuscator'
 export default defineConfig({
   plugins: [
     react(),
-    obfuscatorPlugin({
+    /* obfuscatorPlugin({
       compact: true,
       controlFlowFlattening: true,
       controlFlowFlatteningThreshold: 0.75,
@@ -24,7 +24,7 @@ export default defineConfig({
         /src\/pages\/Home\/TV\/VideoPlayer\.jsx/,
         /src\/components\/VideoJsPlayer\.jsx/
       ],
-    })
+    }) */
   ],
   build: {
     sourcemap: false,
