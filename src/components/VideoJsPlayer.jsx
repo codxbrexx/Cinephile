@@ -56,11 +56,27 @@ export default function VideoJsPlayer({
   const lastTapTime = useRef(0);
   const tapTimeout = useRef(null);
   const seekOverlayTimeout = useRef(null);
+  const controlsTimeoutRef = useRef(null);
+  const controlsWereVisible = useRef(false);
+
+  const resetControlsTimer = () => {
+    if (controlsTimeoutRef.current) {
+      clearTimeout(controlsTimeoutRef.current);
+    }
+    if (isPlaying && !isDragging.current) {
+      controlsTimeoutRef.current = setTimeout(() => {
+        if (!showSettings && !showSubtitleMenu && !showAudioMenu) {
+          setShowControls(false);
+        }
+      }, 3000);
+    }
+  };
 
   useEffect(() => {
     return () => {
       if (seekOverlayTimeout.current) clearTimeout(seekOverlayTimeout.current);
       if (tapTimeout.current) clearTimeout(tapTimeout.current);
+      if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
     };
   }, []);
 
@@ -95,6 +111,7 @@ export default function VideoJsPlayer({
     touchStartY.current = y;
     isDragging.current = false;
     gestureType.current = null;
+    controlsWereVisible.current = showControls;
 
     const currentTimeMs = new Date().getTime();
     const tapLength = currentTimeMs - lastTapTime.current;
@@ -124,7 +141,7 @@ export default function VideoJsPlayer({
       tapTimeout.current = setTimeout(() => {
         setShowControls(prev => !prev);
         tapTimeout.current = null;
-      }, 250);
+      }, 300);
 
       // Save initial value for drag gestures
       const isLeftHalf = x < rect.width / 2;
@@ -149,13 +166,17 @@ export default function VideoJsPlayer({
     const diffX = x - touchStartX.current;
     const diffY = y - touchStartY.current;
 
-    // Start vertical drag if vertical delta exceeds 10px and exceeds horizontal delta
-    if (!isDragging.current && Math.abs(diffY) > 10 && Math.abs(diffY) > Math.abs(diffX)) {
-      isDragging.current = true;
+    // If they moved by more than 10px, cancel single-tap controls toggle to avoid flickering
+    if (Math.abs(diffX) > 10 || Math.abs(diffY) > 10) {
       if (tapTimeout.current) {
         clearTimeout(tapTimeout.current);
         tapTimeout.current = null;
       }
+    }
+
+    // Start vertical drag if vertical delta exceeds 10px and exceeds horizontal delta
+    if (!isDragging.current && Math.abs(diffY) > 10 && Math.abs(diffY) > Math.abs(diffX)) {
+      isDragging.current = true;
       const isLeftHalf = touchStartX.current < rect.width / 2;
       gestureType.current = isLeftHalf ? 'volume' : 'brightness';
     }
@@ -179,6 +200,13 @@ export default function VideoJsPlayer({
         setBrightness(newVal);
         setHudState({ show: true, type: 'brightness', value: newVal });
       }
+
+      // Keep controls in their starting state (prevent flickering or fading during drag)
+      if (controlsWereVisible.current) {
+        setShowControls(true);
+      } else {
+        setShowControls(false);
+      }
     }
   };
 
@@ -188,6 +216,7 @@ export default function VideoJsPlayer({
     setTimeout(() => {
       setHudState(prev => ({ ...prev, show: false }));
     }, 800);
+    resetControlsTimer();
   };
 
   // Sync state with parent url prop
@@ -407,45 +436,19 @@ export default function VideoJsPlayer({
     }
   }, [activeSubtitle, subtitles]);
 
-  // Auto-hide controls overlay
+  // Sync controls timer when state changes
   useEffect(() => {
-    if (!isPlaying) {
+    if (isPlaying) {
+      resetControlsTimer();
+    } else {
       setShowControls(true);
-      return;
-    }
-
-    const delay = 3000;
-    let timeoutId;
-
-    const resetTimer = () => {
-      setShowControls(true);
-      clearTimeout(timeoutId);
-      timeoutId = setTimeout(() => {
-        if (!showSettings && !showSubtitleMenu && !showAudioMenu) {
-          setShowControls(false);
-        }
-      }, delay);
-    };
-
-    const handleMouseMove = () => resetTimer();
-    const handleMouseLeave = () => {
-      if (isPlaying && !showSettings && !showSubtitleMenu && !showAudioMenu) {
-        setShowControls(false);
+      if (controlsTimeoutRef.current) {
+        clearTimeout(controlsTimeoutRef.current);
       }
-    };
-
-    const container = containerRef.current;
-    if (container) {
-      container.addEventListener('mousemove', handleMouseMove);
-      container.addEventListener('mouseleave', handleMouseLeave);
-      resetTimer();
     }
-
     return () => {
-      clearTimeout(timeoutId);
-      if (container) {
-        container.removeEventListener('mousemove', handleMouseMove);
-        container.removeEventListener('mouseleave', handleMouseLeave);
+      if (controlsTimeoutRef.current) {
+        clearTimeout(controlsTimeoutRef.current);
       }
     };
   }, [isPlaying, showSettings, showSubtitleMenu, showAudioMenu]);
@@ -657,6 +660,19 @@ export default function VideoJsPlayer({
     }
   };
 
+  const handleMouseMove = () => {
+    if (!showControls) {
+      setShowControls(true);
+    }
+    resetControlsTimer();
+  };
+
+  const handleMouseLeave = () => {
+    if (isPlaying && !showSettings && !showSubtitleMenu && !showAudioMenu) {
+      setShowControls(false);
+    }
+  };
+
   // Format Time (e.g. 01:23)
   const formatTime = (timeInSecs) => {
     if (isNaN(timeInSecs)) return '00:00';
@@ -693,6 +709,8 @@ export default function VideoJsPlayer({
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
       className="relative w-full h-full bg-black select-none overflow-hidden outline-none font-sans group text-white rounded-xl"
       style={{ ...style }}
     >
