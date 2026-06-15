@@ -73,6 +73,21 @@ function isHEVCSupported() {
   return false;
 }
 
+/**
+ * Upgrades a URL from http:// to https:// to prevent Mixed Content blocking,
+ * except for local development addresses.
+ */
+function upgradeToHttps(url) {
+  if (!url || typeof url !== 'string') return url;
+  if (url.startsWith('http://')) {
+    const isLocalhost = url.includes('://localhost') || url.includes('://127.0.0.1') || url.includes('://192.168.') || url.includes('://10.');
+    if (!isLocalhost) {
+      return url.replace(/^http:\/\//i, 'https://');
+    }
+  }
+  return url;
+}
+
 async function mbFetch(params) {
   const qs  = new URLSearchParams(params).toString();
   const url = `${API_BASE}?${qs}`;
@@ -548,16 +563,27 @@ export function useCinephileStream({
           ? primaryParsed.qualities 
           : (fallbackParsed?.qualities ?? []);
 
-        if (!finalUrl) throw new Error('No playable stream (H.264 compatible) found for this title.');
+        const upgradedUrl = upgradeToHttps(finalUrl);
+        const upgradedFallbackUrl = upgradeToHttps(finalFallbackUrl);
+        const upgradedQualities = finalQualities.map(q => ({
+          ...q,
+          url: upgradeToHttps(q.url)
+        }));
+        const upgradedSubtitles = finalSubtitles.map(s => ({
+          ...s,
+          url: upgradeToHttps(s.url)
+        }));
+
+        if (!upgradedUrl) throw new Error('No playable stream (H.264 compatible) found for this title.');
 
         const resultState = {
           loading:      false,
           error:        null,
-          streamUrl:    finalUrl,
+          streamUrl:    upgradedUrl,
           streamFormat: finalFormat,
-          fallbackUrl:  finalFallbackUrl,
-          qualities:    finalQualities,
-          subtitles:    finalSubtitles,
+          fallbackUrl:  upgradedFallbackUrl,
+          qualities:    upgradedQualities,
+          subtitles:    upgradedSubtitles,
           subjectId,
           languages,
           activeLang,
