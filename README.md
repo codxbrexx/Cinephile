@@ -1,6 +1,5 @@
 ---
-title: Cinephile
-emoji: 🎬
+title: test
 colorFrom: red
 colorTo: gray
 sdk: docker
