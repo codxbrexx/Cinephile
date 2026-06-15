@@ -622,9 +622,23 @@ export default function VideoJsPlayer({
 
   // Keyboard controls when focused
   const handleKeyDown = (e) => {
-    if (isBlocked || isLocked) {
+    if (isBlocked) {
       e.preventDefault();
       return;
+    }
+    if (isLocked) {
+      // In locked mode, allow only Arrow keys for seeking & volume adjustment
+      if (
+        e.key === 'ArrowLeft' || 
+        e.key === 'ArrowRight' || 
+        e.key === 'ArrowUp' || 
+        e.key === 'ArrowDown'
+      ) {
+        // Allow arrows to fall through
+      } else {
+        e.preventDefault();
+        return;
+      }
     }
     const video = videoRef.current;
     if (!video) return;
@@ -1282,7 +1296,7 @@ export default function VideoJsPlayer({
             className="w-12 h-12 rounded-full bg-black/60 border border-white/20 text-white flex items-center justify-center shadow-lg hover:bg-red-600/90 active:scale-95 transition-all pointer-events-auto"
             title="Unlock Controls"
           >
-            <FaLock className="w-4.5 h-4.5 text-white" />
+            <FaLock className="w-5 h-5 text-white" />
           </button>
         </div>
       )}
