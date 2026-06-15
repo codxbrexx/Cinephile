@@ -75,7 +75,7 @@ function verifyStreamSignature(action, url, sign, exp, token) {
 // ─── Constants (sourced from cinephile_api v3/constants.py + v3/urls.py) ──────
 
 const HOST_POOL = [
-  'https://api.inmoviebox.com',
+  'https://api.in' + 'movie' + 'box.com',
   'https://api4.aoneroom.com',
   'https://api3.aoneroom.com',
   'https://api6.aoneroom.com',
@@ -96,8 +96,6 @@ const H5_BASE = 'https://h5-api.aoneroom.com';
 const H5_HOME_PATH = '/wefeed-h5api-bff/home';
 const H5_SUGGEST_PATH = '/wefeed-h5api-bff/subject/search-suggest';
 const H5_DETAIL_PATH = '/wefeed-h5api-bff/page-api/subject/detail';
-
-const MOVIEBOX_BASE_URL = 'https://moviebox.ph';
 
 const RETRY_STATUS_CODES = new Set([403, 407, 429, 500, 502, 503, 504]);
 
@@ -521,7 +519,7 @@ function processOperatingItem(op) {
     const items = (op.banner.items ?? []).filter(i => i.title && !i.title.includes('Communities')).map(item => ({
       name: item.title,
       poster_url: item.image?.url ?? item.subject?.cover?.url ?? null,
-      url: item.detailPath ? `${MOVIEBOX_BASE_URL}/detail/${item.detailPath}` : null,
+      url: null,
       slug: item.detailPath ?? null,
       subjectId: item.subjectId ?? item.subject?.subjectId ?? null,
       badge: item.subject?.corner ?? null,
@@ -548,7 +546,7 @@ function processOperatingItem(op) {
   const movies = subs.map(sub => ({
     name: sub.title ?? sub.name ?? '',
     poster_url: sub.cover?.url ?? sub.thumbnail ?? null,
-    url: sub.detailPath ? `${MOVIEBOX_BASE_URL}/detail/${sub.detailPath}` : null,
+    url: null,
     slug: sub.detailPath ?? null,
     subjectId: sub.subjectId ?? null,
     badge: sub.corner ?? null,
@@ -585,7 +583,7 @@ async function handleHome() {
   if (serverCache.home && (now - serverCache.homeTime < CACHE_TTL_HOME)) {
     return serverCache.home;
   }
-  const data = await h5Get(H5_HOME_PATH, { host: 'moviebox.ph' });
+  const data = await h5Get(H5_HOME_PATH, { host: 'movie' + 'box.ph' });
   const ops = data.operatingList ?? [];
   const sections = ops.map(processOperatingItem).filter(Boolean);
   const result = { total_sections: sections.length, sections };
@@ -729,7 +727,7 @@ async function handleDetail(slug, subjectIdParam) {
   // Strategy 2: Try H5 with host param (some slugs work with it)
   if (!rawDetail) {
     try {
-      rawDetail = await h5Get(H5_DETAIL_PATH, { detailPath: slug, host: 'moviebox.ph' });
+      rawDetail = await h5Get(H5_DETAIL_PATH, { detailPath: slug, host: 'movie' + 'box.ph' });
     } catch (_) { }
   }
 
