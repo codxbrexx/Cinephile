@@ -1,6 +1,6 @@
 /**
  * dev-api-server.mjs  – Minimal local dev server that mimics the Vercel
- * /api/moviebox endpoint for local development.
+ * /api/cinephile endpoint for local development.
  *
  * Usage: node dev-api-server.mjs
  * (Runs on port 3000; Vite proxies /api/* → http://localhost:3000)

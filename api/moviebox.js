@@ -1,0 +1,1247 @@
+/**
+ * /api/moviebox.js  – Vercel serverless edge-compatible proxy for the
+ * MovieBox / aoneroom.com streaming API (v3).
+ *
+ * Routes (via ?action=…):
+ *   home         ?action=home
+ *   tabcontent   ?action=tabcontent&tabId=<Movie|TV|0>
+ *   detail       ?action=detail&slug=<detailPath>
+ *   suggest      ?action=suggest&q=<query>
+ *   search       ?action=search&q=<title>&type=<movie|tv>
+ *   resources    ?action=resources&id=<subjectId>&se=<season>&ep=<episode>
+ *   playinfo     ?action=playinfo&id=<subjectId>&se=<season>&ep=<episode>
+ *   captions     ?action=captions&id=<subjectId>&rid=<resourceId>
+ */
+
+import crypto from 'node:crypto';
+
+// ─── Security Signature & Rate Limiting constants/helpers ─────────────────────
+const STREAM_SIGN_SECRET = process.env.STREAM_SIGN_SECRET || 'cinephile_default_secure_stream_signature_secret_key_12345';
+
+const rateLimitMap = new Map();
+const RATE_LIMIT_WINDOW = 60 * 1000; // 1 minute
+const MAX_REQUESTS_PER_WINDOW = 120; // 120 requests per minute
+
+function isRateLimited(ip) {
+  if (!ip) return false;
+  const now = Date.now();
+  const limitInfo = rateLimitMap.get(ip) || { count: 0, resetTime: now + RATE_LIMIT_WINDOW };
+
+  if (now > limitInfo.resetTime) {
+    limitInfo.count = 1;
+    limitInfo.resetTime = now + RATE_LIMIT_WINDOW;
+  } else {
+    limitInfo.count += 1;
+  }
+
+  rateLimitMap.set(ip, limitInfo);
+  return limitInfo.count > MAX_REQUESTS_PER_WINDOW;
+}
+
+function generateStreamSignature(action, url, sign, exp) {
+  const hmac = crypto.createHmac('sha256', STREAM_SIGN_SECRET);
+  hmac.update(`${action}:${url}:${sign}:${exp}`);
+  return hmac.digest('hex');
+}
+
+function verifyStreamSignature(action, url, sign, exp, token) {
+  if (!exp || !token) {
+    console.warn(`[Security] verifyStreamSignature missing exp or token: exp=${exp}, token=${token}`);
+    return false;
+  }
+  const now = Date.now();
+  if (now > Number(exp)) {
+    console.warn(`[Security] Token expired: ${now} > ${exp}`);
+    return false;
+  }
+  let verifyUrl = url || '';
+  if (action === 'segment' && url) {
+    verifyUrl = url.substring(0, url.lastIndexOf('/') + 1);
+  }
+  const expectedToken = generateStreamSignature(action, verifyUrl, sign, exp);
+  const bufA = Buffer.from(token, 'hex');
+  const bufB = Buffer.from(expectedToken, 'hex');
+  if (bufA.length !== bufB.length) {
+    console.warn(`[Security] Token buffer length mismatch: ${bufA.length} vs ${bufB.length}`);
+    return false;
+  }
+  const verified = crypto.timingSafeEqual(bufA, bufB);
+  if (!verified) {
+    console.warn(`[Security] Token mismatch: timingSafeEqual returned false`);
+  }
+  return verified;
+}
+
+// ─── Constants (sourced from moviebox_api v3/constants.py + v3/urls.py) ──────
+
+const HOST_POOL = [
+  'https://api.inmoviebox.com',
+  'https://api4.aoneroom.com',
+  'https://api3.aoneroom.com',
+  'https://api6.aoneroom.com',
+  'https://api5.aoneroom.com',
+];
+
+// Base64-encoded HMAC-MD5 secret keys (from library source)
+const SECRET_KEY_DEFAULT = '76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O';
+const SECRET_KEY_ALT     = 'Xqn2nnO41/L92o1iuXhSLHTbXvY4Z5ZZ62m8mSLA';
+
+const SEARCH_PATH         = '/wefeed-mobile-bff/subject-api/search';
+const RESOURCE_PATH       = '/wefeed-mobile-bff/subject-api/resource';
+const PLAY_INFO_PATH      = '/wefeed-mobile-bff/subject-api/play-info';
+const EXT_CAPTIONS_PATH   = '/wefeed-mobile-bff/subject-api/get-ext-captions';
+const TAB_OPERATING_PATH  = '/wefeed-mobile-bff/tab-operating';
+
+const H5_BASE             = 'https://h5-api.aoneroom.com';
+const H5_HOME_PATH        = '/wefeed-h5api-bff/home';
+const H5_SUGGEST_PATH     = '/wefeed-h5api-bff/subject/search-suggest';
+const H5_DETAIL_PATH      = '/wefeed-h5api-bff/page-api/subject/detail';
+
+const MOVIEBOX_BASE_URL   = 'https://moviebox.ph';
+
+const RETRY_STATUS_CODES  = new Set([403, 407, 429, 500, 502, 503, 504]);
+
+// ─── Crypto helpers (ported from v3/crypto.py) ───────────────────────────────
+
+function md5Hex(data) {
+  return crypto.createHash('md5').update(data).digest('hex');
+}
+
+function b64Decode(value) {
+  const padding = (4 - (value.length % 4)) % 4;
+  return Buffer.from(value + '='.repeat(padding), 'base64');
+}
+
+function b64Encode(data) {
+  return Buffer.from(data).toString('base64');
+}
+
+function generateXClientToken(tsMs) {
+  const ts       = String(tsMs ?? Date.now());
+  const reversed = ts.split('').reverse().join('');
+  const hash     = md5Hex(reversed);
+  return `${ts},${hash}`;
+}
+
+function sortedQueryString(url) {
+  const u   = new URL(url, 'https://placeholder.invalid');
+  const qs  = u.searchParams;
+  const keys = [...new Set(qs.keys())].sort();
+  return keys.flatMap(k => qs.getAll(k).map(v => `${k}=${v}`)).join('&');
+}
+
+function buildCanonicalString(method, accept, contentType, url, body, tsMs) {
+  const u         = new URL(url, 'https://placeholder.invalid');
+  const path      = u.pathname || '';
+  const query     = sortedQueryString(url);
+  const canonical = query ? `${path}?${query}` : path;
+
+  let bodyHash   = '';
+  let bodyLength = '';
+  if (body != null) {
+    const bytes  = Buffer.from(body, 'utf8');
+    const trunc  = bytes.subarray(0, 102_400);
+    bodyHash     = md5Hex(trunc);
+    bodyLength   = String(bytes.length);
+  }
+
+  return [
+    method.toUpperCase(),
+    accept ?? '',
+    contentType ?? '',
+    bodyLength,
+    String(tsMs),
+    bodyHash,
+    canonical,
+  ].join('\n');
+}
+
+function generateXTrSignature(method, accept, contentType, url, body = null, useAlt = false, tsMs) {
+  const ts        = tsMs ?? Date.now();
+  const canonical = buildCanonicalString(method, accept, contentType, url, body, ts);
+  const secretB64 = useAlt ? SECRET_KEY_ALT : SECRET_KEY_DEFAULT;
+  const secret    = b64Decode(secretB64);
+  const mac       = crypto.createHmac('md5', secret).update(canonical, 'utf8').digest();
+  const sigB64    = b64Encode(mac);
+  return `${ts}|2|${sigB64}`;
+}
+
+// ─── Client-info / UA generator ──────────────────────────────────────────────
+
+function randomChoice(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+function randomHex(len) { return [...Array(len)].map(() => Math.floor(Math.random() * 16).toString(16)).join(''); }
+
+function generateClientInfo() {
+  const timezones    = ['Asia/Kolkata', 'Asia/Shanghai', 'America/New_York', 'Europe/London'];
+  const timezone    = randomChoice(timezones);
+  const deviceId    = randomHex(32);
+
+  // Web client info (for streaming endpoints)
+  const userAgent = 'com.community.oneroom/50020045 (Linux; U; Android 13; en_US; 22101316G; Build/TQ2A.230405.003; Cronet/135.0.7012.3)';
+  const clientInfo = JSON.stringify({
+    package_name: 'web',
+    version_name: '1.0.0',
+    version_code: 1,
+    os: 'web',
+    os_version: '1.0',
+    install_ch: 'web',
+    device_id: deviceId,
+    install_store: 'web',
+    gaid: '',
+    brand: 'browser',
+    model: 'chrome',
+    system_language: 'en',
+    net: 'NETWORK_WIFI',
+    region: 'US',
+    timezone,
+    sp_code: '40401',
+  });
+
+  return { userAgent, clientInfo };
+}
+
+function generateMobileClientInfo() {
+  // Android mobile client info (required for tab-operating API)
+  const timezones = ['Asia/Kolkata', 'Asia/Shanghai', 'America/New_York', 'Europe/London'];
+  const timezone  = randomChoice(timezones);
+  const deviceId  = randomHex(32);
+  const userAgent = 'com.community.oneroom/50020045 (Linux; U; Android 13; en_US; 22101316G; Build/TQ2A.230405.003; Cronet/135.0.7012.3)';
+  const clientInfo = JSON.stringify({
+    package_name: 'com.community.oneroom',
+    version_name: '5.2.4',
+    version_code: 50020045,
+    os: 'android',
+    os_version: '13',
+    install_ch: 'googleplay',
+    device_id: deviceId,
+    install_store: 'googleplay',
+    gaid: '00000000-0000-0000-0000-000000000000',
+    brand: 'google',
+    model: 'Pixel 7 Pro',
+    system_language: 'en',
+    net: 'NETWORK_WIFI',
+    region: 'US',
+    timezone,
+    sp_code: '40401',
+  });
+  return { userAgent, clientInfo };
+}
+
+const SUBTITLE_USER_AGENT = 'com.community.oneroom/50020045 (Linux; U; Android 13; en_US; 22101316G; Build/TQ2A.230405.003; Cronet/135.0.7012.3)';
+
+// ─── Signed header builder ────────────────────────────────────────────────────
+
+function buildSignedHeaders(method, url, accept = 'application/json', contentType = 'application/json', body = null, includePlayMode = false, authToken = null) {
+  const ts = Date.now();
+  const { userAgent, clientInfo } = generateClientInfo();
+  const headers = {
+    'User-Agent':      userAgent,
+    'Accept':          accept,
+    'Content-Type':    contentType,
+    'Connection':      'keep-alive',
+    'X-Client-Token':  generateXClientToken(ts),
+    'x-tr-signature':  generateXTrSignature(method, accept, contentType, url, body, false, ts),
+    'X-Client-Info':   clientInfo,
+    'X-Client-Status': '0',
+  };
+  if (authToken)      headers['Authorization'] = `Bearer ${authToken}`;
+  if (includePlayMode) headers['X-Play-Mode'] = '2';
+  return headers;
+}
+
+// ─── Host-pool HTTP helper ────────────────────────────────────────────────────
+
+async function apiRequest(path, { method = 'GET', params = {}, json = null, includePlayMode = false } = {}) {
+  const qs = new URLSearchParams(params).toString();
+  const pathAndQuery = qs ? `${path}?${qs}` : path;
+  const body = json != null ? JSON.stringify(json) : null;
+  const contentType = json != null ? 'application/json; charset=utf-8' : 'application/json';
+
+  let lastErr = null;
+  for (const base of HOST_POOL) {
+    const url     = `${base}${pathAndQuery}`;
+    const headers = buildSignedHeaders(method, url, 'application/json', contentType, body, includePlayMode);
+
+    try {
+      const res = await fetch(url, {
+        method,
+        headers,
+        body: body ?? undefined,
+      });
+
+      if (!RETRY_STATUS_CODES.has(res.status)) {
+        const data = await res.json();
+        if (data.code !== 0 && data.code !== undefined) {
+          throw new Error(`API error code ${data.code}: ${data.message}`);
+        }
+        return data.data ?? data;
+      }
+      lastErr = new Error(`HTTP ${res.status} from ${base}`);
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr ?? new Error('All hosts exhausted');
+}
+
+// ─── Action handlers ──────────────────────────────────────────────────────────
+
+async function handleSearch(q, type) {
+  // type: 'movie' → subjectType 1, 'tv' → 2
+  const subjectType = type === 'tv' ? 2 : 1;
+
+  // Generate alternative query if there are acronyms
+  const queries = [q];
+  const KNOWN_ACRONYMS = new Set(['swat', 'ai', 'et', 'gi', 'og', 'cia', 'fbi', 'usa', 'mcu']);
+  
+  const words = q.trim().split(/\s+/);
+  let hasAcronym = false;
+  const dottedWords = words.map(word => {
+    const cleanWord = word.replace(/[^a-zA-Z]/g, '');
+    const isAcronym = KNOWN_ACRONYMS.has(cleanWord.toLowerCase()) || 
+                      /^[b-df-hj-np-tv-xz]{2,4}$/i.test(cleanWord);
+    if (isAcronym) {
+      hasAcronym = true;
+      const dotted = cleanWord.split('').join('.');
+      return word.replace(cleanWord, dotted);
+    }
+    return word;
+  });
+
+  if (hasAcronym) {
+    queries.push(dottedWords.join(' '));
+  }
+
+  // Fetch all in parallel and catch errors to avoid failing the whole search
+  const results = await Promise.all(
+    queries.map(queryText =>
+      apiRequest(SEARCH_PATH, {
+        method: 'POST',
+        json: { keyword: queryText, page: 1, perPage: 20, subjectType },
+      }).catch(err => {
+        console.error(`[handleSearch] API request failed for query "${queryText}":`, err);
+        return null;
+      })
+    )
+  );
+
+  // Merge and de-duplicate by subjectId
+  const seenIds = new Set();
+  const mergedItems = [];
+
+  for (const data of results) {
+    if (!data || !data.items) continue;
+    for (const item of data.items) {
+      if (item && item.subjectId && !seenIds.has(item.subjectId)) {
+        const titleLower = (item.title ?? '').toLowerCase();
+        const isMarathi = titleLower.includes('marathi');
+        const isDeoolBand = titleLower.includes('deool band') || titleLower.includes('deoolband');
+        const isWorldCup = titleLower.includes('world cup') || titleLower.includes('worldcup');
+        if (isMarathi || isDeoolBand || isWorldCup) continue;
+
+        seenIds.add(item.subjectId);
+        mergedItems.push({
+          subjectId:   item.subjectId,
+          title:       item.title,
+          year:        item.releaseDate?.slice(0, 4),
+          cover:       item.cover?.url,
+          imdb:        item.imdbRatingValue,
+          hasResource: item.hasResource,
+          // Grab first direct download URL from resourceDetectors if present
+          directUrl: item.resourceDetectors?.[0]?.downloadUrl ?? null,
+          resourceId: item.resourceDetectors?.[0]?.resourceId ?? null,
+        });
+      }
+    }
+  }
+
+  return mergedItems;
+}
+
+async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
+  const [page1, page2, page3] = await Promise.all([
+    apiRequest(RESOURCE_PATH, { params: { subjectId, se, ep, page: 1, perPage: 20 }, includePlayMode: false }),
+    apiRequest(RESOURCE_PATH, { params: { subjectId, se, ep, page: 2, perPage: 20 }, includePlayMode: false }),
+    apiRequest(RESOURCE_PATH, { params: { subjectId, se, ep, page: 3, perPage: 20 }, includePlayMode: false }),
+  ]).catch(err => {
+    console.error('[handleResources] parallel fetch error:', err);
+    return [null, null, null];
+  });
+
+  const allItems = [
+    ...(page1?.list ?? []),
+    ...(page2?.list ?? []),
+    ...(page3?.list ?? []),
+  ];
+
+  const seenIds = new Set();
+  const uniqueItems = [];
+  for (const r of allItems) {
+    if (r && r.resourceId && !seenIds.has(r.resourceId)) {
+      seenIds.add(r.resourceId);
+      uniqueItems.push(r);
+    }
+  }
+
+  const list = uniqueItems.map(r => {
+    const exp = Date.now() + 15 * 60 * 1000;
+    const isHevc = (r.codecName || '').toLowerCase().includes('hevc') ||
+                   (r.codecName || '').toLowerCase().includes('h265') ||
+                   (r.resourceLink || '').toLowerCase().includes('/h265/');
+
+    const actionName = isHevc ? 'transcode' : 'video';
+    const token = generateStreamSignature(actionName, r.resourceLink || '', '', exp);
+    const proxyUrl = `${baseUrl}/api/moviebox?action=${actionName}&url=${encodeURIComponent(r.resourceLink || '')}&exp=${exp}&token=${token}`;
+
+    return {
+      resourceId:   r.resourceId,
+      resourceLink: proxyUrl, // Pre-proxied & signed
+      resolution:   r.resolution,
+      codecName:    r.codecName,
+      size:         r.size,
+      se:           r.se,
+      ep:           r.ep,
+      episode:      r.episode,
+      title:        r.title,
+      extCaptions:  (r.extCaptions ?? []).map(c => {
+        const subExp = Date.now() + 15 * 60 * 1000;
+        const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
+        const subProxyUrl = `${baseUrl}/api/moviebox?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
+        return {
+          lan:  c.lan,
+          name: c.lanName || c.lan,
+          url:  subProxyUrl,
+        };
+      }),
+    };
+  });
+
+  return list;
+}
+
+async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0) {
+  const data = await apiRequest(PLAY_INFO_PATH, {
+    params: { subjectId, se, ep },
+    includePlayMode: true,
+  });
+
+  const streams = (data.streams ?? []).map(s => {
+    const format = s.format?.toUpperCase();
+    const actionName = format === 'DASH' ? 'mpd' : format === 'HLS' ? 'hls' : 'video';
+    const exp = Date.now() + 15 * 60 * 1000;
+    const token = generateStreamSignature(actionName, s.url || '', s.signCookie ?? '', exp);
+    const proxyUrl = `${baseUrl}/api/moviebox?action=${actionName}&url=${encodeURIComponent(s.url || '')}` +
+                     (s.signCookie ? `&sign=${encodeURIComponent(s.signCookie)}` : '') +
+                     `&exp=${exp}&token=${token}`;
+
+    return {
+      id:          s.id,
+      format:      s.format,
+      url:         proxyUrl, // Pre-proxied & signed
+      resolutions: s.resolutions,
+      signCookie:  '', // Strip so client never sees it
+      codecName:   s.codecName,
+      duration:    s.duration,
+    };
+  });
+
+  const captions = (data.captions ?? data.extCaptions ?? []).map(c => {
+    const subExp = Date.now() + 15 * 60 * 1000;
+    const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
+    const subProxyUrl = `${baseUrl}/api/moviebox?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
+    return {
+      id:   c.id,
+      lan:  c.lan,
+      name: c.name || c.lanName || c.lan,
+      url:  subProxyUrl,
+    };
+  });
+
+  return { streams, captions, title: data.title };
+}
+
+async function handleCaptions(baseUrl, subjectId, resourceId) {
+  const data = await apiRequest(EXT_CAPTIONS_PATH, {
+    params: { subjectId, resourceId },
+  });
+
+  const captions = (data.extCaptions ?? []).map(c => {
+    const subExp = Date.now() + 15 * 60 * 1000;
+    const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
+    const subProxyUrl = `${baseUrl}/api/moviebox?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
+    return {
+      id:   c.id,
+      lan:  c.lan,
+      name: c.lanName || c.lan,
+      url:  subProxyUrl,
+    };
+  });
+
+  return captions;
+}
+
+// ─── H5 API helpers (no signing needed) ──────────────────────────────────────
+
+async function h5Get(path, params = {}) {
+  const qs = new URLSearchParams(params).toString();
+  const url = qs ? `${H5_BASE}${path}?${qs}` : `${H5_BASE}${path}`;
+  const res = await fetch(url, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
+      'Accept': 'application/json',
+    },
+  });
+  if (!res.ok) throw new Error(`H5 API error ${res.status} for ${path}`);
+  const json = await res.json();
+  if (json.code !== 0) throw new Error(`H5 API code ${json.code}: ${json.message}`);
+  return json.data ?? json;
+}
+
+async function h5Post(path, body) {
+  const url = `${H5_BASE}${path}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'User-Agent': 'Mozilla/5.0',
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`H5 API error ${res.status} for ${path}`);
+  const json = await res.json();
+  if (json.code !== 0) throw new Error(`H5 API code ${json.code}: ${json.message}`);
+  return json.data ?? json;
+}
+
+function processOperatingItem(op) {
+  if (op.banner) {
+    // Banner section
+    const items = (op.banner.items ?? []).filter(i => i.title && !i.title.includes('Communities')).map(item => ({
+      name:       item.title,
+      poster_url: item.image?.url ?? item.subject?.cover?.url ?? null,
+      url:        item.detailPath ? `${MOVIEBOX_BASE_URL}/detail/${item.detailPath}` : null,
+      slug:       item.detailPath ?? null,
+      subjectId:  item.subjectId ?? item.subject?.subjectId ?? null,
+      badge:      item.subject?.corner ?? null,
+      subjectType: item.subjectType ?? item.subject?.subjectType ?? 1,
+      year:       item.subject?.releaseDate ? String(item.subject.releaseDate).slice(0, 4) : null,
+      genres:     item.subject?.genre ? (Array.isArray(item.subject.genre) ? item.subject.genre : item.subject.genre.split(',').map(g => g.trim())) : [],
+      imdb:       item.subject?.imdbRatingValue ?? null,
+    }));
+    const filteredItems = items.filter(m => {
+      const nameLower = (m.name ?? '').toLowerCase();
+      const badgeLower = (m.badge ?? '').toLowerCase();
+      const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
+      const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
+      const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
+      return !isMarathi && !isDeoolBand && !isWorldCup;
+    });
+    return { section: 'Banner', count: filteredItems.length, movies: filteredItems, more_url: null, type: 'BANNER' };
+  }
+
+  const subs = op.subjects ?? [];
+  const title = op.title ?? '';
+  if (!subs.length || !title) return null;
+
+  const movies = subs.map(sub => ({
+    name:       sub.title ?? sub.name ?? '',
+    poster_url: sub.cover?.url ?? sub.thumbnail ?? null,
+    url:        sub.detailPath ? `${MOVIEBOX_BASE_URL}/detail/${sub.detailPath}` : null,
+    slug:       sub.detailPath ?? null,
+    subjectId:  sub.subjectId ?? null,
+    badge:      sub.corner ?? null,
+    imdb:       sub.imdbRatingValue ?? null,
+    year:       sub.releaseDate ? String(sub.releaseDate).slice(0, 4) : null,
+    subjectType: sub.subjectType ?? 1,
+    genres:     sub.genre ? (Array.isArray(sub.genre) ? sub.genre : sub.genre.split(',').map(g => g.trim())) : [],
+  }));
+
+  const filteredMovies = movies.filter(m => {
+    const nameLower = (m.name ?? '').toLowerCase();
+    const badgeLower = (m.badge ?? '').toLowerCase();
+    const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
+    const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
+    const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
+    return !isMarathi && !isDeoolBand && !isWorldCup;
+  });
+
+  return { section: title, count: filteredMovies.length, movies: filteredMovies, more_url: null, type: op.type ?? 'SUBJECTS_MOVIE' };
+}
+
+const serverCache = {
+  home: null,
+  homeTime: 0,
+  tabs: {},
+  details: {},
+};
+const CACHE_TTL_HOME = 5 * 60 * 1000;    // 5 minutes
+const CACHE_TTL_TAB = 5 * 60 * 1000;     // 5 minutes
+const CACHE_TTL_DETAIL = 30 * 60 * 1000; // 30 minutes
+
+async function handleHome() {
+  const now = Date.now();
+  if (serverCache.home && (now - serverCache.homeTime < CACHE_TTL_HOME)) {
+    return serverCache.home;
+  }
+  const data = await h5Get(H5_HOME_PATH, { host: 'moviebox.ph' });
+  const ops = data.operatingList ?? [];
+  const sections = ops.map(processOperatingItem).filter(Boolean);
+  const result = { total_sections: sections.length, sections };
+  serverCache.home = result;
+  serverCache.homeTime = now;
+  return result;
+}
+
+// Map human-readable tab names to numeric IDs (discovered by API enumeration)
+const TAB_ID_MAP = {
+  'home':      0,
+  'all':       0,
+  'movie':     2,
+  'movies':    2,
+  'film':      2,
+  'tv':        5,
+  'tvseries':  5,
+  'series':    5,
+  'tvshow':    5,
+  'animation': 8,
+  'anime':     8,
+};
+
+async function handleTabContent(tabId = '0') {
+  // Resolve named tab → numeric ID
+  const resolved = TAB_ID_MAP[String(tabId).toLowerCase()] ?? Number(tabId) ?? 0;
+  const now = Date.now();
+  const cacheKey = String(resolved);
+  if (serverCache.tabs[cacheKey] && (now - serverCache.tabs[cacheKey].time < CACHE_TTL_TAB)) {
+    return serverCache.tabs[cacheKey].data;
+  }
+
+  // tab-operating requires Android mobile client headers
+  const qs = new URLSearchParams({ page: 1, tabId: resolved }).toString();
+  const pathAndQuery = `${TAB_OPERATING_PATH}?${qs}`;
+  const body = null;
+  const contentType = 'application/json';
+  const accept = 'application/json';
+
+  let lastErr = null;
+  for (const base of HOST_POOL) {
+    const url = `${base}${pathAndQuery}`;
+    const ts = Date.now();
+    const { userAgent, clientInfo } = generateMobileClientInfo();
+    const headers = {
+      'User-Agent':      userAgent,
+      'Accept':          accept,
+      'Content-Type':    contentType,
+      'Connection':      'keep-alive',
+      'X-Client-Token':  generateXClientToken(ts),
+      'x-tr-signature':  generateXTrSignature('GET', accept, contentType, url, body, false, ts),
+      'X-Client-Info':   clientInfo,
+      'X-Client-Status': '0',
+    };
+    try {
+      const res = await fetch(url, { method: 'GET', headers });
+      if (!RETRY_STATUS_CODES.has(res.status)) {
+        const json = await res.json();
+        if (json.code !== 0 && json.code !== undefined) throw new Error(`Tab API code ${json.code}: ${json.message}`);
+        const items = json.data?.items ?? [];
+        const sections = items.map(op => {
+          // Mobile tab-operating uses same structure but slightly different field names
+          if (op.type === 'BANNER') {
+            const bannerItems = (op.banner?.banners ?? []).map(b => ({
+              name:       b.subject?.title ?? b.content ?? '',
+              poster_url: b.image?.url ?? b.subject?.cover?.url ?? null,
+              url:        b.subject?.detailUrl ?? null,
+              slug:       b.deepLink?.split('/detail/')?.pop() ?? null,
+              subjectId:  b.subjectId ?? b.subject?.subjectId ?? null,
+              badge:      b.subject?.corner ?? null,
+              imdb:       b.subject?.imdbRatingValue ?? null,
+              year:       b.subject?.releaseDate ? String(b.subject.releaseDate).slice(0, 4) : null,
+              genres:     b.subject?.genre ?? [],
+              subjectType: b.subject?.subjectType ?? 1,
+            }));
+            const filteredBannerItems = bannerItems.filter(m => {
+              const nameLower = (m.name ?? '').toLowerCase();
+              const badgeLower = (m.badge ?? '').toLowerCase();
+              const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
+              const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
+              const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
+              return !isMarathi && !isDeoolBand && !isWorldCup;
+            });
+            return { section: 'Banner', count: filteredBannerItems.length, movies: filteredBannerItems, more_url: null, type: 'BANNER' };
+          }
+          const subs = op.subjects ?? [];
+          if (!subs.length || !op.title) return null;
+          const movies = subs.map(sub => ({
+            name:       sub.title ?? '',
+            poster_url: sub.cover?.url ?? null,
+            slug:       sub.detailUrl ? sub.detailUrl.toString().split('/detail/')?.pop() : null,
+            subjectId:  sub.subjectId ?? null,
+            badge:      sub.corner ?? null,
+            imdb:       sub.imdbRatingValue ?? null,
+            year:       sub.releaseDate ? String(sub.releaseDate).slice(0, 4) : null,
+            subjectType: sub.subjectType ?? 1,
+            genres:     Array.isArray(sub.genre) ? sub.genre : (sub.genre ?? '').split(',').map(g => g.trim()).filter(Boolean),
+          }));
+          const filteredMovies = movies.filter(m => {
+            const nameLower = (m.name ?? '').toLowerCase();
+            const badgeLower = (m.badge ?? '').toLowerCase();
+            const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
+            const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
+            const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
+            return !isMarathi && !isDeoolBand && !isWorldCup;
+          });
+          return { section: op.title, count: filteredMovies.length, movies: filteredMovies, more_url: null, type: op.type ?? 'SUBJECTS' };
+        }).filter(Boolean);
+        
+        const result = { total_sections: sections.length, sections };
+        serverCache.tabs[cacheKey] = { data: result, time: now };
+        return result;
+      }
+      lastErr = new Error(`HTTP ${res.status} from ${base}`);
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr ?? new Error('All hosts exhausted for tab-operating');
+}
+
+const SUBJECT_GET_PATH = '/wefeed-mobile-bff/subject-api/get';
+
+async function handleDetail(slug, subjectIdParam) {
+  const cacheKey = `${slug || ''}_${subjectIdParam || ''}`;
+  const now = Date.now();
+  if (serverCache.details[cacheKey] && (now - serverCache.details[cacheKey].time < CACHE_TTL_DETAIL)) {
+    return serverCache.details[cacheKey].data;
+  }
+
+  let rawDetail;
+  // Strategy 1: If subjectId is provided directly, use mobile subject-api/get
+  if (subjectIdParam) {
+    try {
+      rawDetail = await apiRequest(SUBJECT_GET_PATH, { params: { subjectId: subjectIdParam } });
+    } catch (e) {
+      // fall through to slug-based lookup
+    }
+  }
+
+  // Strategy 2: Try H5 with host param (some slugs work with it)
+  if (!rawDetail) {
+    try {
+      rawDetail = await h5Get(H5_DETAIL_PATH, { detailPath: slug, host: 'moviebox.ph' });
+    } catch (_) {}
+  }
+
+  // Strategy 3: Search by the human-readable part of the slug (strip trailing ID)
+  if (!rawDetail) {
+    try {
+      const titlePart = slug.replace(/-[a-zA-Z0-9]{8,}$/, '').replace(/-/g, ' ');
+      const results = await handleSearch(titlePart, 'movie');
+      const match = results.find(r => r.subjectId) ?? results[0];
+      if (match?.subjectId) {
+        rawDetail = await apiRequest(SUBJECT_GET_PATH, { params: { subjectId: match.subjectId } });
+      }
+    } catch (_) {}
+  }
+
+  if (!rawDetail) {
+    throw new Error(`Could not load details for '${slug}'. Please go back and try again.`);
+  }
+
+  const result = shapeSubjectDetail(slug, rawDetail);
+  serverCache.details[cacheKey] = { data: result, time: now };
+  return result;
+}
+
+function shapeSubjectDetail(slug, data) {
+  return {
+    slug,
+    subjectId:    data.subjectId ?? null,
+    subjectType:  data.subjectType ?? 1,
+    title:        data.title ?? '',
+    description:  data.description ?? data.introduction ?? '',
+    poster_url:   data.cover?.url ?? data.horizontalCover?.url ?? null,
+    release_date: data.releaseDate ?? null,
+    duration:     data.duration ?? null,
+    genres:       Array.isArray(data.genre)
+                    ? data.genre
+                    : (data.genre ?? '').split(',').map(g => g.trim()).filter(Boolean),
+    country:      data.countryName ?? null,
+    imdb:         data.imdbRatingValue ?? null,
+    badge:        data.corner ?? null,
+    dubs:         (data.dubs ?? []).map(d => ({
+                    subjectId: d.subjectId, langName: d.lanName, langCode: d.lanCode, original: d.original,
+                  })),
+    season_count: data.seNum ?? data.seasonNumbers ?? data.totalSeason ?? null,
+    has_resource: data.hasResource ?? false,
+  };
+}
+
+async function handleSuggest(q) {
+  try {
+    const data = await h5Post(H5_SUGGEST_PATH, { keyword: q, perPage: 10 });
+    const items = data.items ?? [];
+    return items.map(i => i.word).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Proxy a subtitle file (SRT/VTT) from hakunaymatata.com with CORS headers.
+ * Called with ?action=subtitle&url=<encoded subtitle url>
+ */
+async function handleSubtitleProxy(subtitleUrl, res) {
+  try {
+    const parsed = new URL(subtitleUrl);
+    // Allowlist only the known subtitle CDN domains for security
+    const allowed = ['cacdn.hakunaymatata.com', 'pacdn.aoneroom.com'];
+    if (!allowed.some(d => parsed.hostname.endsWith(d))) {
+      res.status(403).json({ ok: false, error: 'Domain not allowed for subtitle proxy.' });
+      return;
+    }
+
+    const upstream = await fetch(subtitleUrl, {
+      headers: {
+        'Referer':     'https://movie-box.co/',
+        'User-Agent':  SUBTITLE_USER_AGENT,
+        'Accept':      '*/*',
+        'Origin':      'https://movie-box.co',
+      },
+    });
+
+    if (!upstream.ok) {
+      res.status(upstream.status).json({ ok: false, error: `Upstream ${upstream.status}` });
+      return;
+    }
+
+    const text = await upstream.text();
+    const isVtt = subtitleUrl.includes('.vtt') || text.trim().startsWith('WEBVTT');
+
+    // Convert SRT → WebVTT if needed
+    let vtt = text;
+    if (!isVtt) {
+      vtt = 'WEBVTT\n\n' + text
+        .replace(/\r\n/g, '\n')
+        .replace(/\r/g, '\n')
+        .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
+    }
+
+    res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.status(200);
+    res._body = vtt;
+    // Use raw response write if available
+    if (typeof res.send === 'function') {
+      res.send(vtt);
+    } else {
+      res.end(vtt);
+    }
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+}
+
+
+// ─── MPD Proxy ────────────────────────────────────────────────────────────────
+// Fetches the DASH manifest and rewrites relative segment URLs to absolute
+// signed URLs so the browser can fetch them without needing CloudFront cookies.
+
+function parseCloudfrontSignCookie(signCookie) {
+  const params = {};
+  if (signCookie) {
+    signCookie.split(';').forEach(part => {
+      const trimmed = part.trim();
+      if (!trimmed) return;
+      const idx = trimmed.indexOf('=');
+      if (idx === -1) return;
+      const key = trimmed.substring(0, idx).trim();
+      const val = trimmed.substring(idx + 1).trim();
+      if (key === 'CloudFront-Policy')       params['Policy']       = val;
+      else if (key === 'CloudFront-Signature')   params['Signature']    = val;
+      else if (key === 'CloudFront-Key-Pair-Id') params['Key-Pair-Id']  = val;
+    });
+  }
+  const qs = Object.entries(params)
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .join('&');
+  return { qs };
+}
+
+async function handleMpdProxy(mpdUrl, signCookie, exp, token, res) {
+  try {
+    const { qs } = parseCloudfrontSignCookie(signCookie);
+
+    // Fetch the MPD with signed params appended as query string
+    let signedMpdUrl = mpdUrl;
+    if (qs) {
+      const sep = mpdUrl.includes('?') ? '&' : '?';
+      signedMpdUrl = `${mpdUrl}${sep}${qs}`;
+    }
+
+    console.log('[MPD Proxy] Fetching from upstream:', signedMpdUrl);
+
+    const upstream = await fetch(signedMpdUrl, {
+      headers: {
+        'Referer':    'https://movie-box.co/',
+        'User-Agent': SUBTITLE_USER_AGENT,
+        'Accept':     '*/*',
+        'Origin':     'https://movie-box.co',
+      },
+    });
+
+    console.log('[MPD Proxy] Upstream status:', upstream.status);
+
+    if (!upstream.ok) {
+      res.status(upstream.status).json({ ok: false, error: `Upstream MPD ${upstream.status}` });
+      return;
+    }
+
+    let xml = await upstream.text();
+    console.log('[MPD Proxy] Got XML, length:', xml.length);
+
+    // Base URL for resolving relative paths
+    const mpdBase = mpdUrl.substring(0, mpdUrl.lastIndexOf('/') + 1);
+
+    // Remove BaseURL tags to force dash.js to use absolute proxy paths
+    xml = xml.replace(/<BaseURL>[^<]+<\/BaseURL>/g, '');
+
+    // Generate signature for segment action (single signature for mpdBase folder)
+    const segToken = generateStreamSignature('segment', mpdBase, signCookie || '', exp);
+
+    // Rewrite SegmentTemplate initialization and media attributes
+    xml = xml.replace(
+      /\b(initialization|media)="([^"]+)"/g,
+      (match, attr, tpl) => {
+        const absUrl = /^https?:\/\//i.test(tpl) ? tpl : `${mpdBase}${tpl}`;
+        const { qs } = parseCloudfrontSignCookie(signCookie);
+        let signedUrl = absUrl;
+        if (qs) {
+          const sep = absUrl.includes('?') ? '&' : '?';
+          signedUrl = `${absUrl}${sep}${qs}`;
+        }
+        // Restore dash.js placeholder patterns and XML escape ampersands
+        signedUrl = signedUrl
+          .replace(/%24Number%24/g, '$Number$')
+          .replace(/%24RepresentationID%24/g, '$RepresentationID$')
+          .replace(/%24Time%24/g, '$Time$')
+          .replace(/%24Bandwidth%24/g, '$Bandwidth$')
+          .replace(/&/g, '&amp;');
+        return `${attr}="${signedUrl}"`;
+      }
+    );
+
+    console.log('[MPD Proxy] Final XML length:', xml.length);
+
+    res.setHeader('Content-Type', 'application/dash+xml; charset=utf-8');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200);
+    if (typeof res.send === 'function') {
+      res.send(xml);
+    } else {
+      res.end(xml);
+    }
+  } catch (e) {
+    console.error('[MPD Proxy] Error:', e);
+    res.status(500).json({ ok: false, error: e.message });
+  }
+}
+
+async function handleHlsProxy(baseUrl, hlsUrl, signCookie, exp, token, res) {
+  try {
+    const { qs } = parseCloudfrontSignCookie(signCookie);
+    let signedHlsUrl = hlsUrl;
+    if (qs) {
+      const sep = hlsUrl.includes('?') ? '&' : '?';
+      signedHlsUrl = `${hlsUrl}${sep}${qs}`;
+    }
+
+    console.log('[HLS Proxy] Fetching from upstream:', signedHlsUrl);
+
+    const upstream = await fetch(signedHlsUrl, {
+      headers: {
+        'Referer':    'https://movie-box.co/',
+        'User-Agent': SUBTITLE_USER_AGENT,
+        'Accept':     '*/*',
+        'Origin':     'https://movie-box.co',
+      },
+    });
+
+    if (!upstream.ok) {
+      res.status(upstream.status).json({ ok: false, error: `Upstream HLS ${upstream.status}` });
+      return;
+    }
+
+    let manifest = await upstream.text();
+    console.log('[HLS Proxy] Got manifest, length:', manifest.length);
+
+    // Base URL for resolving relative paths
+    const hlsBase = hlsUrl.substring(0, hlsUrl.lastIndexOf('/') + 1);
+
+    // Rewrite relative URLs inside the HLS manifest to absolute signed proxy URLs
+    const lines = manifest.split('\n');
+    const rewrittenLines = lines.map(line => {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) return line;
+      
+      // Resolve relative URL to absolute
+      const absUrl = /^https?:\/\//i.test(trimmed) ? trimmed : `${hlsBase}${trimmed}`;
+      
+      const isSubPlaylist = absUrl.toLowerCase().includes('.m3u8');
+      if (isSubPlaylist) {
+        const subToken = generateStreamSignature('hls', absUrl, signCookie || '', exp);
+        return `${baseUrl}/api/cinephile?action=hls&url=${encodeURIComponent(absUrl)}` +
+               (signCookie ? `&sign=${encodeURIComponent(signCookie)}` : '') +
+               `&exp=${exp}&token=${subToken}`;
+      }
+      
+      let signedUrl = absUrl;
+      if (qs) {
+        const sep = absUrl.includes('?') ? '&' : '?';
+        signedUrl = `${absUrl}${sep}${qs}`;
+      }
+      return signedUrl;
+    });
+
+    const finalManifest = rewrittenLines.join('\n');
+
+    res.setHeader('Content-Type', 'application/x-mpegURL; charset=utf-8');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200);
+    if (typeof res.send === 'function') {
+      res.send(finalManifest);
+    } else {
+      res.end(finalManifest);
+    }
+  } catch (e) {
+    console.error('[HLS Proxy] Error:', e);
+    res.status(500).json({ ok: false, error: e.message });
+  }
+}
+
+async function handleSegmentProxy(segmentUrl, signCookie, res) {
+  try {
+    const { qs } = parseCloudfrontSignCookie(signCookie);
+    let signedUrl = segmentUrl;
+    if (qs) {
+      const sep = segmentUrl.includes('?') ? '&' : '?';
+      signedUrl = `${segmentUrl}${sep}${qs}`;
+    }
+
+    res.writeHead(302, {
+      'Location': signedUrl,
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store'
+    });
+    res.end();
+  } catch (e) {
+    console.error('[Segment Proxy] Error:', e);
+    res.status(500).end();
+  }
+}
+
+async function handleVideoProxy(videoUrl, res) {
+  try {
+    res.writeHead(302, {
+      'Location': videoUrl,
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store'
+    });
+    res.end();
+  } catch (e) {
+    console.error('[Video Proxy] Error:', e);
+    if (!res.headersSent) {
+      res.status(500).end();
+    }
+  }
+}
+
+async function handleTranscode(url, req, res) {
+  res.status(500).json({ ok: false, error: 'Real-time transcoding is not supported on this platform.' });
+}
+
+// ─── Vercel handler ───────────────────────────────────────────────────────────
+
+export default async function handler(req, res) {
+  // CORS – allow all origins (this is a streaming helper, not sensitive data)
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Cache-Control', 'no-store');
+
+  const host = req.headers.host || 'cinephile1.vercel.app';
+  const isLocal = host.includes('localhost') || host.includes('127.0.0.1');
+  const proto = req.headers['x-forwarded-proto'] || (isLocal ? 'http' : 'https');
+  const baseUrl = `${proto}://${host}`;
+
+  if (req.method === 'OPTIONS') {
+    return res.status(200).end();
+  }
+
+  // IP-based Rate Limiting
+  const ip = req.headers['x-forwarded-for'] || (req.socket && req.socket.remoteAddress) || (req.connection && req.connection.remoteAddress) || 'unknown';
+  if (isRateLimited(ip)) {
+    console.warn(`[Security] Rate limit exceeded for IP: ${ip}`);
+    return res.status(429).json({ error: 'Too many requests. Please try again later.' });
+  }
+
+  // Bot & Web Crawler Protection
+  const ua = (req.headers['user-agent'] || '').toLowerCase();
+  const isBot = /bot|spider|crawler|scrape|ahrefs|semrush|bytespider|yandex|googlebot|bingbot|duckduckbot|baiduspider|curl|wget|python|node|axios/i.test(ua);
+  if (isBot) {
+    console.warn(`[Security] Blocking bot request from UA: ${ua}`);
+    return res.status(403).json({ error: 'Access denied: Bots and crawlers are not allowed.' });
+  }
+
+  // Security Referrer / Origin Check
+  const origin = req.headers.origin || '';
+  const referer = req.headers.referer || '';
+
+  const isAllowedHost = (urlStr, type) => {
+    if (!urlStr) return true; // Allow empty headers to prevent blocking native browser media requests or direct testing
+    try {
+      const urlWithProto = urlStr.startsWith('http') ? urlStr : `https://${urlStr}`;
+      const parsed = new URL(urlWithProto);
+      const hostname = parsed.hostname;
+      const allowed = (
+        hostname === 'localhost' ||
+        hostname === '127.0.0.1' ||
+        hostname === 'cinephile1.vercel.app' ||
+        hostname.endsWith('.vercel.app') ||
+        hostname.endsWith('.pages.dev') ||
+        hostname === 'cinephile.app' ||
+        hostname.endsWith('.cinephile.app')
+      );
+      return allowed;
+    } catch (e) {
+      console.warn(`[Security] isAllowedHost error parsing ${type}: ${urlStr}`, e);
+      return false;
+    }
+  };
+
+  if (!isAllowedHost(origin, 'origin') || !isAllowedHost(referer, 'referer')) {
+    console.warn(`[Security] Blocked unauthorized request. Origin: ${origin}, Referer: ${referer}`);
+    return res.status(403).json({ error: 'Access Denied: Unauthorized origin or referrer.' });
+  }
+
+  const { action, q, id, type, se, ep, rid, tabId, slug, subjectId: subjectIdParam } = req.query;
+
+  try {
+    let result;
+    switch (action) {
+      case 'home':
+        res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600');
+        result = await handleHome();
+        break;
+
+      case 'tabcontent':
+        res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600');
+        result = await handleTabContent(tabId ?? '0');
+        break;
+
+      case 'detail':
+        res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400');
+        if (!slug && !subjectIdParam) return res.status(400).json({ error: 'Missing slug or subjectId' });
+        result = await handleDetail(slug ?? '', subjectIdParam ?? null);
+        break;
+
+      case 'suggest':
+        res.setHeader('Cache-Control', 'public, max-age=600, s-maxage=1800');
+        if (!q) return res.status(400).json({ error: 'Missing q' });
+        result = await handleSuggest(q);
+        break;
+
+      case 'search':
+        res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=1800');
+        if (!q) return res.status(400).json({ error: 'Missing q' });
+        result = await handleSearch(q, type ?? 'movie');
+        break;
+
+      case 'resources':
+        if (!id) return res.status(400).json({ error: 'Missing id' });
+        result = await handleResources(baseUrl, id, Number(se ?? 0), Number(ep ?? 0));
+        break;
+
+      case 'playinfo':
+        if (!id) return res.status(400).json({ error: 'Missing id' });
+        result = await handlePlayInfo(baseUrl, id, Number(se ?? 0), Number(ep ?? 0));
+        break;
+
+      case 'captions':
+        if (!id || !rid) return res.status(400).json({ error: 'Missing id or rid' });
+        result = await handleCaptions(baseUrl, id, rid);
+        break;
+
+      case 'subtitle': {
+        const { url: subUrl, exp, token } = req.query;
+        if (!subUrl) return res.status(400).json({ error: 'Missing url' });
+        if (!verifyStreamSignature('subtitle', decodeURIComponent(subUrl), '', exp, token)) {
+          return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
+        }
+        await handleSubtitleProxy(decodeURIComponent(subUrl), res);
+        return;
+      }
+
+      case 'mpd': {
+        const { url: mpdUrl, sign, exp, token } = req.query;
+        if (!mpdUrl) return res.status(400).json({ error: 'Missing url' });
+        if (!verifyStreamSignature('mpd', decodeURIComponent(mpdUrl), sign ? decodeURIComponent(sign) : '', exp, token)) {
+          return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
+        }
+        await handleMpdProxy(decodeURIComponent(mpdUrl), sign ? decodeURIComponent(sign) : '', exp, token, res);
+        return;
+      }
+
+      case 'hls': {
+        const { url: hlsUrl, sign, exp, token } = req.query;
+        if (!hlsUrl) return res.status(400).json({ error: 'Missing url' });
+        if (!verifyStreamSignature('hls', decodeURIComponent(hlsUrl), sign ? decodeURIComponent(sign) : '', exp, token)) {
+          return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
+        }
+        await handleHlsProxy(baseUrl, decodeURIComponent(hlsUrl), sign ? decodeURIComponent(sign) : '', exp, token, res);
+        return;
+      }
+
+      case 'segment': {
+        const { url: segUrl, sign, exp, token } = req.query;
+        if (!segUrl) return res.status(400).json({ error: 'Missing url' });
+        if (!verifyStreamSignature('segment', decodeURIComponent(segUrl), sign ? decodeURIComponent(sign) : '', exp, token)) {
+          return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
+        }
+        await handleSegmentProxy(decodeURIComponent(segUrl), sign ? decodeURIComponent(sign) : '', res);
+        return;
+      }
+
+      case 'video': {
+        const { url: videoUrl, exp, token } = req.query;
+        if (!videoUrl) return res.status(400).json({ error: 'Missing url' });
+        if (!verifyStreamSignature('video', decodeURIComponent(videoUrl), '', exp, token)) {
+          return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
+        }
+        await handleVideoProxy(decodeURIComponent(videoUrl), res);
+        return;
+      }
+
+      case 'transcode': {
+        const { url: streamUrl, exp, token } = req.query;
+        if (!streamUrl) return res.status(400).json({ error: 'Missing url' });
+        if (!verifyStreamSignature('transcode', decodeURIComponent(streamUrl), '', exp, token)) {
+          return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
+        }
+        await handleTranscode(decodeURIComponent(streamUrl), req, res);
+        return;
+      }
+
+      default:
+        return res.status(400).json({ error: `Unknown action: ${action}` });
+    }
+
+    return res.status(200).json({ ok: true, data: result });
+  } catch (err) {
+    console.error('[cinephile api]', err);
+    return res.status(500).json({ ok: false, error: err.message });
+  }
+}

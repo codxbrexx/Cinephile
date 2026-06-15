@@ -29,22 +29,22 @@ const clean = (str) => {
 const getRelevanceScore = (title, query) => {
   const t = (title || '').toLowerCase().trim();
   const q = (query || '').toLowerCase().trim();
-  
+
   if (!q) return 0;
-  
+
   // Exact match (after case and trim)
   if (t === q) return 100;
-  
+
   const cleanT = clean(t);
   const cleanQ = clean(q);
-  
+
   // Exact match after cleaning special characters
   if (cleanT === cleanQ) return 95;
-  
+
   // Starts with query
   if (t.startsWith(q)) return 90;
   if (cleanT.startsWith(cleanQ)) return 85;
-  
+
   // Query matches a word boundary (contains as a distinct word/phrase)
   const escapedQ = cleanQ.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
   const wordBoundaryRegex = new RegExp(`\\b${escapedQ}\\b`, 'i');
@@ -52,26 +52,26 @@ const getRelevanceScore = (title, query) => {
     const index = cleanT.indexOf(cleanQ);
     return Math.max(50, 80 - index);
   }
-  
+
   // Substring match anywhere in the string
   if (cleanT.includes(cleanQ)) {
     const index = cleanT.indexOf(cleanQ);
     return Math.max(10, 50 - index);
   }
-  
+
   // Partial matches: check if all/some words in the query are present in the title
   const queryWords = cleanQ.split(' ').filter(Boolean);
   if (queryWords.length > 1) {
     const titleWords = cleanT.split(' ').filter(Boolean);
     const allWordsMatched = queryWords.every(qw => titleWords.includes(qw));
     if (allWordsMatched) return 40;
-    
+
     const matchedCount = queryWords.filter(qw => titleWords.includes(qw)).length;
     if (matchedCount > 0) {
       return 10 + matchedCount;
     }
   }
-  
+
   return 0;
 };
 
@@ -161,7 +161,7 @@ export default function SearchPage() {
           // Interleave results or merge them
           const movieItems = movies.map(item => ({ ...item, subjectType: 1 }));
           const tvItems = tvShows.map(item => ({ ...item, subjectType: 2 }));
-          
+
           // Merge based on relevance / direct order
           const maxLength = Math.max(movieItems.length, tvItems.length);
           for (let i = 0; i < maxLength; i++) {
@@ -178,7 +178,7 @@ export default function SearchPage() {
 
         if (!active) return;
 
-        // Map backend search fields to MovieBoxCard shape, filtering to only playable content and excluding Marathi/World Cup
+        // Map backend search fields to Cinephile Card shape, filtering to only playable content and excluding Marathi/World Cup
         const normalized = items
           .filter(item => {
             if (!item.hasResource) return false;
@@ -280,136 +280,136 @@ export default function SearchPage() {
       <div className="px-4 sm:px-8">
         {/* Search Bar Input */}
         <div className="flex flex-col sm:flex-row gap-4 items-stretch sm:items-center max-w-4xl mb-8">
-        <div className="relative flex-1">
-          <FaSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none" />
-          <input
-            ref={inputRef}
-            type="text"
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-            placeholder="Search movies, TV shows..."
-            className="w-full bg-white/[0.04] border border-white/10 text-white pl-11 pr-10 py-3.5 rounded-xl text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-red-600 focus:border-transparent placeholder-gray-500 transition-all duration-200"
-          />
-          {loading && (
-            <div className="absolute right-10 top-1/2 -translate-y-1/2">
-              <BiLoaderAlt className="w-5 h-5 text-red-500 animate-spin" />
-            </div>
-          )}
-          {query && (
-            <button
-              onClick={clearQuery}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white transition-colors"
-              aria-label="Clear"
-            >
-              <FaTimes />
-            </button>
-          )}
-        </div>
+          <div className="relative flex-1">
+            <FaSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none" />
+            <input
+              ref={inputRef}
+              type="text"
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              placeholder="Search movies, TV shows..."
+              className="w-full bg-white/[0.04] border border-white/10 text-white pl-11 pr-10 py-3.5 rounded-xl text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-red-600 focus:border-transparent placeholder-gray-500 transition-all duration-200"
+            />
+            {loading && (
+              <div className="absolute right-10 top-1/2 -translate-y-1/2">
+                <BiLoaderAlt className="w-5 h-5 text-red-500 animate-spin" />
+              </div>
+            )}
+            {query && (
+              <button
+                onClick={clearQuery}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white transition-colors"
+                aria-label="Clear"
+              >
+                <FaTimes />
+              </button>
+            )}
+          </div>
 
-        {/* Media type filters */}
-        <div className="flex gap-2">
-          {[
-            { label: 'All', value: 'all' },
-            { label: 'Movies', value: 'movie', icon: <BiMoviePlay /> },
-            { label: 'TV Shows', value: 'tv', icon: <BiTv /> }
-          ].map(opt => (
-            <button
-              key={opt.value}
-              onClick={() => setMediaType(opt.value)}
-              className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold border transition-all duration-200
+          {/* Media type filters */}
+          <div className="flex gap-2">
+            {[
+              { label: 'All', value: 'all' },
+              { label: 'Movies', value: 'movie', icon: <BiMoviePlay /> },
+              { label: 'TV Shows', value: 'tv', icon: <BiTv /> }
+            ].map(opt => (
+              <button
+                key={opt.value}
+                onClick={() => setMediaType(opt.value)}
+                className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold border transition-all duration-200
                 ${mediaType === opt.value
-                  ? 'bg-red-600 border-red-500 text-white shadow-lg shadow-red-600/30'
-                  : 'bg-white/[0.04] border-white/10 text-gray-300 hover:border-white/20 hover:text-white'
-                }`}
-            >
-              {opt.icon}
-              {opt.label}
-            </button>
-          ))}
+                    ? 'bg-red-600 border-red-500 text-white shadow-lg shadow-red-600/30'
+                    : 'bg-white/[0.04] border-white/10 text-gray-300 hover:border-white/20 hover:text-white'
+                  }`}
+              >
+                {opt.icon}
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
 
-      {error && <p className="text-red-500 text-sm mb-6">{error}</p>}
+        {error && <p className="text-red-500 text-sm mb-6">{error}</p>}
 
-      {/* Recommendations & Results Grid */}
-      <AnimatePresence mode="wait">
-        {!isSearching ? (
-          <motion.div
-            key="recommendations"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.2 }}
-          >
-            <div className="flex items-center gap-2 mb-4">
-              <FaFire className="text-red-500" />
-              <h2 className="text-lg font-black tracking-tight text-white">Trending Recommendations</h2>
-            </div>
-            {homeLoading ? (
-              <div className={GRID_CLASSES}>
-                {Array.from({ length: 7 }).map((_, i) => (
-                  <div key={i} className="aspect-[2/3] rounded-xl bg-white/5 animate-pulse" />
-                ))}
+        {/* Recommendations & Results Grid */}
+        <AnimatePresence mode="wait">
+          {!isSearching ? (
+            <motion.div
+              key="recommendations"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.2 }}
+            >
+              <div className="flex items-center gap-2 mb-4">
+                <FaFire className="text-red-500" />
+                <h2 className="text-lg font-black tracking-tight text-white">Trending Recommendations</h2>
               </div>
-            ) : (
-              <div className={GRID_CLASSES}>
-                {trendingRecommendations.map((movie, index) => (
-                  <div
-                    key={movie.subjectId || index}
-                    className="animate-fadeInUp"
-                    style={{
-                      animationDelay: `${Math.min(index, 14) * 40}ms`,
-                      animationFillMode: 'both',
-                    }}
-                  >
-                    <CinephileCard movie={movie} onClick={() => handleMovieClick(movie)} />
-                  </div>
-                ))}
+              {homeLoading ? (
+                <div className={GRID_CLASSES}>
+                  {Array.from({ length: 7 }).map((_, i) => (
+                    <div key={i} className="aspect-[2/3] rounded-xl bg-white/5 animate-pulse" />
+                  ))}
+                </div>
+              ) : (
+                <div className={GRID_CLASSES}>
+                  {trendingRecommendations.map((movie, index) => (
+                    <div
+                      key={movie.subjectId || index}
+                      className="animate-fadeInUp"
+                      style={{
+                        animationDelay: `${Math.min(index, 14) * 40}ms`,
+                        animationFillMode: 'both',
+                      }}
+                    >
+                      <CinephileCard movie={movie} onClick={() => handleMovieClick(movie)} />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </motion.div>
+          ) : (
+            <motion.div
+              key="results"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.2 }}
+            >
+              <div className="flex items-center gap-2 mb-4">
+                <span className="w-1 h-5 bg-red-600 rounded-full inline-block" />
+                <h2 className="text-lg font-black tracking-tight text-white">
+                  Search Results for <span className="text-red-500">"{debouncedQuery}"</span>
+                </h2>
               </div>
-            )}
-          </motion.div>
-        ) : (
-          <motion.div
-            key="results"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.2 }}
-          >
-            <div className="flex items-center gap-2 mb-4">
-              <span className="w-1 h-5 bg-red-600 rounded-full inline-block" />
-              <h2 className="text-lg font-black tracking-tight text-white">
-                Search Results for <span className="text-red-500">"{debouncedQuery}"</span>
-              </h2>
-            </div>
 
-            {loading && results.length === 0 ? (
-              <div className={GRID_CLASSES}>
-                {Array.from({ length: 7 }).map((_, i) => (
-                  <div key={i} className="aspect-[2/3] rounded-xl bg-white/5 animate-pulse" />
-                ))}
-              </div>
-            ) : results.length === 0 ? (
-              <p className="text-gray-500 text-sm mt-8">No movies or TV shows found matching "{debouncedQuery}".</p>
-            ) : (
-              <div className={GRID_CLASSES}>
-                {results.map((movie, index) => (
-                  <div
-                    key={movie.subjectId || index}
-                    className="animate-fadeInUp"
-                    style={{
-                      animationDelay: `${Math.min(index, 14) * 40}ms`,
-                      animationFillMode: 'both',
-                    }}
-                  >
-                    <CinephileCard movie={movie} onClick={() => handleMovieClick(movie)} />
-                  </div>
-                ))}
-              </div>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+              {loading && results.length === 0 ? (
+                <div className={GRID_CLASSES}>
+                  {Array.from({ length: 7 }).map((_, i) => (
+                    <div key={i} className="aspect-[2/3] rounded-xl bg-white/5 animate-pulse" />
+                  ))}
+                </div>
+              ) : results.length === 0 ? (
+                <p className="text-gray-500 text-sm mt-8">No movies or TV shows found matching "{debouncedQuery}".</p>
+              ) : (
+                <div className={GRID_CLASSES}>
+                  {results.map((movie, index) => (
+                    <div
+                      key={movie.subjectId || index}
+                      className="animate-fadeInUp"
+                      style={{
+                        animationDelay: `${Math.min(index, 14) * 40}ms`,
+                        animationFillMode: 'both',
+                      }}
+                    >
+                      <CinephileCard movie={movie} onClick={() => handleMovieClick(movie)} />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </motion.div>
   );

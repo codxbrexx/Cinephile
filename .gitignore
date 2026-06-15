@@ -29,8 +29,6 @@ dist-ssr
 .env*
 
 # Temporary/scratch files and local API repos
-Moviebox-API/
-moviebox-api/
 cinephile-api/
 temp-sdk-inspect/
 artifacts/

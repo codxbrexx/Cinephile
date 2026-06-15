@@ -72,7 +72,7 @@ function verifyStreamSignature(action, url, sign, exp, token) {
   return verified;
 }
 
-// ─── Constants (sourced from moviebox_api v3/constants.py + v3/urls.py) ──────
+// ─── Constants (sourced from cinephile_api v3/constants.py + v3/urls.py) ──────
 
 const HOST_POOL = [
   'https://api.inmoviebox.com',
@@ -84,22 +84,22 @@ const HOST_POOL = [
 
 // Base64-encoded HMAC-MD5 secret keys (from library source)
 const SECRET_KEY_DEFAULT = '76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O';
-const SECRET_KEY_ALT     = 'Xqn2nnO41/L92o1iuXhSLHTbXvY4Z5ZZ62m8mSLA';
+const SECRET_KEY_ALT = 'Xqn2nnO41/L92o1iuXhSLHTbXvY4Z5ZZ62m8mSLA';
 
-const SEARCH_PATH         = '/wefeed-mobile-bff/subject-api/search';
-const RESOURCE_PATH       = '/wefeed-mobile-bff/subject-api/resource';
-const PLAY_INFO_PATH      = '/wefeed-mobile-bff/subject-api/play-info';
-const EXT_CAPTIONS_PATH   = '/wefeed-mobile-bff/subject-api/get-ext-captions';
-const TAB_OPERATING_PATH  = '/wefeed-mobile-bff/tab-operating';
+const SEARCH_PATH = '/wefeed-mobile-bff/subject-api/search';
+const RESOURCE_PATH = '/wefeed-mobile-bff/subject-api/resource';
+const PLAY_INFO_PATH = '/wefeed-mobile-bff/subject-api/play-info';
+const EXT_CAPTIONS_PATH = '/wefeed-mobile-bff/subject-api/get-ext-captions';
+const TAB_OPERATING_PATH = '/wefeed-mobile-bff/tab-operating';
 
-const H5_BASE             = 'https://h5-api.aoneroom.com';
-const H5_HOME_PATH        = '/wefeed-h5api-bff/home';
-const H5_SUGGEST_PATH     = '/wefeed-h5api-bff/subject/search-suggest';
-const H5_DETAIL_PATH      = '/wefeed-h5api-bff/page-api/subject/detail';
+const H5_BASE = 'https://h5-api.aoneroom.com';
+const H5_HOME_PATH = '/wefeed-h5api-bff/home';
+const H5_SUGGEST_PATH = '/wefeed-h5api-bff/subject/search-suggest';
+const H5_DETAIL_PATH = '/wefeed-h5api-bff/page-api/subject/detail';
 
-const MOVIEBOX_BASE_URL   = 'https://moviebox.ph';
+const MOVIEBOX_BASE_URL = 'https://moviebox.ph';
 
-const RETRY_STATUS_CODES  = new Set([403, 407, 429, 500, 502, 503, 504]);
+const RETRY_STATUS_CODES = new Set([403, 407, 429, 500, 502, 503, 504]);
 
 // ─── Crypto helpers (ported from v3/crypto.py) ───────────────────────────────
 
@@ -118,32 +118,32 @@ function b64Encode(data) {
 }
 
 function generateXClientToken(tsMs) {
-  const ts       = String(tsMs ?? Date.now());
+  const ts = String(tsMs ?? Date.now());
   const reversed = ts.split('').reverse().join('');
-  const hash     = md5Hex(reversed);
+  const hash = md5Hex(reversed);
   return `${ts},${hash}`;
 }
 
 function sortedQueryString(url) {
-  const u   = new URL(url, 'https://placeholder.invalid');
-  const qs  = u.searchParams;
+  const u = new URL(url, 'https://placeholder.invalid');
+  const qs = u.searchParams;
   const keys = [...new Set(qs.keys())].sort();
   return keys.flatMap(k => qs.getAll(k).map(v => `${k}=${v}`)).join('&');
 }
 
 function buildCanonicalString(method, accept, contentType, url, body, tsMs) {
-  const u         = new URL(url, 'https://placeholder.invalid');
-  const path      = u.pathname || '';
-  const query     = sortedQueryString(url);
+  const u = new URL(url, 'https://placeholder.invalid');
+  const path = u.pathname || '';
+  const query = sortedQueryString(url);
   const canonical = query ? `${path}?${query}` : path;
 
-  let bodyHash   = '';
+  let bodyHash = '';
   let bodyLength = '';
   if (body != null) {
-    const bytes  = Buffer.from(body, 'utf8');
-    const trunc  = bytes.subarray(0, 102_400);
-    bodyHash     = md5Hex(trunc);
-    bodyLength   = String(bytes.length);
+    const bytes = Buffer.from(body, 'utf8');
+    const trunc = bytes.subarray(0, 102_400);
+    bodyHash = md5Hex(trunc);
+    bodyLength = String(bytes.length);
   }
 
   return [
@@ -158,12 +158,12 @@ function buildCanonicalString(method, accept, contentType, url, body, tsMs) {
 }
 
 function generateXTrSignature(method, accept, contentType, url, body = null, useAlt = false, tsMs) {
-  const ts        = tsMs ?? Date.now();
+  const ts = tsMs ?? Date.now();
   const canonical = buildCanonicalString(method, accept, contentType, url, body, ts);
   const secretB64 = useAlt ? SECRET_KEY_ALT : SECRET_KEY_DEFAULT;
-  const secret    = b64Decode(secretB64);
-  const mac       = crypto.createHmac('md5', secret).update(canonical, 'utf8').digest();
-  const sigB64    = b64Encode(mac);
+  const secret = b64Decode(secretB64);
+  const mac = crypto.createHmac('md5', secret).update(canonical, 'utf8').digest();
+  const sigB64 = b64Encode(mac);
   return `${ts}|2|${sigB64}`;
 }
 
@@ -173,9 +173,9 @@ function randomChoice(arr) { return arr[Math.floor(Math.random() * arr.length)];
 function randomHex(len) { return [...Array(len)].map(() => Math.floor(Math.random() * 16).toString(16)).join(''); }
 
 function generateClientInfo() {
-  const timezones    = ['Asia/Kolkata', 'Asia/Shanghai', 'America/New_York', 'Europe/London'];
-  const timezone    = randomChoice(timezones);
-  const deviceId    = randomHex(32);
+  const timezones = ['Asia/Kolkata', 'Asia/Shanghai', 'America/New_York', 'Europe/London'];
+  const timezone = randomChoice(timezones);
+  const deviceId = randomHex(32);
 
   // Web client info (for streaming endpoints)
   const userAgent = 'com.community.oneroom/50020045 (Linux; U; Android 13; en_US; 22101316G; Build/TQ2A.230405.003; Cronet/135.0.7012.3)';
@@ -204,8 +204,8 @@ function generateClientInfo() {
 function generateMobileClientInfo() {
   // Android mobile client info (required for tab-operating API)
   const timezones = ['Asia/Kolkata', 'Asia/Shanghai', 'America/New_York', 'Europe/London'];
-  const timezone  = randomChoice(timezones);
-  const deviceId  = randomHex(32);
+  const timezone = randomChoice(timezones);
+  const deviceId = randomHex(32);
   const userAgent = 'com.community.oneroom/50020045 (Linux; U; Android 13; en_US; 22101316G; Build/TQ2A.230405.003; Cronet/135.0.7012.3)';
   const clientInfo = JSON.stringify({
     package_name: 'com.community.oneroom',
@@ -236,16 +236,16 @@ function buildSignedHeaders(method, url, accept = 'application/json', contentTyp
   const ts = Date.now();
   const { userAgent, clientInfo } = generateClientInfo();
   const headers = {
-    'User-Agent':      userAgent,
-    'Accept':          accept,
-    'Content-Type':    contentType,
-    'Connection':      'keep-alive',
-    'X-Client-Token':  generateXClientToken(ts),
-    'x-tr-signature':  generateXTrSignature(method, accept, contentType, url, body, false, ts),
-    'X-Client-Info':   clientInfo,
+    'User-Agent': userAgent,
+    'Accept': accept,
+    'Content-Type': contentType,
+    'Connection': 'keep-alive',
+    'X-Client-Token': generateXClientToken(ts),
+    'x-tr-signature': generateXTrSignature(method, accept, contentType, url, body, false, ts),
+    'X-Client-Info': clientInfo,
     'X-Client-Status': '0',
   };
-  if (authToken)      headers['Authorization'] = `Bearer ${authToken}`;
+  if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
   if (includePlayMode) headers['X-Play-Mode'] = '2';
   return headers;
 }
@@ -260,7 +260,7 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
 
   let lastErr = null;
   for (const base of HOST_POOL) {
-    const url     = `${base}${pathAndQuery}`;
+    const url = `${base}${pathAndQuery}`;
     const headers = buildSignedHeaders(method, url, 'application/json', contentType, body, includePlayMode);
 
     try {
@@ -294,13 +294,13 @@ async function handleSearch(q, type) {
   // Generate alternative query if there are acronyms
   const queries = [q];
   const KNOWN_ACRONYMS = new Set(['swat', 'ai', 'et', 'gi', 'og', 'cia', 'fbi', 'usa', 'mcu']);
-  
+
   const words = q.trim().split(/\s+/);
   let hasAcronym = false;
   const dottedWords = words.map(word => {
     const cleanWord = word.replace(/[^a-zA-Z]/g, '');
-    const isAcronym = KNOWN_ACRONYMS.has(cleanWord.toLowerCase()) || 
-                      /^[b-df-hj-np-tv-xz]{2,4}$/i.test(cleanWord);
+    const isAcronym = KNOWN_ACRONYMS.has(cleanWord.toLowerCase()) ||
+      /^[b-df-hj-np-tv-xz]{2,4}$/i.test(cleanWord);
     if (isAcronym) {
       hasAcronym = true;
       const dotted = cleanWord.split('').join('.');
@@ -342,11 +342,11 @@ async function handleSearch(q, type) {
 
         seenIds.add(item.subjectId);
         mergedItems.push({
-          subjectId:   item.subjectId,
-          title:       item.title,
-          year:        item.releaseDate?.slice(0, 4),
-          cover:       item.cover?.url,
-          imdb:        item.imdbRatingValue,
+          subjectId: item.subjectId,
+          title: item.title,
+          year: item.releaseDate?.slice(0, 4),
+          cover: item.cover?.url,
+          imdb: item.imdbRatingValue,
           hasResource: item.hasResource,
           // Grab first direct download URL from resourceDetectors if present
           directUrl: item.resourceDetectors?.[0]?.downloadUrl ?? null,
@@ -387,31 +387,31 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
   const list = uniqueItems.map(r => {
     const exp = Date.now() + 15 * 60 * 1000;
     const isHevc = (r.codecName || '').toLowerCase().includes('hevc') ||
-                   (r.codecName || '').toLowerCase().includes('h265') ||
-                   (r.resourceLink || '').toLowerCase().includes('/h265/');
+      (r.codecName || '').toLowerCase().includes('h265') ||
+      (r.resourceLink || '').toLowerCase().includes('/h265/');
 
     const actionName = isHevc ? 'transcode' : 'video';
     const token = generateStreamSignature(actionName, r.resourceLink || '', '', exp);
     const proxyUrl = `${baseUrl}/api/cinephile?action=${actionName}&url=${encodeURIComponent(r.resourceLink || '')}&exp=${exp}&token=${token}`;
 
     return {
-      resourceId:   r.resourceId,
+      resourceId: r.resourceId,
       resourceLink: proxyUrl, // Pre-proxied & signed
-      resolution:   r.resolution,
-      codecName:    r.codecName,
-      size:         r.size,
-      se:           r.se,
-      ep:           r.ep,
-      episode:      r.episode,
-      title:        r.title,
-      extCaptions:  (r.extCaptions ?? []).map(c => {
+      resolution: r.resolution,
+      codecName: r.codecName,
+      size: r.size,
+      se: r.se,
+      ep: r.ep,
+      episode: r.episode,
+      title: r.title,
+      extCaptions: (r.extCaptions ?? []).map(c => {
         const subExp = Date.now() + 15 * 60 * 1000;
         const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
         const subProxyUrl = `${baseUrl}/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
         return {
-          lan:  c.lan,
+          lan: c.lan,
           name: c.lanName || c.lan,
-          url:  subProxyUrl,
+          url: subProxyUrl,
         };
       }),
     };
@@ -432,17 +432,17 @@ async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0) {
     const exp = Date.now() + 15 * 60 * 1000;
     const token = generateStreamSignature(actionName, s.url || '', s.signCookie ?? '', exp);
     const proxyUrl = `${baseUrl}/api/cinephile?action=${actionName}&url=${encodeURIComponent(s.url || '')}` +
-                     (s.signCookie ? `&sign=${encodeURIComponent(s.signCookie)}` : '') +
-                     `&exp=${exp}&token=${token}`;
+      (s.signCookie ? `&sign=${encodeURIComponent(s.signCookie)}` : '') +
+      `&exp=${exp}&token=${token}`;
 
     return {
-      id:          s.id,
-      format:      s.format,
-      url:         proxyUrl, // Pre-proxied & signed
+      id: s.id,
+      format: s.format,
+      url: proxyUrl, // Pre-proxied & signed
       resolutions: s.resolutions,
-      signCookie:  '', // Strip so client never sees it
-      codecName:   s.codecName,
-      duration:    s.duration,
+      signCookie: '', // Strip so client never sees it
+      codecName: s.codecName,
+      duration: s.duration,
     };
   });
 
@@ -451,10 +451,10 @@ async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0) {
     const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
     const subProxyUrl = `${baseUrl}/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
     return {
-      id:   c.id,
-      lan:  c.lan,
+      id: c.id,
+      lan: c.lan,
       name: c.name || c.lanName || c.lan,
-      url:  subProxyUrl,
+      url: subProxyUrl,
     };
   });
 
@@ -471,10 +471,10 @@ async function handleCaptions(baseUrl, subjectId, resourceId) {
     const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
     const subProxyUrl = `${baseUrl}/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
     return {
-      id:   c.id,
-      lan:  c.lan,
+      id: c.id,
+      lan: c.lan,
       name: c.lanName || c.lan,
-      url:  subProxyUrl,
+      url: subProxyUrl,
     };
   });
 
@@ -519,16 +519,16 @@ function processOperatingItem(op) {
   if (op.banner) {
     // Banner section
     const items = (op.banner.items ?? []).filter(i => i.title && !i.title.includes('Communities')).map(item => ({
-      name:       item.title,
+      name: item.title,
       poster_url: item.image?.url ?? item.subject?.cover?.url ?? null,
-      url:        item.detailPath ? `${MOVIEBOX_BASE_URL}/detail/${item.detailPath}` : null,
-      slug:       item.detailPath ?? null,
-      subjectId:  item.subjectId ?? item.subject?.subjectId ?? null,
-      badge:      item.subject?.corner ?? null,
+      url: item.detailPath ? `${MOVIEBOX_BASE_URL}/detail/${item.detailPath}` : null,
+      slug: item.detailPath ?? null,
+      subjectId: item.subjectId ?? item.subject?.subjectId ?? null,
+      badge: item.subject?.corner ?? null,
       subjectType: item.subjectType ?? item.subject?.subjectType ?? 1,
-      year:       item.subject?.releaseDate ? String(item.subject.releaseDate).slice(0, 4) : null,
-      genres:     item.subject?.genre ? (Array.isArray(item.subject.genre) ? item.subject.genre : item.subject.genre.split(',').map(g => g.trim())) : [],
-      imdb:       item.subject?.imdbRatingValue ?? null,
+      year: item.subject?.releaseDate ? String(item.subject.releaseDate).slice(0, 4) : null,
+      genres: item.subject?.genre ? (Array.isArray(item.subject.genre) ? item.subject.genre : item.subject.genre.split(',').map(g => g.trim())) : [],
+      imdb: item.subject?.imdbRatingValue ?? null,
     }));
     const filteredItems = items.filter(m => {
       const nameLower = (m.name ?? '').toLowerCase();
@@ -546,16 +546,16 @@ function processOperatingItem(op) {
   if (!subs.length || !title) return null;
 
   const movies = subs.map(sub => ({
-    name:       sub.title ?? sub.name ?? '',
+    name: sub.title ?? sub.name ?? '',
     poster_url: sub.cover?.url ?? sub.thumbnail ?? null,
-    url:        sub.detailPath ? `${MOVIEBOX_BASE_URL}/detail/${sub.detailPath}` : null,
-    slug:       sub.detailPath ?? null,
-    subjectId:  sub.subjectId ?? null,
-    badge:      sub.corner ?? null,
-    imdb:       sub.imdbRatingValue ?? null,
-    year:       sub.releaseDate ? String(sub.releaseDate).slice(0, 4) : null,
+    url: sub.detailPath ? `${MOVIEBOX_BASE_URL}/detail/${sub.detailPath}` : null,
+    slug: sub.detailPath ?? null,
+    subjectId: sub.subjectId ?? null,
+    badge: sub.corner ?? null,
+    imdb: sub.imdbRatingValue ?? null,
+    year: sub.releaseDate ? String(sub.releaseDate).slice(0, 4) : null,
     subjectType: sub.subjectType ?? 1,
-    genres:     sub.genre ? (Array.isArray(sub.genre) ? sub.genre : sub.genre.split(',').map(g => g.trim())) : [],
+    genres: sub.genre ? (Array.isArray(sub.genre) ? sub.genre : sub.genre.split(',').map(g => g.trim())) : [],
   }));
 
   const filteredMovies = movies.filter(m => {
@@ -596,17 +596,17 @@ async function handleHome() {
 
 // Map human-readable tab names to numeric IDs (discovered by API enumeration)
 const TAB_ID_MAP = {
-  'home':      0,
-  'all':       0,
-  'movie':     2,
-  'movies':    2,
-  'film':      2,
-  'tv':        5,
-  'tvseries':  5,
-  'series':    5,
-  'tvshow':    5,
+  'home': 0,
+  'all': 0,
+  'movie': 2,
+  'movies': 2,
+  'film': 2,
+  'tv': 5,
+  'tvseries': 5,
+  'series': 5,
+  'tvshow': 5,
   'animation': 8,
-  'anime':     8,
+  'anime': 8,
 };
 
 async function handleTabContent(tabId = '0') {
@@ -631,13 +631,13 @@ async function handleTabContent(tabId = '0') {
     const ts = Date.now();
     const { userAgent, clientInfo } = generateMobileClientInfo();
     const headers = {
-      'User-Agent':      userAgent,
-      'Accept':          accept,
-      'Content-Type':    contentType,
-      'Connection':      'keep-alive',
-      'X-Client-Token':  generateXClientToken(ts),
-      'x-tr-signature':  generateXTrSignature('GET', accept, contentType, url, body, false, ts),
-      'X-Client-Info':   clientInfo,
+      'User-Agent': userAgent,
+      'Accept': accept,
+      'Content-Type': contentType,
+      'Connection': 'keep-alive',
+      'X-Client-Token': generateXClientToken(ts),
+      'x-tr-signature': generateXTrSignature('GET', accept, contentType, url, body, false, ts),
+      'X-Client-Info': clientInfo,
       'X-Client-Status': '0',
     };
     try {
@@ -650,15 +650,15 @@ async function handleTabContent(tabId = '0') {
           // Mobile tab-operating uses same structure but slightly different field names
           if (op.type === 'BANNER') {
             const bannerItems = (op.banner?.banners ?? []).map(b => ({
-              name:       b.subject?.title ?? b.content ?? '',
+              name: b.subject?.title ?? b.content ?? '',
               poster_url: b.image?.url ?? b.subject?.cover?.url ?? null,
-              url:        b.subject?.detailUrl ?? null,
-              slug:       b.deepLink?.split('/detail/')?.pop() ?? null,
-              subjectId:  b.subjectId ?? b.subject?.subjectId ?? null,
-              badge:      b.subject?.corner ?? null,
-              imdb:       b.subject?.imdbRatingValue ?? null,
-              year:       b.subject?.releaseDate ? String(b.subject.releaseDate).slice(0, 4) : null,
-              genres:     b.subject?.genre ?? [],
+              url: b.subject?.detailUrl ?? null,
+              slug: b.deepLink?.split('/detail/')?.pop() ?? null,
+              subjectId: b.subjectId ?? b.subject?.subjectId ?? null,
+              badge: b.subject?.corner ?? null,
+              imdb: b.subject?.imdbRatingValue ?? null,
+              year: b.subject?.releaseDate ? String(b.subject.releaseDate).slice(0, 4) : null,
+              genres: b.subject?.genre ?? [],
               subjectType: b.subject?.subjectType ?? 1,
             }));
             const filteredBannerItems = bannerItems.filter(m => {
@@ -674,15 +674,15 @@ async function handleTabContent(tabId = '0') {
           const subs = op.subjects ?? [];
           if (!subs.length || !op.title) return null;
           const movies = subs.map(sub => ({
-            name:       sub.title ?? '',
+            name: sub.title ?? '',
             poster_url: sub.cover?.url ?? null,
-            slug:       sub.detailUrl ? sub.detailUrl.toString().split('/detail/')?.pop() : null,
-            subjectId:  sub.subjectId ?? null,
-            badge:      sub.corner ?? null,
-            imdb:       sub.imdbRatingValue ?? null,
-            year:       sub.releaseDate ? String(sub.releaseDate).slice(0, 4) : null,
+            slug: sub.detailUrl ? sub.detailUrl.toString().split('/detail/')?.pop() : null,
+            subjectId: sub.subjectId ?? null,
+            badge: sub.corner ?? null,
+            imdb: sub.imdbRatingValue ?? null,
+            year: sub.releaseDate ? String(sub.releaseDate).slice(0, 4) : null,
             subjectType: sub.subjectType ?? 1,
-            genres:     Array.isArray(sub.genre) ? sub.genre : (sub.genre ?? '').split(',').map(g => g.trim()).filter(Boolean),
+            genres: Array.isArray(sub.genre) ? sub.genre : (sub.genre ?? '').split(',').map(g => g.trim()).filter(Boolean),
           }));
           const filteredMovies = movies.filter(m => {
             const nameLower = (m.name ?? '').toLowerCase();
@@ -694,7 +694,7 @@ async function handleTabContent(tabId = '0') {
           });
           return { section: op.title, count: filteredMovies.length, movies: filteredMovies, more_url: null, type: op.type ?? 'SUBJECTS' };
         }).filter(Boolean);
-        
+
         const result = { total_sections: sections.length, sections };
         serverCache.tabs[cacheKey] = { data: result, time: now };
         return result;
@@ -730,7 +730,7 @@ async function handleDetail(slug, subjectIdParam) {
   if (!rawDetail) {
     try {
       rawDetail = await h5Get(H5_DETAIL_PATH, { detailPath: slug, host: 'moviebox.ph' });
-    } catch (_) {}
+    } catch (_) { }
   }
 
   // Strategy 3: Search by the human-readable part of the slug (strip trailing ID)
@@ -742,7 +742,7 @@ async function handleDetail(slug, subjectIdParam) {
       if (match?.subjectId) {
         rawDetail = await apiRequest(SUBJECT_GET_PATH, { params: { subjectId: match.subjectId } });
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   if (!rawDetail) {
@@ -757,22 +757,22 @@ async function handleDetail(slug, subjectIdParam) {
 function shapeSubjectDetail(slug, data) {
   return {
     slug,
-    subjectId:    data.subjectId ?? null,
-    subjectType:  data.subjectType ?? 1,
-    title:        data.title ?? '',
-    description:  data.description ?? data.introduction ?? '',
-    poster_url:   data.cover?.url ?? data.horizontalCover?.url ?? null,
+    subjectId: data.subjectId ?? null,
+    subjectType: data.subjectType ?? 1,
+    title: data.title ?? '',
+    description: data.description ?? data.introduction ?? '',
+    poster_url: data.cover?.url ?? data.horizontalCover?.url ?? null,
     release_date: data.releaseDate ?? null,
-    duration:     data.duration ?? null,
-    genres:       Array.isArray(data.genre)
-                    ? data.genre
-                    : (data.genre ?? '').split(',').map(g => g.trim()).filter(Boolean),
-    country:      data.countryName ?? null,
-    imdb:         data.imdbRatingValue ?? null,
-    badge:        data.corner ?? null,
-    dubs:         (data.dubs ?? []).map(d => ({
-                    subjectId: d.subjectId, langName: d.lanName, langCode: d.lanCode, original: d.original,
-                  })),
+    duration: data.duration ?? null,
+    genres: Array.isArray(data.genre)
+      ? data.genre
+      : (data.genre ?? '').split(',').map(g => g.trim()).filter(Boolean),
+    country: data.countryName ?? null,
+    imdb: data.imdbRatingValue ?? null,
+    badge: data.corner ?? null,
+    dubs: (data.dubs ?? []).map(d => ({
+      subjectId: d.subjectId, langName: d.lanName, langCode: d.lanCode, original: d.original,
+    })),
     season_count: data.seNum ?? data.seasonNumbers ?? data.totalSeason ?? null,
     has_resource: data.hasResource ?? false,
   };
@@ -804,10 +804,10 @@ async function handleSubtitleProxy(subtitleUrl, res) {
 
     const upstream = await fetch(subtitleUrl, {
       headers: {
-        'Referer':     'https://movie-box.co/',
-        'User-Agent':  SUBTITLE_USER_AGENT,
-        'Accept':      '*/*',
-        'Origin':      'https://movie-box.co',
+        'Referer': 'https://movie-box.co/',
+        'User-Agent': SUBTITLE_USER_AGENT,
+        'Accept': '*/*',
+        'Origin': 'https://movie-box.co',
       },
     });
 
@@ -858,9 +858,9 @@ function parseCloudfrontSignCookie(signCookie) {
       if (idx === -1) return;
       const key = trimmed.substring(0, idx).trim();
       const val = trimmed.substring(idx + 1).trim();
-      if (key === 'CloudFront-Policy')       params['Policy']       = val;
-      else if (key === 'CloudFront-Signature')   params['Signature']    = val;
-      else if (key === 'CloudFront-Key-Pair-Id') params['Key-Pair-Id']  = val;
+      if (key === 'CloudFront-Policy') params['Policy'] = val;
+      else if (key === 'CloudFront-Signature') params['Signature'] = val;
+      else if (key === 'CloudFront-Key-Pair-Id') params['Key-Pair-Id'] = val;
     });
   }
   const qs = Object.entries(params)
@@ -884,10 +884,10 @@ async function handleMpdProxy(mpdUrl, signCookie, exp, token, res) {
 
     const upstream = await fetch(signedMpdUrl, {
       headers: {
-        'Referer':    'https://movie-box.co/',
+        'Referer': 'https://movie-box.co/',
         'User-Agent': SUBTITLE_USER_AGENT,
-        'Accept':     '*/*',
-        'Origin':     'https://movie-box.co',
+        'Accept': '*/*',
+        'Origin': 'https://movie-box.co',
       },
     });
 
@@ -962,10 +962,10 @@ async function handleHlsProxy(baseUrl, hlsUrl, signCookie, exp, token, res) {
 
     const upstream = await fetch(signedHlsUrl, {
       headers: {
-        'Referer':    'https://movie-box.co/',
+        'Referer': 'https://movie-box.co/',
         'User-Agent': SUBTITLE_USER_AGENT,
-        'Accept':     '*/*',
-        'Origin':     'https://movie-box.co',
+        'Accept': '*/*',
+        'Origin': 'https://movie-box.co',
       },
     });
 
@@ -985,18 +985,18 @@ async function handleHlsProxy(baseUrl, hlsUrl, signCookie, exp, token, res) {
     const rewrittenLines = lines.map(line => {
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith('#')) return line;
-      
+
       // Resolve relative URL to absolute
       const absUrl = /^https?:\/\//i.test(trimmed) ? trimmed : `${hlsBase}${trimmed}`;
-      
+
       const isSubPlaylist = absUrl.toLowerCase().includes('.m3u8');
       if (isSubPlaylist) {
         const subToken = generateStreamSignature('hls', absUrl, signCookie || '', exp);
         return `${baseUrl}/api/cinephile?action=hls&url=${encodeURIComponent(absUrl)}` +
-               (signCookie ? `&sign=${encodeURIComponent(signCookie)}` : '') +
-               `&exp=${exp}&token=${subToken}`;
+          (signCookie ? `&sign=${encodeURIComponent(signCookie)}` : '') +
+          `&exp=${exp}&token=${subToken}`;
       }
-      
+
       let signedUrl = absUrl;
       if (qs) {
         const sep = absUrl.includes('?') ? '&' : '?';
@@ -1100,7 +1100,7 @@ export default async function handler(req, res) {
   const origin = req.headers.origin || '';
   const referer = req.headers.referer || '';
 
-  const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS 
+  const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS
     ? process.env.ALLOWED_ORIGINS.split(',').map(s => s.trim().toLowerCase())
     : [];
 
