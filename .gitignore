@@ -31,8 +31,8 @@ dist-ssr
 # Temporary/scratch files and local API repos
 Moviebox-API/
 moviebox-api/
+cinephile-api/
 temp-sdk-inspect/
 artifacts/
 details_output.json
-scratch_*.js
-scratch_scripts/
+testing/
