@@ -13,7 +13,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { fetchWithCache } from '../utils/cinephileCache';
 
-const API_BASE = (import.meta.env.VITE_API_BASE || '') + '/api/cinephile';
+const API_BASE = (import.meta.env.VITE_API_BASE || (import.meta.env.DEV ? '' : 'https://iammuntazirali-test.hf.space')) + '/api/cinephile';
 
 // Cached value for HEVC support
 let _hevcSupported = null;

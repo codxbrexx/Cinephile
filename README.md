@@ -1,7 +1,8 @@
 ---
-title: test
+title: Cinephile
+emoji: 🎬
 colorFrom: red
-colorTo: slate
+colorTo: gray
 sdk: docker
 app_port: 7860
 pinned: false

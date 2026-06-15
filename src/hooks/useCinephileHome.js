@@ -38,7 +38,7 @@ export function useCinephileHome() {
     if (!data) {
       setLoading(true);
     }
-    const base = import.meta.env.VITE_API_BASE || '';
+    const base = import.meta.env.VITE_API_BASE || (import.meta.env.DEV ? '' : 'https://iammuntazirali-test.hf.space');
     fetch(`${base}/api/cinephile?action=home`)
       .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then(json => {

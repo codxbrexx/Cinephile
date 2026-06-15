@@ -36,7 +36,7 @@ export function useCinephileDetail(slug, subjectId = null) {
     setLoading(true);
     setError(null);
     
-    const base = import.meta.env.VITE_API_BASE || '';
+    const base = import.meta.env.VITE_API_BASE || (import.meta.env.DEV ? '' : 'https://iammuntazirali-test.hf.space');
     let url = `${base}/api/cinephile?action=detail`;
     if (slug) url += `&slug=${encodeURIComponent(slug)}`;
     if (subjectId) url += `&subjectId=${encodeURIComponent(subjectId)}`;
