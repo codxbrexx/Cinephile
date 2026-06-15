@@ -11,7 +11,8 @@ import {
   linkWithCredential,
   EmailAuthProvider,
   sendPasswordResetEmail,
-  updateProfile 
+  updateProfile,
+  sendEmailVerification
 } from 'firebase/auth';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 
@@ -135,7 +136,6 @@ export default function AuthModal({ isOpen, onClose }) {
         saveUserToFirestore({ ...userCredential.user, displayName: name }).catch(console.error);
         
         // Send verification email
-        const { sendEmailVerification } = await import('firebase/auth');
         await sendEmailVerification(userCredential.user);
         
         // We do NOT sign out here so they remain logged in locally.
