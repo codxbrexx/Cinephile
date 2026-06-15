@@ -9,7 +9,7 @@ import { memo, lazy, Suspense, useState, useEffect } from 'react';
 import PropTypes from 'prop-types';
 import { FaExclamationTriangle } from 'react-icons/fa';
 import { HiSparkles } from 'react-icons/hi2';
-import { useMovieBoxStream } from '../../../hooks/useMovieBoxStream';
+import { useCinephileStream } from '../../../hooks/useCinephileStream';
 
 const VideoJsPlayer = lazy(() => import('../../../components/VideoJsPlayer'));
 
@@ -51,7 +51,7 @@ const VideoPlayer = ({ tvId, title, year, season = 1, episode = 1, defaultLang =
     return defaultLang;
   });
 
-  const { loading, error, streamUrl, streamFormat, fallbackUrl, qualities, subtitles, languages, activeLang } = useMovieBoxStream({
+  const { loading, error, streamUrl, streamFormat, fallbackUrl, qualities, subtitles, languages, activeLang } = useCinephileStream({
     title,
     year,
     type:       'tv',

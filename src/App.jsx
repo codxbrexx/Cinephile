@@ -13,13 +13,13 @@ const ResetPasswordPage = lazy(() => import('./pages/Home/ResetPasswordPage'));
 const EmailVerificationPage = lazy(() => import('./pages/Home/EmailVerificationPage'));
 const PersonPage = lazy(() => import('./pages/Home/Person/PersonPage'));
 const AuthActionPage = lazy(() => import('./pages/Home/AuthActionPage'));
-const MovieBoxHomePage = lazy(() => import('./pages/Home/MovieBoxHome/MovieBoxHomePage'));
-const MovieBoxMoviesPage = lazy(() => import('./pages/Home/MovieBoxHome/MovieBoxMoviesPage'));
+const CinephileHomePage = lazy(() => import('./pages/Home/CinephileHome/CinephileHomePage'));
+const CinephileMoviesPage = lazy(() => import('./pages/Home/CinephileHome/CinephileMoviesPage'));
 import { useSecurityHardening } from './hooks/useSecurityHardening';
 
-const MovieBoxTVPage = lazy(() => import('./pages/Home/MovieBoxHome/MovieBoxTVPage'));
-const MovieBoxAnimePage = lazy(() => import('./pages/Home/MovieBoxHome/MovieBoxAnimePage'));
-const MovieBoxDetail = lazy(() => import('./pages/Home/MovieBoxHome/MovieBoxDetail'));
+const CinephileTVPage = lazy(() => import('./pages/Home/CinephileHome/CinephileTVPage'));
+const CinephileAnimePage = lazy(() => import('./pages/Home/CinephileHome/CinephileAnimePage'));
+const CinephileDetail = lazy(() => import('./pages/Home/CinephileHome/CinephileDetail'));
 const TermsOfService = lazy(() => import('./pages/Home/TermsOfService'));
 const DMCAPolicy = lazy(() => import('./pages/Home/DMCAPolicy'));
 import TelegramModal from './components/TelegramModal';
@@ -31,10 +31,10 @@ function App() {
       <TelegramModal />
       <Routes>
         <Route element={<ParentComponent />}>
-          <Route index element={<MovieBoxHomePage />} />
-          <Route path="/movies" element={<MovieBoxMoviesPage />} />
-          <Route path="/series" element={<MovieBoxTVPage />} />
-          <Route path="/anime" element={<MovieBoxAnimePage />} />
+          <Route index element={<CinephileHomePage />} />
+          <Route path="/movies" element={<CinephileMoviesPage />} />
+          <Route path="/series" element={<CinephileTVPage />} />
+          <Route path="/anime" element={<CinephileAnimePage />} />
           <Route path="/movies/watch/:slug" element={<MovieDetails />} />
           <Route path="/series/watch/:slug" element={<TvDetails />} />
           <Route path="/search" element={<SearchPage />} />
@@ -45,13 +45,13 @@ function App() {
           <Route path="/auth-action" element={<AuthActionPage />} />
           <Route path="/terms" element={<TermsOfService />} />
           <Route path="/dmca" element={<DMCAPolicy />} />
-          {/* MovieBox collection routes */}
-          <Route path="/moviebox" element={<MovieBoxHomePage />} />
-          <Route path="/moviebox/movies" element={<MovieBoxMoviesPage />} />
-          <Route path="/moviebox/tv" element={<MovieBoxTVPage />} />
-          <Route path="/moviebox/anime" element={<MovieBoxAnimePage />} />
-          <Route path="/watch/:slug" element={<MovieBoxDetail />} />
-          <Route path="/moviebox/watch/:slug" element={<MovieBoxDetail />} />
+          {/* Cinephile collection routes */}
+          <Route path="/cinephile" element={<CinephileHomePage />} />
+          <Route path="/cinephile/movies" element={<CinephileMoviesPage />} />
+          <Route path="/cinephile/tv" element={<CinephileTVPage />} />
+          <Route path="/cinephile/anime" element={<CinephileAnimePage />} />
+          <Route path="/watch/:slug" element={<CinephileDetail />} />
+          <Route path="/cinephile/watch/:slug" element={<CinephileDetail />} />
           {/* Legacy detail URLs (auto-canonicalized in page components) */}
           <Route path="/movie/:slug" element={<MovieDetails />} />
           <Route path="/tv/:slug" element={<TvDetails />} />

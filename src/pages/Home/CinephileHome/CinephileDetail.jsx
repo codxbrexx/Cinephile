@@ -3,9 +3,9 @@ import { useParams, useNavigate, useSearchParams, useLocation } from 'react-rout
 import { FaPlay, FaStar, FaChevronLeft, FaSpinner } from 'react-icons/fa';
 import { BiCalendar, BiTime, BiGlobe } from 'react-icons/bi';
 import { MdHighQuality } from 'react-icons/md';
-import { useMovieBoxDetail } from '../../../hooks/useMovieBoxDetail';
-import { useMovieBoxStream } from '../../../hooks/useMovieBoxStream';
-import { fetchWithCache } from '../../../utils/movieboxCache';
+import { useCinephileDetail } from '../../../hooks/useCinephileDetail';
+import { useCinephileStream } from '../../../hooks/useCinephileStream';
+import { fetchWithCache } from '../../../utils/cinephileCache';
 import SEO from '../SEO';
 
 const VideoJsPlayer = lazy(() => import('../../../components/VideoJsPlayer'));
@@ -49,7 +49,7 @@ function EmbeddedPlayer({ streamUrl, streamFormat, fallbackUrl, qualities = [], 
 }
 
 // ── Main Detail + Stream Page ─────────────────────────────────────────────────
-export default function MovieBoxDetail() {
+export default function CinephileDetail() {
   const { slug } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -69,7 +69,7 @@ export default function MovieBoxDetail() {
   const stateMovie = location.state?.movie;
 
   const decodedSlug = slug ? decodeURIComponent(slug) : null;
-  const { data: detailApi, loading: detailLoading, error: detailError } = useMovieBoxDetail(decodedSlug, subjectIdFromUrl);
+  const { data: detailApi, loading: detailLoading, error: detailError } = useCinephileDetail(decodedSlug, subjectIdFromUrl);
 
   const detail = detailApi || (stateMovie ? {
     title: stateMovie.name,
@@ -101,8 +101,8 @@ export default function MovieBoxDetail() {
     if (!detail?.subjectId || !isTV) return;
     let active = true;
     setLoadingEpisodes(true);
-    const base = 'https://cinephile1.vercel.app';
-    fetchWithCache(`${base}/api/moviebox?action=resources&id=${detail.subjectId}&se=${season}`, 'session', 10 * 60 * 1000)
+    const base = '';
+    fetchWithCache(`${base}/api/cinephile?action=resources&id=${detail.subjectId}&se=${season}`, 'session', 10 * 60 * 1000)
       .then(json => {
         if (!active) return;
         if (json.ok && Array.isArray(json.data)) {
@@ -139,7 +139,7 @@ export default function MovieBoxDetail() {
     qualities,
     subtitles,
     subjectId,
-  } = useMovieBoxStream({
+  } = useCinephileStream({
     title: detail?.title ?? '',
     year: detail?.release_date ? String(detail.release_date).slice(0, 4) : '',
     type,
@@ -214,7 +214,7 @@ export default function MovieBoxDetail() {
 
   return (
     <div className="min-h-screen bg-[#070b14]">
-      <SEO title={`${title} — Watch on Cinephile`} description={detail.description || `Watch ${title} on Cinephile, powered by MovieBox.`} />
+      <SEO title={`${title} — Watch on Cinephile`} description={detail.description || `Watch ${title} on Cinephile.`} />
 
       {/* Backdrop hero */}
       <div className="relative w-full overflow-hidden" style={{ height: 'clamp(260px, 44vw, 500px)' }}>
@@ -364,7 +364,6 @@ export default function MovieBoxDetail() {
             <p className="text-gray-500 text-[14px] italic">No description available.</p>
           )}
         </div>
-
 
       </div>
     </div>

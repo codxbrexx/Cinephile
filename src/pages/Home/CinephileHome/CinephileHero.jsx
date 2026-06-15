@@ -4,10 +4,10 @@ import { FaPlay, FaStar, FaChevronLeft, FaChevronRight } from 'react-icons/fa';
 import { BiInfoCircle } from 'react-icons/bi';
 
 /**
- * MovieBoxHero — Full-bleed animated banner carousel.
- * Shows the Banner section movies from the MovieBox home API.
+ * CinephileHero — Full-bleed animated banner carousel.
+ * Shows the Banner section movies from the Cinephile home API.
  */
-export default function MovieBoxHero({ movies = [], onWatch, onDetail }) {
+export default function CinephileHero({ movies = [], onWatch, onDetail }) {
   const [current, setCurrent] = useState(0);
   const [direction, setDirection] = useState(1);
   const [paused, setPaused] = useState(false);

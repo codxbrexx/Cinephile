@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react';
 
-const getCacheKey = (tabId) => `cinephile_cache_tab_${tabId}`;
+const CACHE_KEY = 'cinephile_cache_home';
 const CACHE_TTL = 12 * 60 * 60 * 1000; // 12 hours client cache
 
-const getCachedRecord = (tabId) => {
+const getCachedRecord = () => {
   try {
-    const cached = localStorage.getItem(getCacheKey(tabId));
+    const cached = localStorage.getItem(CACHE_KEY);
     return cached ? JSON.parse(cached) : null;
   } catch (e) {
     return null;
@@ -13,11 +13,11 @@ const getCachedRecord = (tabId) => {
 };
 
 /**
- * Fetches a MovieBox tab (Movies / TV / 0=Home) section list with caching.
- * @param {string} tabId - 'Movie', 'TV', 'Animation', '0', etc.
+ * Fetches the Cinephile home feed (Banner + Trending Now + Hot + Cinema etc.)
+ * via /api/cinephile?action=home with caching.
  */
-export function useMovieBoxTab(tabId = '0') {
-  const cachedRecord = getCachedRecord(tabId);
+export function useCinephileHome() {
+  const cachedRecord = getCachedRecord();
   const initialData = cachedRecord ? cachedRecord.data : null;
 
   const [data, setData] = useState(initialData);
@@ -26,9 +26,9 @@ export function useMovieBoxTab(tabId = '0') {
 
   useEffect(() => {
     let cancelled = false;
-    const record = getCachedRecord(tabId);
-    
-    // Check if cache is fresh
+    const record = getCachedRecord();
+
+    // Skip network request if cache is fresh
     if (record && record.timestamp && (Date.now() - record.timestamp < CACHE_TTL)) {
       setData(record.data);
       setLoading(false);
@@ -38,15 +38,14 @@ export function useMovieBoxTab(tabId = '0') {
     if (!data) {
       setLoading(true);
     }
-
-    const base = 'https://cinephile1.vercel.app';
-    fetch(`${base}/api/moviebox?action=tabcontent&tabId=${encodeURIComponent(tabId)}`)
+    const base = '';
+    fetch(`${base}/api/cinephile?action=home`)
       .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then(json => {
         if (cancelled) return;
         const result = json.data ?? json;
         try {
-          localStorage.setItem(getCacheKey(tabId), JSON.stringify({ data: result, timestamp: Date.now() }));
+          localStorage.setItem(CACHE_KEY, JSON.stringify({ data: result, timestamp: Date.now() }));
         } catch (e) {
           // ignore localStorage quota errors
         }
@@ -60,7 +59,7 @@ export function useMovieBoxTab(tabId = '0') {
         if (!cancelled) setLoading(false);
       });
     return () => { cancelled = true; };
-  }, [tabId]);
+  }, []);
 
   return { data, loading, error };
 }

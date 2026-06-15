@@ -1,6 +1,6 @@
 /**
- * /api/moviebox.js  – Vercel serverless edge-compatible proxy for the
- * MovieBox / aoneroom.com streaming API (v3).
+ * /api/cinephile.js  – Vercel serverless edge-compatible proxy for the
+ * Cinephile / aoneroom.com streaming API (v3).
  *
  * Routes (via ?action=…):
  *   home         ?action=home
@@ -107,6 +107,7 @@ function md5Hex(data) {
   return crypto.createHash('md5').update(data).digest('hex');
 }
 
+// Custom polyfill for atob / btoa using Buffer
 function b64Decode(value) {
   const padding = (4 - (value.length % 4)) % 4;
   return Buffer.from(value + '='.repeat(padding), 'base64');
@@ -391,7 +392,7 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
 
     const actionName = isHevc ? 'transcode' : 'video';
     const token = generateStreamSignature(actionName, r.resourceLink || '', '', exp);
-    const proxyUrl = `${baseUrl}/api/moviebox?action=${actionName}&url=${encodeURIComponent(r.resourceLink || '')}&exp=${exp}&token=${token}`;
+    const proxyUrl = `${baseUrl}/api/cinephile?action=${actionName}&url=${encodeURIComponent(r.resourceLink || '')}&exp=${exp}&token=${token}`;
 
     return {
       resourceId:   r.resourceId,
@@ -406,7 +407,7 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
       extCaptions:  (r.extCaptions ?? []).map(c => {
         const subExp = Date.now() + 15 * 60 * 1000;
         const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
-        const subProxyUrl = `${baseUrl}/api/moviebox?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
+        const subProxyUrl = `${baseUrl}/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
         return {
           lan:  c.lan,
           name: c.lanName || c.lan,
@@ -430,7 +431,7 @@ async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0) {
     const actionName = format === 'DASH' ? 'mpd' : format === 'HLS' ? 'hls' : 'video';
     const exp = Date.now() + 15 * 60 * 1000;
     const token = generateStreamSignature(actionName, s.url || '', s.signCookie ?? '', exp);
-    const proxyUrl = `${baseUrl}/api/moviebox?action=${actionName}&url=${encodeURIComponent(s.url || '')}` +
+    const proxyUrl = `${baseUrl}/api/cinephile?action=${actionName}&url=${encodeURIComponent(s.url || '')}` +
                      (s.signCookie ? `&sign=${encodeURIComponent(s.signCookie)}` : '') +
                      `&exp=${exp}&token=${token}`;
 
@@ -448,7 +449,7 @@ async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0) {
   const captions = (data.captions ?? data.extCaptions ?? []).map(c => {
     const subExp = Date.now() + 15 * 60 * 1000;
     const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
-    const subProxyUrl = `${baseUrl}/api/moviebox?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
+    const subProxyUrl = `${baseUrl}/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
     return {
       id:   c.id,
       lan:  c.lan,
@@ -468,7 +469,7 @@ async function handleCaptions(baseUrl, subjectId, resourceId) {
   const captions = (data.extCaptions ?? []).map(c => {
     const subExp = Date.now() + 15 * 60 * 1000;
     const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
-    const subProxyUrl = `${baseUrl}/api/moviebox?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
+    const subProxyUrl = `${baseUrl}/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
     return {
       id:   c.id,
       lan:  c.lan,
@@ -843,7 +844,6 @@ async function handleSubtitleProxy(subtitleUrl, res) {
   }
 }
 
-
 // ─── MPD Proxy ────────────────────────────────────────────────────────────────
 // Fetches the DASH manifest and rewrites relative segment URLs to absolute
 // signed URLs so the browser can fetch them without needing CloudFront cookies.
@@ -992,7 +992,7 @@ async function handleHlsProxy(baseUrl, hlsUrl, signCookie, exp, token, res) {
       const isSubPlaylist = absUrl.toLowerCase().includes('.m3u8');
       if (isSubPlaylist) {
         const subToken = generateStreamSignature('hls', absUrl, signCookie || '', exp);
-        return `${baseUrl}/api/moviebox?action=hls&url=${encodeURIComponent(absUrl)}` +
+        return `${baseUrl}/api/cinephile?action=hls&url=${encodeURIComponent(absUrl)}` +
                (signCookie ? `&sign=${encodeURIComponent(signCookie)}` : '') +
                `&exp=${exp}&token=${subToken}`;
       }
@@ -1066,7 +1066,7 @@ async function handleTranscode(url, req, res) {
 // ─── Vercel handler ───────────────────────────────────────────────────────────
 
 export default async function handler(req, res) {
-  // CORS – allow all origins (this is a streaming helper, not sensitive data)
+  // CORS – allow all origins
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -1101,14 +1101,38 @@ export default async function handler(req, res) {
   const referer = req.headers.referer || '';
 
   const isAllowedHost = (urlStr, type) => {
-    if (!urlStr) return true; // Allow empty headers to prevent blocking native browser media requests or direct testing
+    if (!urlStr) return true; // Allow empty headers
     try {
       const urlWithProto = urlStr.startsWith('http') ? urlStr : `https://${urlStr}`;
       const parsed = new URL(urlWithProto);
       const hostname = parsed.hostname;
-      const allowed = (
+
+      const isLocal = (
         hostname === 'localhost' ||
         hostname === '127.0.0.1' ||
+        hostname === '::1' ||
+        hostname.startsWith('192.168.') ||
+        hostname.startsWith('10.') ||
+        hostname.startsWith('172.16.') ||
+        hostname.startsWith('172.17.') ||
+        hostname.startsWith('172.18.') ||
+        hostname.startsWith('172.19.') ||
+        hostname.startsWith('172.20.') ||
+        hostname.startsWith('172.21.') ||
+        hostname.startsWith('172.22.') ||
+        hostname.startsWith('172.23.') ||
+        hostname.startsWith('172.24.') ||
+        hostname.startsWith('172.25.') ||
+        hostname.startsWith('172.26.') ||
+        hostname.startsWith('172.27.') ||
+        hostname.startsWith('172.28.') ||
+        hostname.startsWith('172.29.') ||
+        hostname.startsWith('172.30.') ||
+        hostname.startsWith('172.31.')
+      );
+
+      const allowed = (
+        isLocal ||
         hostname === 'cinephile1.vercel.app' ||
         hostname.endsWith('.vercel.app') ||
         hostname.endsWith('.pages.dev') ||
@@ -1241,7 +1265,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({ ok: true, data: result });
   } catch (err) {
-    console.error('[moviebox api]', err);
+    console.error('[cinephile api]', err);
     return res.status(500).json({ ok: false, error: err.message });
   }
 }

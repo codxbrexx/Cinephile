@@ -19,7 +19,7 @@ export default defineConfig({
       exclude: [
         /node_modules/,
         /src\/App\.jsx/,
-        /src\/pages\/Home\/MovieBoxHome\/MovieBoxDetail\.jsx/,
+        /src\/pages\/Home\/CinephileHome\/CinephileDetail\.jsx/,
         /src\/pages\/Home\/Movie\/VideoPlayer\.jsx/,
         /src\/pages\/Home\/TV\/VideoPlayer\.jsx/,
         /src\/components\/VideoJsPlayer\.jsx/

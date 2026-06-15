@@ -2,7 +2,7 @@ import React, { useState, memo } from 'react';
 import { FaPlay, FaStar } from 'react-icons/fa';
 import { BiTv, BiMovie } from 'react-icons/bi';
 
-const MovieBoxCard = memo(({ movie, onClick }) => {
+const CinephileCard = memo(({ movie, onClick }) => {
   const [imgLoaded, setImgLoaded] = useState(false);
   const [imgError, setImgError] = useState(false);
 
@@ -107,5 +107,5 @@ const MovieBoxCard = memo(({ movie, onClick }) => {
   );
 });
 
-MovieBoxCard.displayName = 'MovieBoxCard';
-export default MovieBoxCard;
+CinephileCard.displayName = 'CinephileCard';
+export default CinephileCard;

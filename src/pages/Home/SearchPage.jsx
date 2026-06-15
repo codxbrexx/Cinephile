@@ -3,8 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaSearch, FaTimes, FaFire } from 'react-icons/fa';
 import { BiMoviePlay, BiTv, BiLoaderAlt } from 'react-icons/bi';
-import MovieBoxCard from './MovieBoxHome/MovieBoxCard';
-import { useMovieBoxHome } from '../../hooks/useMovieBoxHome';
+import CinephileCard from './CinephileHome/CinephileCard';
+import { useCinephileHome } from '../../hooks/useCinephileHome';
 import SEO from './SEO';
 
 const GRID_CLASSES = 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-3 sm:gap-4 mt-4';
@@ -97,7 +97,7 @@ export default function SearchPage() {
   const [error, setError] = useState(null);
 
   // Fetch home feed for trending recommendations
-  const { data: homeData, loading: homeLoading } = useMovieBoxHome();
+  const { data: homeData, loading: homeLoading } = useCinephileHome();
   const trendingRecommendations = useMemo(() => {
     const trendingSec = homeData?.sections?.find(s => s.section === '🔥Trending Now' || s.section === 'Trending Now' || s.section === 'Hot');
     return trendingSec?.movies?.slice(0, 14) ?? [];
@@ -122,7 +122,7 @@ export default function SearchPage() {
     setSearchParams(params, { replace: true });
   }, [debouncedQuery, searchParams, setSearchParams]);
 
-  // Perform MovieBox Search API calls
+  // Perform Cinephile Search API calls
   useEffect(() => {
     const q = debouncedQuery.trim();
     if (!q) {
@@ -140,8 +140,8 @@ export default function SearchPage() {
       if (searchCache[cacheKey]) {
         return searchCache[cacheKey];
       }
-      const base = 'https://cinephile1.vercel.app';
-      const url = `${base}/api/moviebox?action=search&q=${encodeURIComponent(queryText)}&type=${type}`;
+      const base = '';
+      const url = `${base}/api/cinephile?action=search&q=${encodeURIComponent(queryText)}&type=${type}`;
       const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
@@ -362,7 +362,7 @@ export default function SearchPage() {
                       animationFillMode: 'both',
                     }}
                   >
-                    <MovieBoxCard movie={movie} onClick={() => handleMovieClick(movie)} />
+                    <CinephileCard movie={movie} onClick={() => handleMovieClick(movie)} />
                   </div>
                 ))}
               </div>
@@ -402,7 +402,7 @@ export default function SearchPage() {
                       animationFillMode: 'both',
                     }}
                   >
-                    <MovieBoxCard movie={movie} onClick={() => handleMovieClick(movie)} />
+                    <CinephileCard movie={movie} onClick={() => handleMovieClick(movie)} />
                   </div>
                 ))}
               </div>

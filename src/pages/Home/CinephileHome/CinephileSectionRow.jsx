@@ -1,12 +1,11 @@
 import React, { useRef, useCallback } from 'react';
 import { FaChevronRight, FaChevronLeft } from 'react-icons/fa';
-import MovieBoxCard from './MovieBoxCard';
+import CinephileCard from './CinephileCard';
 
 /**
- * MovieBoxSectionRow — A labelled horizontal scroll row of MovieBoxCard items.
- * Matches the layout of MovieBox.pk curated sections.
+ * CinephileSectionRow — A labelled horizontal scroll row of CinephileCard items.
  */
-export default function MovieBoxSectionRow({ section, movies = [], onMovieClick, icon, isLazy }) {
+export default function CinephileSectionRow({ section, movies = [], onMovieClick, icon, isLazy }) {
   const scrollRef = useRef(null);
 
   const scroll = useCallback((dir) => {
@@ -87,7 +86,7 @@ export default function MovieBoxSectionRow({ section, movies = [], onMovieClick,
               animationFillMode: 'both',
             }}
           >
-            <MovieBoxCard movie={movie} onClick={() => onMovieClick?.(movie)} />
+            <CinephileCard movie={movie} onClick={() => onMovieClick?.(movie)} />
           </div>
         ))}
       </div>

@@ -49,11 +49,11 @@ function ParentComponent() {
     : location.pathname.startsWith('/movie/')       ? 'movies'
     : location.pathname.startsWith('/tv/')          ? 'series'
     : location.pathname.startsWith('/watch/')       ? 'home'
-    : location.pathname === '/moviebox'             ? 'home'
-    : location.pathname.startsWith('/moviebox/movies') ? 'movies'
-    : location.pathname.startsWith('/moviebox/tv')  ? 'series'
-    : location.pathname.startsWith('/moviebox/anime') ? 'anime'
-    : location.pathname.startsWith('/moviebox/')    ? 'home'
+    : location.pathname === '/cinephile'             ? 'home'
+    : location.pathname.startsWith('/cinephile/movies') ? 'movies'
+    : location.pathname.startsWith('/cinephile/tv')  ? 'series'
+    : location.pathname.startsWith('/cinephile/anime') ? 'anime'
+    : location.pathname.startsWith('/cinephile/')    ? 'home'
     : 'home';
 
   const handleScroll = useCallback(() => {
@@ -120,10 +120,10 @@ function ParentComponent() {
 
   const handleNavigation = (page) => {
     window.scrollTo({ top: 0, behavior: 'auto' });
-    if (page === 'home' || page === 'moviebox')             navigate('/');
-    else if (page === 'movies' || page === 'moviebox-movies') navigate('/movies');
-    else if (page === 'series' || page === 'moviebox-tv')     navigate('/series');
-    else if (page === 'anime' || page === 'moviebox-anime')   navigate('/anime');
+    if (page === 'home' || page === 'cinephile')             navigate('/');
+    else if (page === 'movies' || page === 'cinephile-movies') navigate('/movies');
+    else if (page === 'series' || page === 'cinephile-tv')     navigate('/series');
+    else if (page === 'anime' || page === 'cinephile-anime')   navigate('/anime');
     else                                                    navigate(`/${page}`);
   };
 

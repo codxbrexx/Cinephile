@@ -1,8 +1,8 @@
 /**
- * useMovieBoxStream.js
+ * useCinephileStream.js
  *
  * Custom hook that resolves stream URLs + all quality options + subtitles
- * from the MovieBox API via our /api/moviebox serverless proxy.
+ * from the Cinephile API via our /api/cinephile serverless proxy.
  *
  * Strategies:
  *   1. Auto-detect HEVC (H.265) browser compatibility and filter/fallback to H.264
@@ -11,9 +11,9 @@
  *      a given title and expose them as a list so the UI can render a language switcher.
  */
 import { useState, useEffect, useRef } from 'react';
-import { fetchWithCache } from '../utils/movieboxCache';
+import { fetchWithCache } from '../utils/cinephileCache';
 
-const API_BASE = 'https://cinephile1.vercel.app/api/moviebox';
+const API_BASE = '/api/cinephile';
 
 // Cached value for HEVC support
 let _hevcSupported = null;
@@ -211,7 +211,7 @@ function parsePlayInfoResult(playData, hevcSupported) {
                      (s.codecName || '').toLowerCase().includes('h265') ||
                      (s.url || '').toLowerCase().includes('/h265/');
       if (isHevc) {
-        console.warn('[useMovieBoxStream] Filtering out HEVC DASH/HLS stream because browser HEVC support is false.');
+        console.warn('[useCinephileStream] Filtering out HEVC DASH/HLS stream because browser HEVC support is false.');
         return false;
       }
     }
@@ -219,7 +219,7 @@ function parsePlayInfoResult(playData, hevcSupported) {
   });
 
   if (!filteredStreams.length) {
-    console.warn('[useMovieBoxStream] No non-HEVC DASH/HLS streams available.');
+    console.warn('[useCinephileStream] No non-HEVC DASH/HLS streams available.');
     return null;
   }
 
@@ -372,7 +372,7 @@ const getCachedStream = (key) => {
   }
 };
 
-export function useMovieBoxStream({
+export function useCinephileStream({
   title,
   year,
   type = 'movie',
@@ -469,7 +469,7 @@ export function useMovieBoxStream({
         let activeLang = prefLang;
 
         const hevcSupported = isHEVCSupported();
-        console.log(`[useMovieBoxStream] Browser HEVC support: ${hevcSupported}`);
+        console.log(`[useCinephileStream] Browser HEVC support: ${hevcSupported}`);
 
         // ── Step 1: Search & Language candidate discovery (if no direct subjectId) ────────────────
         if (!subjectId) {

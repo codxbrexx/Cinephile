@@ -18,7 +18,7 @@ const getCachedData = (key) => {
   }
 };
 
-export function useMovieBoxDetail(slug, subjectId = null) {
+export function useCinephileDetail(slug, subjectId = null) {
   const cacheKey = slug || subjectId;
   const [data, setData] = useState(() => getCachedData(cacheKey));
   const [loading, setLoading] = useState(!data);
@@ -36,8 +36,8 @@ export function useMovieBoxDetail(slug, subjectId = null) {
     setLoading(true);
     setError(null);
     
-    const base = 'https://cinephile1.vercel.app';
-    let url = `${base}/api/moviebox?action=detail`;
+    const base = '';
+    let url = `${base}/api/cinephile?action=detail`;
     if (slug) url += `&slug=${encodeURIComponent(slug)}`;
     if (subjectId) url += `&subjectId=${encodeURIComponent(subjectId)}`;
 

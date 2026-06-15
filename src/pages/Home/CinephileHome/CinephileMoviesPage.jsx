@@ -1,7 +1,7 @@
 import React, { useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useMovieBoxTab } from '../../../hooks/useMovieBoxTab';
-import MovieBoxSectionRow from './MovieBoxSectionRow';
+import { useCinephileTab } from '../../../hooks/useCinephileTab';
+import CinephileSectionRow from './CinephileSectionRow';
 import { FiFilm } from 'react-icons/fi';
 import SEO from '../SEO';
 
@@ -19,8 +19,8 @@ const SECTION_TITLE_MAP = {
   'Horror': 'Horror Movies',
 };
 
-export default function MovieBoxMoviesPage() {
-  const { data, loading, error } = useMovieBoxTab('2'); // tabId=2 = Movies
+export default function CinephileMoviesPage() {
+  const { data, loading, error } = useCinephileTab('2'); // tabId=2 = Movies
   const navigate = useNavigate();
 
   const filterMovies = (moviesList) => {
@@ -97,7 +97,7 @@ export default function MovieBoxMoviesPage() {
             <p className="text-gray-500 text-center pt-24">No sections found.</p>
           ) : (
             sections.map((sec, idx) => (
-              <MovieBoxSectionRow
+              <CinephileSectionRow
                 key={sec.section}
                 section={SECTION_TITLE_MAP[sec.section] || sec.section}
                 movies={sec.movies}

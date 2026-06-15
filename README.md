@@ -1,6 +1,6 @@
 # Cinephile — Movie & TV Streaming App
 
-A modern movie and TV show streaming discovery app built with **React 18**, **Vite**, and **Tailwind CSS**. Browse trending content, filter by genre, search across titles, and watch directly in-browser — powered by a hybrid architecture of the **TMDB API** and a custom **MovieBox Streaming API** proxy.
+A modern movie and TV show streaming discovery app built with **React 18**, **Vite**, and **Tailwind CSS**. Browse trending content, filter by genre, search across titles, and watch directly in-browser — powered by a hybrid architecture of the **TMDB API** and a custom **Cinephile Streaming API** proxy.
 
 ## Preview
 
@@ -10,7 +10,7 @@ A modern movie and TV show streaming discovery app built with **React 18**, **Vi
 
 ## Features
 
-- **Hybrid API Architecture** — Integrates TMDB API for standard metadata/backdrops, and a direct MovieBox edge proxy for robust, direct-stream media content.
+- **Hybrid API Architecture** — Integrates TMDB API for standard metadata/backdrops, and a direct Cinephile edge proxy for robust, direct-stream media content.
 - **Dedicated Streaming Pages** — Dedicated browse layouts for **Movies**, **TV Shows**, and **Anime** (Anime has its own custom API route and navigation).
 - **Collapsible Sidebar & Unified Header** — Smooth sidebar navigation showing genres and special categories, alongside a unified floating header with integrated live search, watchlist bookmark link, and account actions.
 - **Interactive Video.js Player** — Custom HLS/DASH player (`VideoJsPlayer.jsx`) with quality controls (1080p, 720p, 480p, etc.), dynamic language audio switching, and fallbacks.
@@ -34,7 +34,7 @@ A modern movie and TV show streaming discovery app built with **React 18**, **Vi
 | Animations | [Framer Motion](https://www.framer.com/motion/) |
 | Icons | [react-icons](https://react-icons.github.io/react-icons/) (Boxicons, FontAwesome, Feather) |
 | Backend & DB | [Firebase](https://firebase.google.com/) (Auth, Firestore DB, Hosting) |
-| Data APIs | [TMDB API](https://www.themoviedb.org/documentation/api) & [MovieBox API Proxy](/api/moviebox.js) |
+| Data APIs | [TMDB API](https://www.themoviedb.org/documentation/api) & [Cinephile API Proxy](/api/cinephile.js) |
 | Media Player | Custom [Video.js](https://videojs.com/) player (supporting DASH & HLS) & [vidlink.pro](https://vidlink.pro/) iframe player |
 
 ---
@@ -85,7 +85,7 @@ A modern movie and TV show streaming discovery app built with **React 18**, **Vi
    npm run dev
    ```
 
-Running `npm run dev` starts both the local Vite server (at `http://localhost:5173`) and the mock MovieBox local API server shim (at `http://localhost:3000`) for development.
+Running `npm run dev` starts both the local Vite server (at `http://localhost:5173`) and the mock Cinephile local API server shim (at `http://localhost:3000`) for development.
 
 ---
 
@@ -93,7 +93,7 @@ Running `npm run dev` starts both the local Vite server (at `http://localhost:51
 
 ```text
 api/
-└── moviebox.js                  # Vercel serverless edge-compatible proxy for MovieBox API
+└── cinephile.js                 # Vercel serverless edge-compatible proxy for Cinephile API
 dev-api-server.mjs               # Local development API server shim (port 3000)
 src/
 ├── App.jsx                      # Root router & route definitions
@@ -107,10 +107,10 @@ src/
 ├── context/
 │   └── WatchlistContext.jsx     # Global Watchlist Context
 ├── hooks/
-│   ├── useMovieBoxHome.js       # Hook to fetch the MovieBox homepage layout & sections
-│   ├── useMovieBoxDetail.js     # Hook to fetch detailed info for a single title
-│   ├── useMovieBoxStream.js     # Hook to fetch direct stream resources, formats, & captions
-│   └── useMovieBoxTab.js        # Hook to fetch category tabs (Movies, TV, Anime)
+│   ├── useCinephileHome.js      # Hook to fetch the Cinephile homepage layout & sections
+│   ├── useCinephileDetail.js    # Hook to fetch detailed info for a single title
+│   ├── useCinephileStream.js    # Hook to fetch direct stream resources, formats, & captions
+│   └── useCinephileTab.js       # Hook to fetch category tabs (Movies, TV, Anime)
 ├── utils/
 │   └── continueWatching.js      # Utility logic for Continue Watching syncing
 └── pages/Home/
@@ -126,15 +126,15 @@ src/
     ├── SEO.jsx                  # Dynamic HTML meta tags helper
     ├── Fetcher.js               # TMDB API network fetcher functions
     ├── tmdb.js                  # TMDB category mappings and parameters
-    ├── MovieBoxHome/            # Direct MovieBox integrations
-    │   ├── MovieBoxHomePage.jsx # MovieBox home view (sections and banners)
-    │   ├── MovieBoxMoviesPage.jsx # MovieBox movies page
-    │   ├── MovieBoxTVPage.jsx   # MovieBox TV series page
-    │   ├── MovieBoxAnimePage.jsx # MovieBox anime page
-    │   ├── MovieBoxDetail.jsx   # Detailed view & player for MovieBox media
-    │   ├── MovieBoxHero.jsx     # Banner slider for MovieBox homepage
-    │   ├── MovieBoxSectionRow.jsx # Horizontal slider row for sections
-    │   └── MovieBoxCard.jsx     # Individual media card components
+    ├── CinephileHome/           # Direct Cinephile integrations
+    │   ├── CinephileHomePage.jsx # Cinephile home view (sections and banners)
+    │   ├── CinephileMoviesPage.jsx # Cinephile movies page
+    │   ├── CinephileTVPage.jsx  # Cinephile TV series page
+    │   ├── CinephileAnimePage.jsx # Cinephile anime page
+    │   ├── CinephileDetail.jsx  # Detailed view & player for Cinephile media
+    │   ├── CinephileHero.jsx    # Banner slider for Cinephile homepage
+    │   ├── CinephileSectionRow.jsx # Horizontal slider row for sections
+    │   └── CinephileCard.jsx    # Individual media card components
     ├── Movie/
     │   ├── Movie.jsx            # TMDB Movies browse page (trending/filter)
     │   ├── MovieDetails.jsx     # TMDB Movie details & vidlink player page

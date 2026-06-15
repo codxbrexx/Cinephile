@@ -15,7 +15,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // Dynamically import the api handler with cache-busting
 async function loadHandler() {
-  const { default: handler } = await import(`./api/moviebox.js?update=${Date.now()}`);
+  const { default: handler } = await import(`./api/cinephile.js?update=${Date.now()}`);
   return handler;
 }
 

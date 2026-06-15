@@ -3,9 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { FiTrendingUp, FiFilm, FiTv } from 'react-icons/fi';
 import { BiStar } from 'react-icons/bi';
 import { MdMovieFilter } from 'react-icons/md';
-import { useMovieBoxHome } from '../../../hooks/useMovieBoxHome';
-import MovieBoxHero from './MovieBoxHero';
-import MovieBoxSectionRow from './MovieBoxSectionRow';
+import { useCinephileHome } from '../../../hooks/useCinephileHome';
+import CinephileHero from './CinephileHero';
+import CinephileSectionRow from './CinephileSectionRow';
 import SEO from '../SEO';
 
 const SECTION_ICONS = {
@@ -39,8 +39,8 @@ const SECTION_TITLE_MAP = {
   'Upcoming Calendar in Hindi Dub': 'Upcoming in Hindi Dub',
 };
 
-export default function MovieBoxHomePage() {
-  const { data, loading, error } = useMovieBoxHome();
+export default function CinephileHomePage() {
+  const { data, loading, error } = useCinephileHome();
   const navigate = useNavigate();
 
   const sections = data?.sections ?? [];
@@ -164,7 +164,7 @@ export default function MovieBoxHomePage() {
       />
       {/* Hero Banner */}
       {bannerMovies.length > 0 && (
-        <MovieBoxHero
+        <CinephileHero
           movies={bannerMovies}
           onWatch={handleWatch}
           onDetail={handleDetail}
@@ -174,7 +174,7 @@ export default function MovieBoxHomePage() {
       {/* Content Sections */}
       <div className="flex flex-col gap-8 py-8">
         {contentSections.map((sec, idx) => (
-          <MovieBoxSectionRow
+          <CinephileSectionRow
             key={sec.section}
             section={SECTION_TITLE_MAP[sec.section] || sec.section}
             movies={sec.movies}
