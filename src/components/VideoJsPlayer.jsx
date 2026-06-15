@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FaLock, FaUnlock, FaVolumeUp, FaSun } from 'react-icons/fa';
+import { FaVolumeUp, FaSun } from 'react-icons/fa';
 
 export default function VideoJsPlayer({
   url,
@@ -43,12 +43,10 @@ export default function VideoJsPlayer({
   const [activeSubtitle, setActiveSubtitle] = useState('off');
   const [centerAnim, setCenterAnim] = useState(null); // 'play' | 'pause'
 
-  // Screen Lock and Touch Gestures state
-  const [isLocked, setIsLocked] = useState(false);
+  // Screen Touch Gestures state
   const [brightness, setBrightness] = useState(1.0); // 0.0 to 1.0
   const [hudState, setHudState] = useState({ show: false, type: 'volume', value: 0 });
   const [seekOverlay, setSeekOverlay] = useState({ show: false, direction: 'left' });
-  const [showUnlockBtn, setShowUnlockBtn] = useState(false);
 
   const touchStartX = useRef(0);
   const touchStartY = useRef(0);
@@ -58,23 +56,13 @@ export default function VideoJsPlayer({
   const lastTapTime = useRef(0);
   const tapTimeout = useRef(null);
   const seekOverlayTimeout = useRef(null);
-  const unlockBtnTimeout = useRef(null);
 
   useEffect(() => {
     return () => {
-      if (unlockBtnTimeout.current) clearTimeout(unlockBtnTimeout.current);
       if (seekOverlayTimeout.current) clearTimeout(seekOverlayTimeout.current);
       if (tapTimeout.current) clearTimeout(tapTimeout.current);
     };
   }, []);
-
-  const triggerUnlockBtn = () => {
-    setShowUnlockBtn(true);
-    if (unlockBtnTimeout.current) clearTimeout(unlockBtnTimeout.current);
-    unlockBtnTimeout.current = setTimeout(() => {
-      setShowUnlockBtn(false);
-    }, 3000);
-  };
 
   const triggerSeekOverlay = (direction) => {
     setSeekOverlay({ show: true, direction });
@@ -134,9 +122,7 @@ export default function VideoJsPlayer({
 
       if (tapTimeout.current) clearTimeout(tapTimeout.current);
       tapTimeout.current = setTimeout(() => {
-        if (!isLocked) {
-          setShowControls(prev => !prev);
-        }
+        setShowControls(prev => !prev);
         tapTimeout.current = null;
       }, 250);
 
@@ -607,7 +593,13 @@ export default function VideoJsPlayer({
   // Double Click / Single Click Handler
   const clickTimeoutRef = useRef(null);
   const handleVideoClick = () => {
-    if (isBlocked || isLocked) return;
+    if (isBlocked) return;
+
+    // Disable double-click fullscreen toggle and single-click play/pause on touch devices 
+    // to prevent conflict with touch double-tap seek and single-tap controls toggle.
+    const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+    if (isTouch) return;
+
     if (clickTimeoutRef.current) {
       clearTimeout(clickTimeoutRef.current);
       clickTimeoutRef.current = null;
@@ -625,20 +617,6 @@ export default function VideoJsPlayer({
     if (isBlocked) {
       e.preventDefault();
       return;
-    }
-    if (isLocked) {
-      // In locked mode, allow only Arrow keys for seeking & volume adjustment
-      if (
-        e.key === 'ArrowLeft' || 
-        e.key === 'ArrowRight' || 
-        e.key === 'ArrowUp' || 
-        e.key === 'ArrowDown'
-      ) {
-        // Allow arrows to fall through
-      } else {
-        e.preventDefault();
-        return;
-      }
     }
     const video = videoRef.current;
     if (!video) return;
@@ -781,11 +759,11 @@ export default function VideoJsPlayer({
       {/* ── Controls Layout Overlay ── */}
       <div
         className={`absolute inset-0 z-20 flex flex-col justify-between transition-opacity duration-300 pointer-events-none ${
-          showControls && !isLocked ? 'opacity-100' : 'opacity-0'
+          showControls ? 'opacity-100' : 'opacity-0'
         }`}
       >
         {/* Top bar (Title) */}
-        <div className={`w-full bg-gradient-to-b from-black/85 via-black/40 to-transparent p-4 flex items-center justify-between transition-all duration-300 ${showControls && !isLocked ? 'pointer-events-auto' : 'pointer-events-none'}`}>
+        <div className={`w-full bg-gradient-to-b from-black/85 via-black/40 to-transparent p-4 flex items-center justify-between transition-all duration-300 ${showControls ? 'pointer-events-auto' : 'pointer-events-none'}`}>
           {title && (
             <h2 className="text-sm md:text-base font-bold tracking-tight text-white drop-shadow-md pr-4 truncate">
               {title}
@@ -794,7 +772,7 @@ export default function VideoJsPlayer({
         </div>
 
         {/* Bottom bar (Controls & Progress Scrubber) */}
-        <div className={`w-full bg-gradient-to-t from-black/95 via-black/50 to-transparent p-4 pt-10 flex flex-col transition-all duration-300 ${showControls && !isLocked ? 'pointer-events-auto' : 'pointer-events-none'}`}>
+        <div className={`w-full bg-gradient-to-t from-black/95 via-black/50 to-transparent p-4 pt-10 flex flex-col transition-all duration-300 ${showControls ? 'pointer-events-auto' : 'pointer-events-none'}`}>
           {/* Progress Bar (Scrubber) */}
           <div className="relative w-full h-4 flex items-center cursor-pointer group/progress mb-2">
             {/* Custom styled progress bars */}
@@ -947,18 +925,6 @@ export default function VideoJsPlayer({
                   )}
                 </div>
               )}
-
-              {/* Lock Control Button */}
-              <button
-                onClick={() => {
-                  setIsLocked(true);
-                  setShowControls(false);
-                }}
-                className="text-white hover:text-red-500 transition-colors p-1 flex items-center justify-center"
-                title="Lock Controls"
-              >
-                <FaUnlock className="w-[18px] h-[18px]" />
-              </button>
 
               {/* ── Audio Languages Track Option (Direct Selector) ── */}
               {languages && languages.length > 0 && (
@@ -1281,23 +1247,6 @@ export default function VideoJsPlayer({
               <span className="text-xs font-black text-white uppercase tracking-widest drop-shadow-md">+10s</span>
             </div>
           )}
-        </div>
-      )}
-
-      {/* Persistent Floating Unlock Button at bottom-right corner when locked */}
-      {isLocked && (
-        <div className="absolute right-6 bottom-6 z-40 animate-fadeIn pointer-events-auto">
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              setIsLocked(false);
-              setShowControls(true);
-            }}
-            className="w-12 h-12 rounded-full bg-black/60 border border-white/20 text-white flex items-center justify-center shadow-lg hover:bg-red-600/90 active:scale-95 transition-all pointer-events-auto"
-            title="Unlock Controls"
-          >
-            <FaLock className="w-5 h-5 text-white" />
-          </button>
         </div>
       )}
 
