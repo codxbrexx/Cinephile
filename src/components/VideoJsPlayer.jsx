@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { FaLock, FaUnlock, FaVolumeUp, FaSun } from 'react-icons/fa';
 
 export default function VideoJsPlayer({
   url,
@@ -41,6 +42,169 @@ export default function VideoJsPlayer({
   const [scalingMode, setScalingMode] = useState('contain');
   const [activeSubtitle, setActiveSubtitle] = useState('off');
   const [centerAnim, setCenterAnim] = useState(null); // 'play' | 'pause'
+
+  // Screen Lock and Touch Gestures state
+  const [isLocked, setIsLocked] = useState(false);
+  const [brightness, setBrightness] = useState(1.0); // 0.0 to 1.0
+  const [hudState, setHudState] = useState({ show: false, type: 'volume', value: 0 });
+  const [seekOverlay, setSeekOverlay] = useState({ show: false, direction: 'left' });
+  const [showUnlockBtn, setShowUnlockBtn] = useState(false);
+
+  const touchStartX = useRef(0);
+  const touchStartY = useRef(0);
+  const isDragging = useRef(false);
+  const gestureType = useRef(null); // 'volume' | 'brightness'
+  const initialVal = useRef(0);
+  const lastTapTime = useRef(0);
+  const tapTimeout = useRef(null);
+  const seekOverlayTimeout = useRef(null);
+  const unlockBtnTimeout = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (unlockBtnTimeout.current) clearTimeout(unlockBtnTimeout.current);
+      if (seekOverlayTimeout.current) clearTimeout(seekOverlayTimeout.current);
+      if (tapTimeout.current) clearTimeout(tapTimeout.current);
+    };
+  }, []);
+
+  const triggerUnlockBtn = () => {
+    setShowUnlockBtn(true);
+    if (unlockBtnTimeout.current) clearTimeout(unlockBtnTimeout.current);
+    unlockBtnTimeout.current = setTimeout(() => {
+      setShowUnlockBtn(false);
+    }, 3000);
+  };
+
+  const triggerSeekOverlay = (direction) => {
+    setSeekOverlay({ show: true, direction });
+    if (seekOverlayTimeout.current) clearTimeout(seekOverlayTimeout.current);
+    seekOverlayTimeout.current = setTimeout(() => {
+      setSeekOverlay({ show: false, direction });
+    }, 600);
+  };
+
+  const handleTouchStart = (e) => {
+    // Ignore interactive elements
+    if (
+      e.target.closest('button') || 
+      e.target.closest('input') || 
+      e.target.closest('select') || 
+      e.target.closest('.pointer-events-auto')
+    ) {
+      return;
+    }
+    if (e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    const container = containerRef.current;
+    if (!container) return;
+
+    const rect = container.getBoundingClientRect();
+    const x = touch.clientX - rect.left;
+    const y = touch.clientY - rect.top;
+
+    touchStartX.current = x;
+    touchStartY.current = y;
+    isDragging.current = false;
+    gestureType.current = null;
+
+    const currentTimeMs = new Date().getTime();
+    const tapLength = currentTimeMs - lastTapTime.current;
+
+    if (tapLength < 300 && tapLength > 0) {
+      // Double tap detected!
+      if (tapTimeout.current) {
+        clearTimeout(tapTimeout.current);
+        tapTimeout.current = null;
+      }
+      
+      const isLeftHalf = x < rect.width / 2;
+      isDragging.current = false;
+
+      if (isLeftHalf) {
+        skip(-10);
+        triggerSeekOverlay('left');
+      } else {
+        skip(10);
+        triggerSeekOverlay('right');
+      }
+      lastTapTime.current = 0;
+    } else {
+      lastTapTime.current = currentTimeMs;
+
+      if (tapTimeout.current) clearTimeout(tapTimeout.current);
+      tapTimeout.current = setTimeout(() => {
+        if (isLocked) {
+          triggerUnlockBtn();
+        } else {
+          setShowControls(prev => !prev);
+        }
+        tapTimeout.current = null;
+      }, 250);
+
+      // Save initial value for drag gestures
+      const isLeftHalf = x < rect.width / 2;
+      if (isLeftHalf) {
+        initialVal.current = videoRef.current ? videoRef.current.volume : 0;
+      } else {
+        initialVal.current = brightness;
+      }
+    }
+  };
+
+  const handleTouchMove = (e) => {
+    if (e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    const container = containerRef.current;
+    if (!container) return;
+
+    const rect = container.getBoundingClientRect();
+    const x = touch.clientX - rect.left;
+    const y = touch.clientY - rect.top;
+
+    const diffX = x - touchStartX.current;
+    const diffY = y - touchStartY.current;
+
+    // Start vertical drag if vertical delta exceeds 10px and exceeds horizontal delta
+    if (!isDragging.current && Math.abs(diffY) > 10 && Math.abs(diffY) > Math.abs(diffX)) {
+      isDragging.current = true;
+      if (tapTimeout.current) {
+        clearTimeout(tapTimeout.current);
+        tapTimeout.current = null;
+      }
+      const isLeftHalf = touchStartX.current < rect.width / 2;
+      gestureType.current = isLeftHalf ? 'volume' : 'brightness';
+    }
+
+    if (isDragging.current) {
+      if (e.cancelable) e.preventDefault();
+
+      const deltaPercent = -diffY / rect.height;
+      let newVal = initialVal.current + deltaPercent;
+      newVal = Math.max(0, Math.min(1, newVal));
+
+      if (gestureType.current === 'volume') {
+        const video = videoRef.current;
+        if (video) {
+          video.volume = newVal;
+          setVolume(newVal);
+          setIsMuted(newVal === 0);
+        }
+        setHudState({ show: true, type: 'volume', value: newVal });
+      } else if (gestureType.current === 'brightness') {
+        setBrightness(newVal);
+        setHudState({ show: true, type: 'brightness', value: newVal });
+      }
+    }
+  };
+
+  const handleTouchEnd = () => {
+    isDragging.current = false;
+    gestureType.current = null;
+    setTimeout(() => {
+      setHudState(prev => ({ ...prev, show: false }));
+    }, 800);
+  };
 
   // Sync state with parent url prop
   useEffect(() => {
@@ -446,6 +610,10 @@ export default function VideoJsPlayer({
   const clickTimeoutRef = useRef(null);
   const handleVideoClick = () => {
     if (isBlocked) return;
+    if (isLocked) {
+      triggerUnlockBtn();
+      return;
+    }
     if (clickTimeoutRef.current) {
       clearTimeout(clickTimeoutRef.current);
       clickTimeoutRef.current = null;
@@ -460,7 +628,7 @@ export default function VideoJsPlayer({
 
   // Keyboard controls when focused
   const handleKeyDown = (e) => {
-    if (isBlocked) {
+    if (isBlocked || isLocked) {
       e.preventDefault();
       return;
     }
@@ -536,6 +704,9 @@ export default function VideoJsPlayer({
       ref={containerRef}
       onKeyDown={handleKeyDown}
       tabIndex="0"
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
       className="relative w-full h-full bg-black select-none overflow-hidden outline-none font-sans group text-white rounded-xl"
       style={{ ...style }}
     >
@@ -602,11 +773,11 @@ export default function VideoJsPlayer({
       {/* ── Controls Layout Overlay ── */}
       <div
         className={`absolute inset-0 z-20 flex flex-col justify-between transition-opacity duration-300 pointer-events-none ${
-          showControls ? 'opacity-100' : 'opacity-0'
+          showControls && !isLocked ? 'opacity-100' : 'opacity-0'
         }`}
       >
         {/* Top bar (Title) */}
-        <div className="w-full bg-gradient-to-b from-black/85 via-black/40 to-transparent p-4 flex items-center justify-between pointer-events-auto">
+        <div className={`w-full bg-gradient-to-b from-black/85 via-black/40 to-transparent p-4 flex items-center justify-between transition-all duration-300 ${showControls && !isLocked ? 'pointer-events-auto' : 'pointer-events-none'}`}>
           {title && (
             <h2 className="text-sm md:text-base font-bold tracking-tight text-white drop-shadow-md pr-4 truncate">
               {title}
@@ -615,7 +786,7 @@ export default function VideoJsPlayer({
         </div>
 
         {/* Bottom bar (Controls & Progress Scrubber) */}
-        <div className="w-full bg-gradient-to-t from-black/95 via-black/50 to-transparent p-4 pt-10 pointer-events-auto flex flex-col">
+        <div className={`w-full bg-gradient-to-t from-black/95 via-black/50 to-transparent p-4 pt-10 flex flex-col transition-all duration-300 ${showControls && !isLocked ? 'pointer-events-auto' : 'pointer-events-none'}`}>
           {/* Progress Bar (Scrubber) */}
           <div className="relative w-full h-4 flex items-center cursor-pointer group/progress mb-2">
             {/* Custom styled progress bars */}
@@ -769,6 +940,19 @@ export default function VideoJsPlayer({
                 </div>
               )}
 
+              {/* Lock Control Button */}
+              <button
+                onClick={() => {
+                  setIsLocked(true);
+                  setShowControls(false);
+                  triggerUnlockBtn();
+                }}
+                className="text-white hover:text-red-500 transition-colors p-1 flex items-center justify-center"
+                title="Lock Controls"
+              >
+                <FaUnlock className="w-[18px] h-[18px]" />
+              </button>
+
               {/* ── Audio Languages Track Option (Direct Selector) ── */}
               {languages && languages.length > 0 && (
                 <div className="relative">
@@ -878,14 +1062,14 @@ export default function VideoJsPlayer({
                           </span>
                         </button>
 
-                        {/* Adjust Screen Option */}
+                        {/* Adjust Option */}
                         <button
                           onClick={() => setActiveMenu('scaling')}
                           className="flex items-center justify-between w-full px-2.5 py-2 rounded-xl text-xs font-semibold text-gray-300 hover:bg-white/5 hover:text-white transition-all"
                         >
-                          <span>Adjust Screen</span>
+                          <span>Adjust</span>
                           <span className="flex items-center gap-1 text-[11px] text-gray-400 font-bold">
-                            {scalingMode === 'contain' ? 'Fit to Screen' : 'Zoom to Fill'}
+                            {scalingMode === 'contain' ? 'Fit' : 'Fill'}
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="w-3 h-3"><path d="M9 5l7 7-7 7"/></svg>
                           </span>
                         </button>
@@ -985,7 +1169,7 @@ export default function VideoJsPlayer({
                       </div>
                     )}
 
-                    {/* Submenu: Adjust Screen */}
+                    {/* Submenu: Adjust */}
                     {activeMenu === 'scaling' && (
                       <div className="flex flex-col gap-0.5 animate-fadeIn">
                         <button
@@ -995,7 +1179,7 @@ export default function VideoJsPlayer({
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="w-3 h-3"><path d="M15 19l-7-7 7-7"/></svg>
                           <span>Back</span>
                         </button>
-                        <p className="text-[9px] font-black text-gray-500 uppercase tracking-wider mb-1 px-1.5">Adjust Screen</p>
+                        <p className="text-[9px] font-black text-gray-500 uppercase tracking-wider mb-1 px-1.5">Adjust</p>
                         <button
                           onClick={() => { setScalingMode('contain'); setShowSettings(false); }}
                           className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
@@ -1004,7 +1188,7 @@ export default function VideoJsPlayer({
                               : 'text-gray-300 hover:bg-white/5 hover:text-white'
                           }`}
                         >
-                          Fit to Screen
+                          Fit
                         </button>
                         <button
                           onClick={() => { setScalingMode('cover'); setShowSettings(false); }}
@@ -1014,7 +1198,7 @@ export default function VideoJsPlayer({
                               : 'text-gray-300 hover:bg-white/5 hover:text-white'
                           }`}
                         >
-                          Zoom to Fill
+                          Fill
                         </button>
                       </div>
                     )}
@@ -1038,6 +1222,78 @@ export default function VideoJsPlayer({
           </div>
         </div>
       </div>
+
+      {/* ── Brightness Simulation Overlay ── */}
+      <div 
+        className="absolute inset-0 bg-black pointer-events-none z-15 transition-opacity duration-75"
+        style={{ opacity: 0.85 * (1 - brightness) }}
+      />
+
+      {/* Center HUD Overlay for Gestures */}
+      {hudState.show && (
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-40">
+          <div className="flex flex-col items-center gap-2 px-5 py-4 bg-black/60 border border-white/10 backdrop-blur-md rounded-2xl animate-centerPop">
+            {hudState.type === 'volume' ? (
+              <FaVolumeUp className="w-8 h-8 text-white" />
+            ) : (
+              <FaSun className="w-8 h-8 text-white animate-spin-slow" />
+            )}
+            <div className="text-white text-sm font-extrabold tracking-wider min-w-[3rem] text-center">
+              {Math.round(hudState.value * 100)}%
+            </div>
+            {/* Progress bar inside HUD */}
+            <div className="w-24 h-1.5 bg-white/20 rounded-full overflow-hidden">
+              <div 
+                className="h-full bg-red-600 transition-all duration-75"
+                style={{ width: `${hudState.value * 100}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Double Tap Seek Ping Indicator Overlay */}
+      {seekOverlay.show && (
+        <div className="absolute inset-0 pointer-events-none z-40 flex">
+          {seekOverlay.direction === 'left' ? (
+            <div className="w-1/2 h-full flex flex-col items-center justify-center bg-gradient-to-r from-white/10 to-transparent animate-pulse">
+              <div className="p-3 bg-black/40 rounded-full border border-white/5 flex items-center justify-center mb-1">
+                <svg className="w-6 h-6 text-white animate-ping" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M11.5 12l8.5-6v12zM2 12l8.5-6v12z"/>
+                </svg>
+              </div>
+              <span className="text-xs font-black text-white uppercase tracking-widest drop-shadow-md">-10s</span>
+            </div>
+          ) : (
+            <div className="w-1/2 h-full ml-auto flex flex-col items-center justify-center bg-gradient-to-l from-white/10 to-transparent animate-pulse">
+              <div className="p-3 bg-black/40 rounded-full border border-white/5 flex items-center justify-center mb-1">
+                <svg className="w-6 h-6 text-white animate-ping" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M12.5 12L4 6v12zM22 12l-8.5-6v12z"/>
+                </svg>
+              </div>
+              <span className="text-xs font-black text-white uppercase tracking-widest drop-shadow-md">+10s</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Floating Unlock Button when locked */}
+      {isLocked && showUnlockBtn && (
+        <div className="absolute left-6 top-1/2 -translate-y-1/2 z-40 animate-centerPop">
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsLocked(false);
+              setShowUnlockBtn(false);
+              setShowControls(true);
+            }}
+            className="w-12 h-12 rounded-full bg-red-600/90 border border-white/20 text-white flex items-center justify-center shadow-lg shadow-black/40 hover:bg-red-700 hover:scale-105 active:scale-95 transition-all pointer-events-auto"
+            title="Unlock Controls"
+          >
+            <FaLock className="w-4.5 h-4.5 text-white" />
+          </button>
+        </div>
+      )}
 
       {/* ── DevTools Warning Block Overlay ── */}
       {isBlocked && (
