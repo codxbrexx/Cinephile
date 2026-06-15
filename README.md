@@ -1,4 +1,15 @@
+---
+title: Cinephile
+emoji: 🎬
+colorFrom: red
+colorTo: slate
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # Cinephile — Movie & TV Streaming App
+
 
 A modern movie and TV show streaming discovery app built with **React 18**, **Vite**, and **Tailwind CSS**. Browse trending content, filter by genre, search across titles, and watch directly in-browser — powered by a hybrid architecture of the **TMDB API** and a custom **Cinephile Streaming API** proxy.
 
