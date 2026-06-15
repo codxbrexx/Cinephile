@@ -342,7 +342,6 @@ export default function SearchPage() {
               transition={{ duration: 0.2 }}
             >
               <div className="flex items-center gap-2 mb-4">
-                <FaFire className="text-red-500" />
                 <h2 className="text-lg font-black tracking-tight text-white">Trending Recommendations</h2>
               </div>
               {homeLoading ? (
