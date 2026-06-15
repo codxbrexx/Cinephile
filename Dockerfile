@@ -1,21 +1,18 @@
 FROM node:20-alpine
 
-# Set up a new user with UID 1000 to avoid permission issues in Hugging Face
-RUN addgroup -g 1000 user && adduser -u 1000 -G user -s /bin/sh -D user
-
 WORKDIR /app
 
 # Copy package config files
-COPY --chown=user:user package*.json ./
+COPY --chown=node:node package*.json ./
 
 # Install production dependencies only
 RUN npm ci --only=production
 
 # Copy the rest of the application files
-COPY --chown=user:user . .
+COPY --chown=node:node . .
 
-# Switch to the non-root user
-USER user
+# Switch to the non-root user (node user has UID 1000 in official alpine images)
+USER node
 
 # Hugging Face Spaces requires port 7860
 EXPOSE 7860
