@@ -113,6 +113,12 @@ export default function VideoJsPlayer({
     gestureType.current = null;
     controlsWereVisible.current = showControls;
 
+    // Show controls instantly on touch start (PC mousemove equivalent)
+    if (!showControls) {
+      setShowControls(true);
+    }
+    resetControlsTimer();
+
     const currentTimeMs = new Date().getTime();
     const tapLength = currentTimeMs - lastTapTime.current;
 
@@ -139,7 +145,13 @@ export default function VideoJsPlayer({
 
       if (tapTimeout.current) clearTimeout(tapTimeout.current);
       tapTimeout.current = setTimeout(() => {
-        setShowControls(prev => !prev);
+        if (controlsWereVisible.current) {
+          // If controls were already visible, hide them on single-tap
+          setShowControls(false);
+        } else {
+          // If they were hidden, they already showed up on touch start, so keep them visible
+          setShowControls(true);
+        }
         tapTimeout.current = null;
       }, 300);
 
@@ -172,6 +184,11 @@ export default function VideoJsPlayer({
         clearTimeout(tapTimeout.current);
         tapTimeout.current = null;
       }
+      // Ensure controls remain visible during swiping/dragging
+      if (!showControls) {
+        setShowControls(true);
+      }
+      resetControlsTimer();
     }
 
     // Start vertical drag if vertical delta exceeds 10px and exceeds horizontal delta
@@ -201,11 +218,9 @@ export default function VideoJsPlayer({
         setHudState({ show: true, type: 'brightness', value: newVal });
       }
 
-      // Keep controls in their starting state (prevent flickering or fading during drag)
-      if (controlsWereVisible.current) {
+      // Always keep controls visible when active swipe drag is happening
+      if (!showControls) {
         setShowControls(true);
-      } else {
-        setShowControls(false);
       }
     }
   };
