@@ -134,9 +134,7 @@ export default function VideoJsPlayer({
 
       if (tapTimeout.current) clearTimeout(tapTimeout.current);
       tapTimeout.current = setTimeout(() => {
-        if (isLocked) {
-          triggerUnlockBtn();
-        } else {
+        if (!isLocked) {
           setShowControls(prev => !prev);
         }
         tapTimeout.current = null;
@@ -609,11 +607,7 @@ export default function VideoJsPlayer({
   // Double Click / Single Click Handler
   const clickTimeoutRef = useRef(null);
   const handleVideoClick = () => {
-    if (isBlocked) return;
-    if (isLocked) {
-      triggerUnlockBtn();
-      return;
-    }
+    if (isBlocked || isLocked) return;
     if (clickTimeoutRef.current) {
       clearTimeout(clickTimeoutRef.current);
       clickTimeoutRef.current = null;
@@ -945,7 +939,6 @@ export default function VideoJsPlayer({
                 onClick={() => {
                   setIsLocked(true);
                   setShowControls(false);
-                  triggerUnlockBtn();
                 }}
                 className="text-white hover:text-red-500 transition-colors p-1 flex items-center justify-center"
                 title="Lock Controls"
@@ -1277,17 +1270,16 @@ export default function VideoJsPlayer({
         </div>
       )}
 
-      {/* Floating Unlock Button when locked */}
-      {isLocked && showUnlockBtn && (
-        <div className="absolute left-6 top-1/2 -translate-y-1/2 z-40 animate-centerPop">
+      {/* Persistent Floating Unlock Button at bottom-right corner when locked */}
+      {isLocked && (
+        <div className="absolute right-6 bottom-6 z-40 animate-fadeIn pointer-events-auto">
           <button
             onClick={(e) => {
               e.stopPropagation();
               setIsLocked(false);
-              setShowUnlockBtn(false);
               setShowControls(true);
             }}
-            className="w-12 h-12 rounded-full bg-red-600/90 border border-white/20 text-white flex items-center justify-center shadow-lg shadow-black/40 hover:bg-red-700 hover:scale-105 active:scale-95 transition-all pointer-events-auto"
+            className="w-12 h-12 rounded-full bg-black/60 border border-white/20 text-white flex items-center justify-center shadow-lg hover:bg-red-600/90 active:scale-95 transition-all pointer-events-auto"
             title="Unlock Controls"
           >
             <FaLock className="w-4.5 h-4.5 text-white" />
