@@ -1072,7 +1072,7 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   res.setHeader('Cache-Control', 'no-store');
 
-  const host = req.headers.host || 'cinephile1.vercel.app';
+  const host = req.headers['x-forwarded-host'] || req.headers.host || 'cinephile1.vercel.app';
   const isLocal = host.includes('localhost') || host.includes('127.0.0.1');
   const proto = req.headers['x-forwarded-proto'] || (isLocal ? 'http' : 'https');
   const baseUrl = `${proto}://${host}`;

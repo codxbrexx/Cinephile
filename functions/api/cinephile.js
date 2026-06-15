@@ -30,6 +30,9 @@ export async function onRequest(context) {
   const headers = new Headers(request.headers);
   // Inject the Hugging Face Authorization header securely on the server side
   headers.set("Authorization", `Bearer ${token}`);
+  // Set forwarded headers so the backend knows the public frontend URL
+  headers.set("x-forwarded-host", url.host);
+  headers.set("x-forwarded-proto", url.protocol.replace(':', ''));
   // Clear any existing host header so fetch sets the correct host for HF
   headers.delete("host");
 
