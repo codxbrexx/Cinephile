@@ -34,3 +34,5 @@ temp-sdk-inspect/
 artifacts/
 details_output.json
 testing/
+main-api/
+
