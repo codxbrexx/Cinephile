@@ -13,6 +13,7 @@ export default function VideoJsPlayer({
   languages = [],
   activeLang = 'en',
   onLangChange,
+  isLoading = false,
 }) {
   const videoRef = useRef(null);
   const containerRef = useRef(null);
@@ -770,7 +771,7 @@ export default function VideoJsPlayer({
       </video>
 
       {/* ── Buffering Spinner ── */}
-      {isBuffering && (
+      {(isBuffering || isLoading) && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/35 pointer-events-none z-10">
           <div className="w-12 h-12 rounded-full border-4 border-red-600/30 border-t-red-600 animate-spin" />
         </div>

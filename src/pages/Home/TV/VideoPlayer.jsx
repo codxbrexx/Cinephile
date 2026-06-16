@@ -86,16 +86,16 @@ const VideoPlayer = ({ tvId, title, year, season = 1, episode = 1, defaultLang =
     <div className="w-full flex flex-col gap-3">
       {/* ── Player Container ── */}
       <div className="relative w-full aspect-video bg-black rounded-xl overflow-hidden ring-1 ring-white/10 shadow-[0_0_40px_rgba(0,0,0,0.5)]">
-        {loading && <PlayerSkeleton />}
+        {loading && !streamUrl && <PlayerSkeleton />}
 
         {!loading && error && (
           <PlayerError error={`Error: ${error}`} />
         )}
 
-        {!loading && !error && streamUrl && (
+        {streamUrl && (
           <Suspense fallback={<PlayerSkeleton />}>
             <VideoJsPlayer
-              key={`${streamUrl}-${season}-${episode}-${selectedLang}`}
+              key={`${tvId}-${season}-${episode}`}
               url={streamUrl}
               mimeType={mimeType}
               fallbackUrl={fallbackUrl}
@@ -105,6 +105,7 @@ const VideoPlayer = ({ tvId, title, year, season = 1, episode = 1, defaultLang =
               languages={languages}
               activeLang={activeLang}
               onLangChange={handleLangChange}
+              isLoading={loading}
             />
           </Suspense>
         )}

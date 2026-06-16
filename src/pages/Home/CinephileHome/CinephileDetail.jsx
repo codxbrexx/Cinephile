@@ -11,7 +11,7 @@ import SEO from '../SEO';
 const VideoJsPlayer = lazy(() => import('../../../components/VideoJsPlayer'));
 
 // ── Inline VideoPlayer (reuses the logic from existing player) ────────────────
-function EmbeddedPlayer({ streamUrl, streamFormat, fallbackUrl, qualities = [], subtitles = [], title, languages = [], activeLang, onLangChange }) {
+function EmbeddedPlayer({ streamUrl, streamFormat, fallbackUrl, qualities = [], subtitles = [], title, languages = [], activeLang, onLangChange, isLoading }) {
   const isDash = streamFormat === 'dash';
   const isHls = streamFormat === 'hls';
 
@@ -32,7 +32,6 @@ function EmbeddedPlayer({ streamUrl, streamFormat, fallbackUrl, qualities = [], 
         </div>
       }>
         <VideoJsPlayer
-          key={`${streamUrl}-${activeLang}`}
           url={streamUrl}
           mimeType={mimeType}
           fallbackUrl={fallbackUrl}
@@ -42,6 +41,7 @@ function EmbeddedPlayer({ streamUrl, streamFormat, fallbackUrl, qualities = [], 
           languages={languages}
           activeLang={activeLang}
           onLangChange={onLangChange}
+          isLoading={isLoading}
         />
       </Suspense>
     </div>
@@ -343,7 +343,7 @@ export default function CinephileDetail() {
         {/* Video Player area */}
         {playing && (
           <div className="mb-8">
-            {streamLoading && (
+            {streamLoading && !streamUrl && (
               <div className="w-full aspect-video rounded-2xl bg-[#0d1117] flex items-center justify-center ring-1 ring-white/8">
                 <div className="flex flex-col items-center gap-3">
                   <FaSpinner className="text-red-500 text-3xl animate-spin" />
@@ -351,7 +351,7 @@ export default function CinephileDetail() {
                 </div>
               </div>
             )}
-            {streamError && (
+            {!streamLoading && streamError && (
               <div className="w-full aspect-video rounded-2xl bg-[#0d1117] flex items-center justify-center ring-1 ring-red-900/30">
                 <div className="text-center space-y-2">
                   <p className="text-red-400 font-semibold">Stream not available</p>
@@ -360,8 +360,9 @@ export default function CinephileDetail() {
                 </div>
               </div>
             )}
-            {!streamLoading && !streamError && streamUrl && (
+            {streamUrl && (
               <EmbeddedPlayer
+                key={isTV ? `${slug}-${season}-${episode}` : slug}
                 streamUrl={streamUrl}
                 streamFormat={streamFormat}
                 fallbackUrl={fallbackUrl}
@@ -371,6 +372,7 @@ export default function CinephileDetail() {
                 languages={languages}
                 activeLang={activeLang}
                 onLangChange={handleLangChange}
+                isLoading={streamLoading}
               />
             )}
           </div>

@@ -436,6 +436,9 @@ export function useCinephileStream({
   });
 
   const abortRef = useRef(null);
+  const prevTitleRef = useRef(title);
+  const prevSeasonRef = useRef(season);
+  const prevEpisodeRef = useRef(episode);
 
   useEffect(() => {
     if (!enabled) return;
@@ -444,6 +447,14 @@ export function useCinephileStream({
     if (abortRef.current) abortRef.current = false;
     const alive = { current: true };
     abortRef.current = alive.current;
+
+    const isSameVideo = prevTitleRef.current === title &&
+                        prevSeasonRef.current === season &&
+                        prevEpisodeRef.current === episode;
+
+    prevTitleRef.current = title;
+    prevSeasonRef.current = season;
+    prevEpisodeRef.current = episode;
 
     // Check if cache is fresh inside effect
     const currentKey = getStreamCacheKey(subjectIdProp, title, type === 'tv' ? season : 0, type === 'tv' ? episode : 0, prefLang);
@@ -464,18 +475,26 @@ export function useCinephileStream({
       return;
     }
 
-    setState({
-      loading:      true,
-      error:        null,
-      streamUrl:    null,
-      streamFormat: null,
-      fallbackUrl:  null,
-      qualities:    [],
-      subtitles:    [],
-      subjectId:    null,
-      languages:    [],
-      activeLang:   prefLang,
-    });
+    if (isSameVideo) {
+      setState(s => ({
+        ...s,
+        loading:      true,
+        error:        null,
+      }));
+    } else {
+      setState({
+        loading:      true,
+        error:        null,
+        streamUrl:    null,
+        streamFormat: null,
+        fallbackUrl:  null,
+        qualities:    [],
+        subtitles:    [],
+        subjectId:    null,
+        languages:    [],
+        activeLang:   prefLang,
+      });
+    }
 
     (async () => {
       try {
