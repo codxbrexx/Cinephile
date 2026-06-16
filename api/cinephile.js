@@ -358,20 +358,67 @@ async function handleSearch(q, type) {
 }
 
 async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
-  const [page1, page2, page3] = await Promise.all([
-    apiRequest(RESOURCE_PATH, { params: { subjectId, se, ep, page: 1, perPage: 20 }, includePlayMode: false }),
-    apiRequest(RESOURCE_PATH, { params: { subjectId, se, ep, page: 2, perPage: 20 }, includePlayMode: false }),
-    apiRequest(RESOURCE_PATH, { params: { subjectId, se, ep, page: 3, perPage: 20 }, includePlayMode: false }),
-  ]).catch(err => {
-    console.error('[handleResources] parallel fetch error:', err);
-    return [null, null, null];
-  });
+  let allItems = [];
 
-  const allItems = [
-    ...(page1?.list ?? []),
-    ...(page2?.list ?? []),
-    ...(page3?.list ?? []),
-  ];
+  try {
+    const page1 = await apiRequest(RESOURCE_PATH, { params: { subjectId, se, ep, page: 1, perPage: 20 }, includePlayMode: false });
+    if (page1 && page1.list) {
+      allItems.push(...page1.list);
+
+      // Only fetch more pages if ep === 0 and totalCount > 20
+      if (ep === 0 && page1.pager && page1.pager.totalCount > 20) {
+        const totalCount = page1.pager.totalCount;
+        const totalPages = Math.ceil(totalCount / 20);
+
+        const pagesToFetch = [];
+        for (let p = 2; p <= totalPages; p++) {
+          pagesToFetch.push(p);
+        }
+
+        if (pagesToFetch.length > 0) {
+          // Fetch pages in batches of 10 to protect the API from socket/rate limits
+          const BATCH_SIZE = 10;
+          for (let i = 0; i < pagesToFetch.length; i += BATCH_SIZE) {
+            const batch = pagesToFetch.slice(i, i + BATCH_SIZE);
+            const results = await Promise.all(
+              batch.map(p =>
+                apiRequest(RESOURCE_PATH, { params: { subjectId, se, ep, page: p, perPage: 20 }, includePlayMode: false }).catch(err => {
+                  console.error(`[handleResources] page ${p} fetch error:`, err);
+                  return null;
+                })
+              )
+            );
+
+            for (const resPage of results) {
+              if (resPage && resPage.list) {
+                allItems.push(...resPage.list);
+              }
+            }
+          }
+        }
+      } else if (ep === 0 && (!page1.pager || page1.pager.totalCount === undefined) && page1.pager?.hasMore) {
+        // Fallback in case totalCount is missing but hasMore is true
+        let currentPage = 2;
+        while (currentPage <= 30) { // Keep safe fallback limit higher now (up to 30 pages)
+          const pageData = await apiRequest(RESOURCE_PATH, { params: { subjectId, se, ep, page: currentPage, perPage: 20 }, includePlayMode: false }).catch(err => {
+            console.error(`[handleResources] page ${currentPage} fallback error:`, err);
+            return null;
+          });
+
+          if (!pageData || !pageData.list || pageData.list.length === 0) {
+            break;
+          }
+          allItems.push(...pageData.list);
+          if (!pageData.pager?.hasMore) {
+            break;
+          }
+          currentPage++;
+        }
+      }
+    }
+  } catch (err) {
+    console.error('[handleResources] error:', err);
+  }
 
   const seenIds = new Set();
   const uniqueItems = [];
@@ -747,6 +794,18 @@ async function handleDetail(slug, subjectIdParam) {
     throw new Error(`Could not load details for '${slug}'. Please go back and try again.`);
   }
 
+  // Fetch season-info for TV series/anime to get the exact season/episode structure
+  if (rawDetail.subjectType === 2 && rawDetail.subjectId) {
+    try {
+      const seasonInfo = await apiRequest('/wefeed-mobile-bff/subject-api/season-info', { params: { subjectId: rawDetail.subjectId } });
+      if (seasonInfo && seasonInfo.seasons) {
+        rawDetail.seasons = seasonInfo.seasons;
+      }
+    } catch (e) {
+      console.error('[handleDetail] Failed to fetch season-info:', e);
+    }
+  }
+
   const result = shapeSubjectDetail(slug, rawDetail);
   serverCache.details[cacheKey] = { data: result, time: now };
   return result;
@@ -773,6 +832,11 @@ function shapeSubjectDetail(slug, data) {
     })),
     season_count: data.seNum ?? data.seasonNumbers ?? data.totalSeason ?? null,
     has_resource: data.hasResource ?? false,
+    seasons: (data.seasons ?? []).map(s => ({
+      se: s.se,
+      maxEp: s.maxEp,
+      allEp: s.allEp,
+    })),
   };
 }
 

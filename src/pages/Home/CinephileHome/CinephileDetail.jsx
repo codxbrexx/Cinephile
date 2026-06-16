@@ -99,6 +99,19 @@ export default function CinephileDetail() {
 
   useEffect(() => {
     if (!detail?.subjectId || !isTV) return;
+
+    if (detail?.seasons && Array.isArray(detail.seasons)) {
+      const seasonObj = detail.seasons.find(s => Number(s.se) === Number(season));
+      if (seasonObj) {
+        const maxEp = Number(seasonObj.maxEp) || (seasonObj.allEp ? seasonObj.allEp.split(',').map(Number).filter(Boolean).length : 50);
+        setMaxEpisodes(maxEp);
+        if (episode > maxEp) {
+          setEpisode(1);
+        }
+        return;
+      }
+    }
+
     let active = true;
     setLoadingEpisodes(true);
     const base = import.meta.env.VITE_API_BASE || (import.meta.env.DEV ? '' : 'https://iammuntazirali-test.hf.space');
@@ -127,7 +140,7 @@ export default function CinephileDetail() {
     return () => {
       active = false;
     };
-  }, [detail?.subjectId, season, isTV]);
+  }, [detail?.subjectId, detail?.seasons, season, isTV]);
 
   // Stream — starts when user hits Play
   const {
