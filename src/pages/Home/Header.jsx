@@ -44,9 +44,15 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
     return () => unsubscribe();
   }, []);
 
+  const searchValueRef = useRef(searchValue);
+  searchValueRef.current = searchValue;
+
   // Update input text when search parameter updates in URL
   useEffect(() => {
-    setSearchValue(searchParams.get('q') || '');
+    const urlQuery = searchParams.get('q') || '';
+    if (urlQuery.trim() !== searchValueRef.current.trim()) {
+      setSearchValue(urlQuery);
+    }
   }, [searchParams]);
 
   // Handle scroll to add backdrop blur

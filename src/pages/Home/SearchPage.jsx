@@ -39,24 +39,26 @@ const getRelevanceScore = (title, query) => {
   const cleanQ = clean(q);
 
   // Exact match after cleaning special characters
-  if (cleanT === cleanQ) return 95;
+  if (cleanT === cleanQ && cleanT) return 95;
 
   // Starts with query
   if (t.startsWith(q)) return 90;
-  if (cleanT.startsWith(cleanQ)) return 85;
+  if (cleanT.startsWith(cleanQ) && cleanQ) return 85;
 
-  // Query matches a word boundary (contains as a distinct word/phrase)
-  const escapedQ = cleanQ.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
-  const wordBoundaryRegex = new RegExp(`\\b${escapedQ}\\b`, 'i');
-  if (wordBoundaryRegex.test(cleanT)) {
-    const index = cleanT.indexOf(cleanQ);
-    return Math.max(50, 80 - index);
-  }
+  if (cleanQ) {
+    // Query matches a word boundary (contains as a distinct word/phrase)
+    const escapedQ = cleanQ.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+    const wordBoundaryRegex = new RegExp(`\\b${escapedQ}\\b`, 'i');
+    if (wordBoundaryRegex.test(cleanT)) {
+      const index = cleanT.indexOf(cleanQ);
+      return Math.max(50, 80 - index);
+    }
 
-  // Substring match anywhere in the string
-  if (cleanT.includes(cleanQ)) {
-    const index = cleanT.indexOf(cleanQ);
-    return Math.max(10, 50 - index);
+    // Substring match anywhere in the string
+    if (cleanT.includes(cleanQ)) {
+      const index = cleanT.indexOf(cleanQ);
+      return Math.max(10, 50 - index);
+    }
   }
 
   // Partial matches: check if all/some words in the query are present in the title
@@ -87,8 +89,13 @@ export default function SearchPage() {
 
   // Keep state synced with URL search parameter changes (e.g. from Header search bar)
   const urlQuery = searchParams.get('q') || '';
+  const queryRef = useRef(query);
+  queryRef.current = query;
+
   useEffect(() => {
-    setQuery(urlQuery);
+    if (urlQuery.trim() !== queryRef.current.trim()) {
+      setQuery(urlQuery);
+    }
   }, [urlQuery]);
 
   // Results state
