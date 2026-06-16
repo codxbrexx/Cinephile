@@ -84,6 +84,10 @@ export default function CinephileDetail() {
 
   const [activeSubjectId, setActiveSubjectId] = useState(null);
 
+  const filteredDubs = React.useMemo(() => {
+    return detail?.dubs ? detail.dubs.filter(d => !d.langName.toLowerCase().includes('sub')) : [];
+  }, [detail?.dubs]);
+
   useEffect(() => {
     if (detail?.subjectId) {
       setActiveSubjectId(detail.subjectId);
@@ -92,13 +96,13 @@ export default function CinephileDetail() {
 
   // Sync selectedLang with the active dub language when details load
   useEffect(() => {
-    if (detail?.dubs && activeSubjectId) {
-      const activeDub = detail.dubs.find(d => String(d.subjectId) === String(activeSubjectId));
+    if (filteredDubs.length > 0 && activeSubjectId) {
+      const activeDub = filteredDubs.find(d => String(d.subjectId) === String(activeSubjectId));
       if (activeDub && activeDub.langCode && activeDub.langCode !== selectedLang) {
         setSelectedLang(activeDub.langCode);
       }
     }
-  }, [detail?.dubs, activeSubjectId, selectedLang]);
+  }, [filteredDubs, activeSubjectId, selectedLang]);
 
   const isTV = detail?.subjectType === 2;
   const seasonCount = detail?.season_count ?? 1;
@@ -173,19 +177,19 @@ export default function CinephileDetail() {
     enabled: playing && !!detail,
   });
 
-  const languages = detail?.dubs?.map(d => ({
+  const languages = filteredDubs.map(d => ({
     code: d.langCode,
     label: d.langName
-  })) || [];
+  }));
 
-  const activeLang = detail?.dubs?.find(d => String(d.subjectId) === String(activeSubjectId || detail?.subjectId))?.langCode || selectedLang;
+  const activeLang = filteredDubs.find(d => String(d.subjectId) === String(activeSubjectId || detail?.subjectId))?.langCode || selectedLang;
 
   const handleLangChange = useCallback((langCode) => {
     setSelectedLang(langCode);
     if (typeof window !== 'undefined') {
       localStorage.setItem('cinephile_pref_lang', langCode);
     }
-    const dub = detail?.dubs?.find(d => d.langCode === langCode);
+    const dub = filteredDubs.find(d => d.langCode === langCode);
     if (dub && dub.subjectId) {
       setActiveSubjectId(dub.subjectId);
       // Update URL search params
@@ -195,7 +199,7 @@ export default function CinephileDetail() {
         search: `?${params.toString()}`
       }, { replace: true });
     }
-  }, [detail?.dubs, navigate]);
+  }, [filteredDubs, navigate]);
 
   const handlePlay = useCallback(() => setPlaying(true), []);
 

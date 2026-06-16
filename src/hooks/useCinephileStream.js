@@ -529,7 +529,7 @@ export function useCinephileStream({
           try {
             const detailRes = await mbFetch({ action: 'detail', subjectId: resolvedSubjectId });
             if (detailRes && detailRes.dubs && detailRes.dubs.length > 0) {
-              searchDubs = detailRes.dubs;
+              searchDubs = detailRes.dubs.filter(d => !d.langName.toLowerCase().includes('sub'));
             }
           } catch (e) {
             console.error('[useCinephileStream] Failed to fetch dubs info:', e);
