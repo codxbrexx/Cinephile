@@ -486,8 +486,11 @@ export function useCinephileStream({
         const hevcSupported = isHEVCSupported();
         console.log(`[useCinephileStream] Browser HEVC support: ${hevcSupported}`);
 
-        // ── Step 1: Search & Language candidate discovery (if no direct subjectId) ────────────────
-        if (!subjectId) {
+        // ── Step 1: Resolve subjectId and Dubs/Audio Languages ────────────────
+        let resolvedSubjectId = subjectIdProp;
+        let searchDubs = [];
+
+        if (!resolvedSubjectId) {
           const searchItems = await mbFetch({ action: 'search', q: title, type });
           if (!alive.current) return;
 
@@ -495,23 +498,58 @@ export function useCinephileStream({
 
           // Find all available language candidates matching this title + year
           const candidates = findLanguageCandidates(searchItems, title, year);
-          languages = candidates.map(c => ({ code: c.code, label: c.label }));
-
-          // Find the candidate matching the requested prefLang
           let match = candidates.find(c => c.code === prefLang);
-
           if (!match) {
-            // Fallback to English, or whatever candidate is first
             match = candidates.find(c => c.code === 'en') || candidates[0];
-            activeLang = match.code;
+          }
+          resolvedSubjectId = match.subjectId;
+        }
+
+        // Fetch details of resolved subjectId to extract complete dubs list from database
+        if (resolvedSubjectId) {
+          try {
+            const detailRes = await mbFetch({ action: 'detail', subjectId: resolvedSubjectId });
+            if (detailRes && detailRes.dubs && detailRes.dubs.length > 0) {
+              searchDubs = detailRes.dubs;
+            }
+          } catch (e) {
+            console.error('[useCinephileStream] Failed to fetch dubs info:', e);
+          }
+        }
+
+        // Map dubs to languages list
+        if (searchDubs.length > 0) {
+          languages = searchDubs.map(d => ({
+            code: d.langCode,
+            label: d.langName,
+            subjectId: d.subjectId
+          }));
+
+          // Determine active dub.
+          // 1. If subjectIdProp was explicitly passed, try to find it in the dubs list first.
+          let matchedDub = null;
+          if (subjectIdProp) {
+            matchedDub = searchDubs.find(d => String(d.subjectId) === String(subjectIdProp));
           }
 
-          subjectId = match.subjectId;
+          // 2. If not found or subjectIdProp not passed, use user's preferred language (prefLang)
+          if (!matchedDub) {
+            matchedDub = searchDubs.find(d => d.langCode === prefLang) || 
+                         searchDubs.find(d => d.langCode === 'en') || 
+                         searchDubs[0];
+          }
+
+          if (matchedDub) {
+            resolvedSubjectId = matchedDub.subjectId;
+            activeLang = matchedDub.langCode;
+          }
         } else {
-          // If direct subjectId is provided, we default to the prefLang passed
+          // Fallback if no dubs returned by API
           languages = [{ code: prefLang, label: prefLang === 'hi' ? 'Hindi' : 'English' }];
           activeLang = prefLang;
         }
+
+        subjectId = resolvedSubjectId;
 
         if (!alive.current) return;
 

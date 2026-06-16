@@ -90,6 +90,16 @@ export default function CinephileDetail() {
     }
   }, [detail?.subjectId]);
 
+  // Sync selectedLang with the active dub language when details load
+  useEffect(() => {
+    if (detail?.dubs && activeSubjectId) {
+      const activeDub = detail.dubs.find(d => String(d.subjectId) === String(activeSubjectId));
+      if (activeDub && activeDub.langCode && activeDub.langCode !== selectedLang) {
+        setSelectedLang(activeDub.langCode);
+      }
+    }
+  }, [detail?.dubs, activeSubjectId, selectedLang]);
+
   const isTV = detail?.subjectType === 2;
   const seasonCount = detail?.season_count ?? 1;
   const type = isTV ? 'tv' : 'movie';
@@ -172,6 +182,9 @@ export default function CinephileDetail() {
 
   const handleLangChange = useCallback((langCode) => {
     setSelectedLang(langCode);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('cinephile_pref_lang', langCode);
+    }
     const dub = detail?.dubs?.find(d => d.langCode === langCode);
     if (dub && dub.subjectId) {
       setActiveSubjectId(dub.subjectId);

@@ -754,6 +754,83 @@ async function handleTabContent(tabId = '0') {
 
 const SUBJECT_GET_PATH = '/wefeed-mobile-bff/subject-api/get';
 
+function derefDevalue(data, index) {
+  const val = data[index];
+  if (val === null || typeof val !== 'object') {
+    return val;
+  }
+  if (Array.isArray(val)) {
+    return val.map(i => derefDevalue(data, i));
+  }
+  const res = {};
+  for (const k of Object.keys(val)) {
+    res[k] = derefDevalue(data, val[k]);
+  }
+  return res;
+}
+
+async function fetchConsolidatedDubs(detailUrl) {
+  if (!detailUrl || typeof detailUrl !== 'string') return null;
+  
+  // Replace domain with moviebox.pk for reliability
+  const url = detailUrl.replace('moviebox.ph', 'moviebox.pk');
+  
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6000);
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36'
+      },
+      signal: controller.signal
+    });
+    clearTimeout(timeout);
+    
+    if (res.status !== 200) return null;
+    
+    const html = await res.text();
+    const regex = /<script\b[^>]*>([\s\S]*?)<\/script>/gi;
+    let match;
+    
+    while ((match = regex.exec(html)) !== null) {
+      const script = match[1];
+      if (script.includes('dubs') && script.includes('Original Audio')) {
+        try {
+          const data = JSON.parse(script);
+          if (!Array.isArray(data)) continue;
+          
+          let dubsIndex = -1;
+          for (let i = 0; i < data.length; i++) {
+            const item = data[i];
+            if (item && typeof item === 'object' && !Array.isArray(item) && 'dubs' in item && 'subjectId' in item) {
+              dubsIndex = item.dubs;
+              break;
+            }
+          }
+          
+          if (dubsIndex !== -1) {
+            const resolved = derefDevalue(data, dubsIndex);
+            if (Array.isArray(resolved) && resolved.length > 0) {
+              return resolved.map(d => ({
+                subjectId: d.subjectId,
+                lanName: d.lanName,
+                lanCode: d.lanCode,
+                original: d.original ?? false,
+                type: d.type ?? 0
+              }));
+            }
+          }
+        } catch (err) {
+          // Ignore script parse errors
+        }
+      }
+    }
+  } catch (e) {
+    console.error('[fetchConsolidatedDubs] Error fetching consolidated dubs:', e);
+  }
+  return null;
+}
+
 async function handleDetail(slug, subjectIdParam) {
   const cacheKey = `${slug || ''}_${subjectIdParam || ''}`;
   const now = Date.now();
@@ -803,6 +880,14 @@ async function handleDetail(slug, subjectIdParam) {
       }
     } catch (e) {
       console.error('[handleDetail] Failed to fetch season-info:', e);
+    }
+  }
+
+  // Fetch consolidated dubs from H5 detail page if detailUrl is available
+  if (rawDetail.detailUrl) {
+    const consolidated = await fetchConsolidatedDubs(rawDetail.detailUrl);
+    if (consolidated && consolidated.length > 0) {
+      rawDetail.dubs = consolidated;
     }
   }
 
