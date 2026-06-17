@@ -82,17 +82,11 @@ export default function CinephileDetail() {
     badge: stateMovie.badge,
   } : null);
 
-  const [activeSubjectId, setActiveSubjectId] = useState(null);
-
   const filteredDubs = React.useMemo(() => {
     return detail?.dubs ? detail.dubs.filter(d => !d.langName.toLowerCase().includes('sub')) : [];
   }, [detail?.dubs]);
 
-  useEffect(() => {
-    if (detail?.subjectId) {
-      setActiveSubjectId(detail.subjectId);
-    }
-  }, [detail?.subjectId]);
+  const activeSubjectId = subjectIdFromUrl || detail?.subjectId || null;
 
   // Sync selectedLang with the active dub language when details load
   useEffect(() => {
@@ -175,6 +169,7 @@ export default function CinephileDetail() {
     subjectId: activeSubjectId || detail?.subjectId || null,
     targetLang: selectedLang,
     enabled: playing && !!detail,
+    dubs: detail?.dubs || null,
   });
 
   const languages = filteredDubs.map(d => ({
@@ -191,7 +186,6 @@ export default function CinephileDetail() {
     }
     const dub = filteredDubs.find(d => d.langCode === langCode);
     if (dub && dub.subjectId) {
-      setActiveSubjectId(dub.subjectId);
       // Update URL search params
       const params = new URLSearchParams(window.location.search);
       params.set('sid', dub.subjectId);

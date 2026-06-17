@@ -13,10 +13,15 @@ import { join, dirname } from 'path';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-// Dynamically import the api handler with cache-busting
+let cachedHandler = null;
+
+// Dynamically import the api handler (cached in memory)
 async function loadHandler() {
-  const { default: handler } = await import(`./api/cinephile.js?update=${Date.now()}`);
-  return handler;
+  if (!cachedHandler) {
+    const { default: handler } = await import(`./api/cinephile.js`);
+    cachedHandler = handler;
+  }
+  return cachedHandler;
 }
 
 const PORT = process.env.PORT || 3000;

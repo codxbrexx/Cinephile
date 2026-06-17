@@ -424,6 +424,7 @@ export function useCinephileStream({
   targetLang = 'en',
   enabled = true,
   subjectId: subjectIdProp = null,
+  dubs = null,
 }) {
   const prefLang = typeof window !== 'undefined'
     ? localStorage.getItem('cinephile_pref_lang') || targetLang
@@ -552,15 +553,19 @@ export function useCinephileStream({
           resolvedSubjectId = match.subjectId;
         }
 
-        // Fetch details of resolved subjectId to extract complete dubs list from database
+        // Use pre-fetched dubs if provided, otherwise fetch details of resolved subjectId
         if (resolvedSubjectId) {
-          try {
-            const detailRes = await mbFetch({ action: 'detail', subjectId: resolvedSubjectId });
-            if (detailRes && detailRes.dubs && detailRes.dubs.length > 0) {
-              searchDubs = detailRes.dubs.filter(d => !d.langName.toLowerCase().includes('sub'));
+          if (dubs && Array.isArray(dubs)) {
+            searchDubs = dubs.filter(d => !d.langName.toLowerCase().includes('sub'));
+          } else {
+            try {
+              const detailRes = await mbFetch({ action: 'detail', subjectId: resolvedSubjectId });
+              if (detailRes && detailRes.dubs && detailRes.dubs.length > 0) {
+                searchDubs = detailRes.dubs.filter(d => !d.langName.toLowerCase().includes('sub'));
+              }
+            } catch (e) {
+              console.error('[useCinephileStream] Failed to fetch dubs info:', e);
             }
-          } catch (e) {
-            console.error('[useCinephileStream] Failed to fetch dubs info:', e);
           }
         }
 
@@ -692,7 +697,7 @@ export function useCinephileStream({
 
     return () => { alive.current = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [title, year, type, season, episode, targetLang, enabled, subjectIdProp]);
+  }, [title, year, type, season, episode, targetLang, enabled, subjectIdProp, dubs]);
 
   return state;
 }

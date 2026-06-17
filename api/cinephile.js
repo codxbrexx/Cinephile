@@ -82,6 +82,8 @@ const HOST_POOL = [
   'https://api5.aoneroom.com',
 ];
 
+let activeHostIndex = 0;
+
 // Base64-encoded HMAC-MD5 secret keys (from library source)
 const SECRET_KEY_DEFAULT = '76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O';
 const SECRET_KEY_ALT = 'Xqn2nnO41/L92o1iuXhSLHTbXvY4Z5ZZ62m8mSLA';
@@ -256,8 +258,14 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
   const body = json != null ? JSON.stringify(json) : null;
   const contentType = json != null ? 'application/json; charset=utf-8' : 'application/json';
 
+  const orderedHosts = [
+    HOST_POOL[activeHostIndex],
+    ...HOST_POOL.filter((_, i) => i !== activeHostIndex)
+  ];
+
   let lastErr = null;
-  for (const base of HOST_POOL) {
+  for (const base of orderedHosts) {
+    const hostIdx = HOST_POOL.indexOf(base);
     const url = `${base}${pathAndQuery}`;
     const headers = buildSignedHeaders(method, url, 'application/json', contentType, body, includePlayMode);
 
@@ -278,6 +286,9 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
         if (data.code !== 0 && data.code !== undefined) {
           throw new Error(`API error code ${data.code}: ${data.message}`);
         }
+        if (hostIdx !== -1) {
+          activeHostIndex = hostIdx;
+        }
         return data.data ?? data;
       }
       lastErr = new Error(`HTTP ${res.status} from ${base}`);
@@ -293,6 +304,12 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
 // ─── Action handlers ──────────────────────────────────────────────────────────
 
 async function handleSearch(q, type) {
+  const cacheKey = `${q}_${type}`;
+  const now = Date.now();
+  if (serverCache.searches[cacheKey] && (now - serverCache.searches[cacheKey].time < CACHE_TTL_SEARCH)) {
+    return serverCache.searches[cacheKey].data;
+  }
+
   // type: 'movie' → subjectType 1, 'tv' → 2
   const subjectType = type === 'tv' ? 2 : 1;
 
@@ -361,6 +378,7 @@ async function handleSearch(q, type) {
     }
   }
 
+  serverCache.searches[cacheKey] = { data: mergedItems, time: now };
   return mergedItems;
 }
 
@@ -627,10 +645,12 @@ const serverCache = {
   homeTime: 0,
   tabs: {},
   details: {},
+  searches: {},
 };
-const CACHE_TTL_HOME = 5 * 60 * 1000;    // 5 minutes
-const CACHE_TTL_TAB = 5 * 60 * 1000;     // 5 minutes
-const CACHE_TTL_DETAIL = 30 * 60 * 1000; // 30 minutes
+const CACHE_TTL_HOME = 15 * 60 * 1000;    // 15 minutes
+const CACHE_TTL_TAB = 15 * 60 * 1000;     // 15 minutes
+const CACHE_TTL_DETAIL = 24 * 60 * 60 * 1000; // 24 hours
+const CACHE_TTL_SEARCH = 15 * 60 * 1000;  // 15 minutes
 
 async function handleHome() {
   const now = Date.now();
@@ -977,24 +997,39 @@ async function handleDetail(slug, subjectIdParam) {
     throw new Error(`Could not load details for '${slug}'. Please go back and try again.`);
   }
 
-  // Fetch season-info for TV series/anime to get the exact season/episode structure
+  // Fetch season-info and H5 dubs in parallel if applicable
+  const detailPromises = [];
+
   if (rawDetail.subjectType === 2 && rawDetail.subjectId) {
-    try {
-      const seasonInfo = await apiRequest('/wefeed-mobile-bff/subject-api/season-info', { params: { subjectId: rawDetail.subjectId } });
-      if (seasonInfo && seasonInfo.seasons) {
-        rawDetail.seasons = seasonInfo.seasons;
-      }
-    } catch (e) {
-      console.error('[handleDetail] Failed to fetch season-info:', e);
-    }
+    detailPromises.push(
+      apiRequest('/wefeed-mobile-bff/subject-api/season-info', { params: { subjectId: rawDetail.subjectId } })
+        .then(seasonInfo => {
+          if (seasonInfo && seasonInfo.seasons) {
+            rawDetail.seasons = seasonInfo.seasons;
+          }
+        })
+        .catch(e => {
+          console.error('[handleDetail] Failed to fetch season-info:', e);
+        })
+    );
   }
 
-  // Fetch consolidated dubs from H5 detail page if detailUrl is available
   if (rawDetail.detailUrl) {
-    const consolidated = await fetchConsolidatedDubs(rawDetail.detailUrl);
-    if (consolidated && consolidated.length > 0) {
-      rawDetail.dubs = consolidated;
-    }
+    detailPromises.push(
+      fetchConsolidatedDubs(rawDetail.detailUrl)
+        .then(consolidated => {
+          if (consolidated && consolidated.length > 0) {
+            rawDetail.dubs = consolidated;
+          }
+        })
+        .catch(e => {
+          console.error('[handleDetail] Failed to fetch consolidated dubs:', e);
+        })
+    );
+  }
+
+  if (detailPromises.length > 0) {
+    await Promise.all(detailPromises);
   }
 
   // Consolidate dubs from search results as well to ensure all languages are present

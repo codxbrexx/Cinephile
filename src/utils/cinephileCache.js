@@ -40,13 +40,15 @@ export async function fetchWithCache(url, cacheType = 'session', ttlMs = 10 * 60
       }
       const json = await res.json();
       
-      try {
-        storage.setItem(cacheKey, JSON.stringify({
-          data: json,
-          timestamp: Date.now()
-        }));
-      } catch (e) {
-        // Ignore storage write issues
+      if (json && json.ok !== false) {
+        try {
+          storage.setItem(cacheKey, JSON.stringify({
+            data: json,
+            timestamp: Date.now()
+          }));
+        } catch (e) {
+          // Ignore storage write issues
+        }
       }
 
       return json;
