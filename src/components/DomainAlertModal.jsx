@@ -47,41 +47,35 @@ export default function DomainAlertModal() {
               <FaTimes className="text-sm" />
             </button>
 
-            {/* Glowing Bookmark Icon */}
-            <div className="mx-auto w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-500 text-3xl mb-5 mt-2 animate-pulse">
+            {/* Bookmark Icon */}
+            <div className="mx-auto w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-500 text-3xl mb-5 mt-2">
               <FaBookmark />
             </div>
 
             {/* Title */}
-            <h2 className="text-white text-2xl font-black tracking-tight mb-3">
-              Domain Updated! 🚀
+            <h2 className="text-white text-2xl font-bold tracking-tight mb-3">
+              Domain Updated
             </h2>
-
-            {/* Main Domain Highlight Badge */}
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-red-500/10 border border-red-500/20 text-red-400 font-extrabold text-sm mb-5">
-              <FaGlobe className="text-xs" />
-              Main Domain: cinephile.live
-            </div>
 
             {/* Description */}
             <p className="text-gray-300 text-xs sm:text-sm leading-relaxed mb-6 font-medium">
-              Please <strong className="text-white font-bold">bookmark your domain cinephile.live</strong> (press <kbd className="px-1.5 py-0.5 rounded bg-white/10 border border-white/10 text-[10px] text-gray-200">Ctrl + D</kbd> or <kbd className="px-1.5 py-0.5 rounded bg-white/10 border border-white/10 text-[10px] text-gray-200">⌘ + D</kbd>) so you never lose access. Please note that <strong className="text-red-400 font-bold">this is the main domain: cinephile.live</strong>.
+              Please bookmark your domain cinephile.live. Note that this is the main domain: cinephile.live.
             </p>
 
             {/* Buttons */}
             <div className="flex flex-col gap-3">
               <button
                 onClick={handleClose}
-                className="w-full py-3.5 px-6 rounded-xl bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-black text-sm tracking-wide shadow-lg shadow-red-900/40 hover:shadow-red-900/50 transition-all flex items-center justify-center gap-2 transform active:scale-[0.98]"
+                className="w-full py-3 px-6 rounded-xl bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-bold text-sm tracking-wide shadow-lg shadow-red-900/40 hover:shadow-red-900/50 transition-all flex items-center justify-center gap-2 transform active:scale-[0.98]"
               >
-                I've Bookmarked It!
+                Close
               </button>
               
               <button
                 onClick={handleCopy}
                 className="w-full py-2.5 px-6 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] active:bg-white/[0.12] border border-white/10 text-gray-300 hover:text-white font-bold text-xs tracking-wide transition-all transform active:scale-[0.98]"
               >
-                Copy Link Address
+                Copy Link
               </button>
             </div>
           </motion.div>
