@@ -59,7 +59,7 @@ export default function DomainAlertModal() {
 
             {/* Description */}
             <p className="text-gray-300 text-xs sm:text-sm leading-relaxed mb-6 font-medium">
-              Please bookmark your domain cinephile.live. Note that this is the main domain: cinephile.live.
+              Please bookmark your domain <strong className="text-red-400 font-bold">cinephile.live</strong>. Note that this is the main domain: <strong className="text-red-400 font-bold">cinephile.live</strong>.
             </p>
 
             {/* Buttons */}
