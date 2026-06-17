@@ -1021,12 +1021,34 @@ function shapeSubjectDetail(slug, data) {
     country: data.countryName ?? null,
     imdb: data.imdbRatingValue ?? null,
     badge: data.corner ?? null,
-    dubs: (data.dubs ?? []).map(d => ({
-      subjectId: d.subjectId,
-      langName: d.lanName || d.langName || 'Original Audio',
-      langCode: d.lanCode || d.langCode || 'en',
-      original: d.original,
-    })),
+    dubs: (() => {
+      const mapped = (data.dubs ?? []).map(d => {
+        const code = d.lanCode || d.langCode || 'en';
+        let name = d.lanName || d.langName || 'Original Audio';
+        if (code === 'en' && name.toLowerCase().includes('original')) {
+          name = 'Original Audio';
+        }
+        return {
+          subjectId: d.subjectId,
+          langName: name,
+          langCode: code,
+          original: d.original || code === 'en',
+        };
+      });
+
+      const uniqueMap = new Map();
+      for (const d of mapped) {
+        if (!uniqueMap.has(d.langCode)) {
+          uniqueMap.set(d.langCode, d);
+        } else {
+          const existing = uniqueMap.get(d.langCode);
+          if (!existing.original && d.original) {
+            uniqueMap.set(d.langCode, d);
+          }
+        }
+      }
+      return Array.from(uniqueMap.values());
+    })(),
     season_count: data.seNum ?? data.seasonNumbers ?? data.totalSeason ?? null,
     has_resource: data.hasResource ?? false,
     seasons: (data.seasons ?? []).map(s => ({
