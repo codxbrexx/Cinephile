@@ -58,7 +58,7 @@ export default function DMCAPolicy() {
               All takedown requests should be sent to our designated Copyright Agent via email:
             </p>
             <div className="bg-black/40 border border-white/10 rounded-xl p-4 font-mono text-center text-sm md:text-base text-white">
-              dmca@cinephile.app
+              dmca@cinephile.live
             </div>
             <p className="mt-4 text-xs text-gray-500">
               Note: Emailing requests to the email above is the fastest way to get infringing indexing items removed. Sending requests to ISP or hosting partners may delay the removal process.

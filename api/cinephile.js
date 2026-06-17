@@ -1299,6 +1299,8 @@ export default async function handler(req, res) {
         hostname === 'cinephile1.vercel.app' ||
         hostname.endsWith('.vercel.app') ||
         hostname.endsWith('.pages.dev') ||
+        hostname === 'cinephile.live' ||
+        hostname.endsWith('.cinephile.live') ||
         hostname === 'cinephile.app' ||
         hostname.endsWith('.cinephile.app')
       );

@@ -1,7 +1,7 @@
 import { Helmet } from 'react-helmet-async';
 
 const SITE_NAME = 'Cinephile';
-const SITE_URL  = import.meta.env.VITE_SITE_URL || 'https://www.cinephile.app';
+const SITE_URL  = import.meta.env.VITE_SITE_URL || 'https://cinephile.live';
 const DEFAULT_IMAGE = `${SITE_URL}/cinephile2.png`;
 
 /**

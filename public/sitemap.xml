@@ -1,222 +1,222 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://www.cinephile.app/</loc>
+    <loc>https://cinephile.live/</loc>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies</loc>
+    <loc>https://cinephile.live/movies</loc>
     <changefreq>daily</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series</loc>
+    <loc>https://cinephile.live/series</loc>
     <changefreq>daily</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/action</loc>
+    <loc>https://cinephile.live/movies/action</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/adventure</loc>
+    <loc>https://cinephile.live/movies/adventure</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/animation</loc>
+    <loc>https://cinephile.live/movies/animation</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/comedy</loc>
+    <loc>https://cinephile.live/movies/comedy</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/crime</loc>
+    <loc>https://cinephile.live/movies/crime</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/documentary</loc>
+    <loc>https://cinephile.live/movies/documentary</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/drama</loc>
+    <loc>https://cinephile.live/movies/drama</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/family</loc>
+    <loc>https://cinephile.live/movies/family</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/fantasy</loc>
+    <loc>https://cinephile.live/movies/fantasy</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/history</loc>
+    <loc>https://cinephile.live/movies/history</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/horror</loc>
+    <loc>https://cinephile.live/movies/horror</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/music</loc>
+    <loc>https://cinephile.live/movies/music</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/mystery</loc>
+    <loc>https://cinephile.live/movies/mystery</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/romance</loc>
+    <loc>https://cinephile.live/movies/romance</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/science-fiction</loc>
+    <loc>https://cinephile.live/movies/science-fiction</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/tv-movie</loc>
+    <loc>https://cinephile.live/movies/tv-movie</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/thriller</loc>
+    <loc>https://cinephile.live/movies/thriller</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/war</loc>
+    <loc>https://cinephile.live/movies/war</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/western</loc>
+    <loc>https://cinephile.live/movies/western</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/anime</loc>
+    <loc>https://cinephile.live/movies/anime</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/movies/thai-movie</loc>
+    <loc>https://cinephile.live/movies/thai-movie</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/action-and-adventure</loc>
+    <loc>https://cinephile.live/series/action-and-adventure</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/animation</loc>
+    <loc>https://cinephile.live/series/animation</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/comedy</loc>
+    <loc>https://cinephile.live/series/comedy</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/crime</loc>
+    <loc>https://cinephile.live/series/crime</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/documentary</loc>
+    <loc>https://cinephile.live/series/documentary</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/drama</loc>
+    <loc>https://cinephile.live/series/drama</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/family</loc>
+    <loc>https://cinephile.live/series/family</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/kids</loc>
+    <loc>https://cinephile.live/series/kids</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/mystery</loc>
+    <loc>https://cinephile.live/series/mystery</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/reality</loc>
+    <loc>https://cinephile.live/series/reality</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/sci-fi-and-fantasy</loc>
+    <loc>https://cinephile.live/series/sci-fi-and-fantasy</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/soap</loc>
+    <loc>https://cinephile.live/series/soap</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/talk</loc>
+    <loc>https://cinephile.live/series/talk</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/war-and-politics</loc>
+    <loc>https://cinephile.live/series/war-and-politics</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/western</loc>
+    <loc>https://cinephile.live/series/western</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/anime</loc>
+    <loc>https://cinephile.live/series/anime</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/k-drama</loc>
+    <loc>https://cinephile.live/series/k-drama</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/c-drama</loc>
+    <loc>https://cinephile.live/series/c-drama</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/donghua</loc>
+    <loc>https://cinephile.live/series/donghua</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.cinephile.app/series/thai-drama</loc>
+    <loc>https://cinephile.live/series/thai-drama</loc>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
