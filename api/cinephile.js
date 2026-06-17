@@ -838,6 +838,105 @@ async function fetchConsolidatedDubs(detailUrl) {
   return null;
 }
 
+const LANG_MAP = [
+  { keywords: ['hindi', '[hi]', '(hi)', 'hin'], code: 'hi', label: 'Hindi' },
+  { keywords: ['tamil', '[ta]', '(ta)', 'tam'], code: 'ta', label: 'Tamil' },
+  { keywords: ['telugu', '[te]', '(te)', 'tel'], code: 'te', label: 'Telugu' },
+  { keywords: ['bengali', '[bn]', '(bn)', 'ben', 'bangla'], code: 'bn', label: 'Bengali' },
+  { keywords: ['malayalam', '[ml]', '(ml)', 'mal'], code: 'ml', label: 'Malayalam' },
+  { keywords: ['kannada', '[kn]', '(kn)', 'kan'], code: 'kn', label: 'Kannada' },
+  { keywords: ['marathi', '[mr]', '(mr)', 'mar'], code: 'mr', label: 'Marathi' },
+  { keywords: ['punjabi', '[pa]', '(pa)', 'pan'], code: 'pa', label: 'Punjabi' },
+  { keywords: ['bhojpuri', '[bho]', '(bho)'], code: 'bho', label: 'Bhojpuri' },
+  { keywords: ['spanish', 'espanol', '[es]', '(es)', 'spa'], code: 'es', label: 'Spanish' },
+  { keywords: ['french', 'francais', '[fr]', '(fr)', 'fre'], code: 'fr', label: 'French' },
+  { keywords: ['german', 'deutsch', '[de]', '(de)', 'ger'], code: 'de', label: 'German' },
+  { keywords: ['japanese', '[ja]', '(ja)', 'jap'], code: 'ja', label: 'Japanese' },
+  { keywords: ['korean', '[ko]', '(ko)', 'kor'], code: 'ko', label: 'Korean' },
+  { keywords: ['chinese', '[zh]', '(zh)', 'chi'], code: 'zh', label: 'Chinese' },
+  { keywords: ['russian', '[ru]', '(ru)', 'rus'], code: 'ru', label: 'Russian' },
+  { keywords: ['urdu', '[ur]', '(ur)', 'urd'], code: 'ur', label: 'Urdu' },
+];
+
+function cleanTitle(s) {
+  if (!s) return '';
+  return s
+    .toLowerCase()
+    .replace(/\[.*?\]/g, '')
+    .replace(/\(.*?\)/g, '')
+    .replace(/\b(chapter|part|volume|vol|season|s)\b/gi, '')
+    .replace(/\b(in|the|of|and|a|an|to|for|with|on|at|by|from)\b/gi, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+async function consolidateSubjectDubs(rawDetail) {
+  const title = rawDetail.title;
+  if (!title) return;
+
+  const subjectType = rawDetail.subjectType === 2 ? 'tv' : 'movie';
+  const year = rawDetail.releaseDate ? rawDetail.releaseDate.slice(0, 4) : '';
+
+  const cleanTarget = cleanTitle(title);
+  const titlePart = title
+    .replace(/\[.*?\]/g, '')
+    .replace(/\(.*?\)/g, '')
+    .trim();
+
+  try {
+    const searchItems = await handleSearch(titlePart, subjectType);
+    if (searchItems && searchItems.length > 0) {
+      const existingDubs = rawDetail.dubs || [];
+      const seenLangs = new Set();
+
+      existingDubs.forEach(d => {
+        const code = d.lanCode || d.langCode || 'en';
+        seenLangs.add(code);
+      });
+
+      for (const item of searchItems) {
+        if (!item.subjectId) continue;
+        const cleanItem = cleanTitle(item.title);
+        if (cleanItem !== cleanTarget) continue;
+
+        // Check year similarity (±1 year)
+        const itemYear = item.year;
+        if (year && itemYear && itemYear !== year) {
+          continue;
+        }
+
+        // Determine language of this search result
+        const rawTitle = (item.title || '').toLowerCase();
+        let code = 'en';
+        let label = 'Original Audio';
+
+        const foundLang = LANG_MAP.find(lang => 
+          lang.keywords.some(kw => rawTitle.includes(kw))
+        );
+
+        if (foundLang) {
+          code = foundLang.code;
+          label = foundLang.label + ' dub';
+        }
+
+        if (!seenLangs.has(code)) {
+          seenLangs.add(code);
+          existingDubs.push({
+            subjectId: item.subjectId,
+            lanName: label,
+            lanCode: code,
+            original: code === 'en',
+            type: 0
+          });
+        }
+      }
+
+      rawDetail.dubs = existingDubs;
+    }
+  } catch (err) {
+    console.error('[consolidateSubjectDubs] Error consolidations:', err);
+  }
+}
+
 async function handleDetail(slug, subjectIdParam) {
   const cacheKey = `${slug || ''}_${subjectIdParam || ''}`;
   const now = Date.now();
@@ -898,6 +997,9 @@ async function handleDetail(slug, subjectIdParam) {
     }
   }
 
+  // Consolidate dubs from search results as well to ensure all languages are present
+  await consolidateSubjectDubs(rawDetail);
+
   const result = shapeSubjectDetail(slug, rawDetail);
   serverCache.details[cacheKey] = { data: result, time: now };
   return result;
@@ -920,7 +1022,10 @@ function shapeSubjectDetail(slug, data) {
     imdb: data.imdbRatingValue ?? null,
     badge: data.corner ?? null,
     dubs: (data.dubs ?? []).map(d => ({
-      subjectId: d.subjectId, langName: d.lanName, langCode: d.lanCode, original: d.original,
+      subjectId: d.subjectId,
+      langName: d.lanName || d.langName || 'Original Audio',
+      langCode: d.lanCode || d.langCode || 'en',
+      original: d.original,
     })),
     season_count: data.seNum ?? data.seasonNumbers ?? data.totalSeason ?? null,
     has_resource: data.hasResource ?? false,

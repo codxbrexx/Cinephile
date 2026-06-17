@@ -19,7 +19,7 @@ const getCachedData = (key) => {
 };
 
 export function useCinephileDetail(slug, subjectId = null) {
-  const cacheKey = slug || subjectId;
+  const cacheKey = subjectId ? `${slug || ''}_${subjectId}` : slug;
   const [data, setData] = useState(() => getCachedData(cacheKey));
   const [loading, setLoading] = useState(!data);
   const [error, setError] = useState(null);
