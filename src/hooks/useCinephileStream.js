@@ -250,12 +250,40 @@ function parsePlayInfoResult(playData, hevcSupported) {
     return resB - resA;
   });
 
-  const primary = ranked[0];
+  // Select primary stream intelligently:
+  // - For DASH/HLS: prefer the master manifest (resolution 0/empty/Auto) to enable Adaptive Bitrate Streaming (ABR)
+  // - For MP4: prefer 720p to prevent heavy buffering on start
+  let primary = ranked[0];
   const fmt = primary.format?.toUpperCase();
   const isDash = fmt === 'DASH';
   const isHls  = fmt === 'HLS';
-  const streamFormat = isDash ? 'dash' : isHls ? 'hls' : 'mp4';
 
+  if (isDash || isHls) {
+    const masterManifest = filteredStreams.find(s => 
+      s.format?.toUpperCase() === fmt && 
+      (!s.resolutions || Number(s.resolutions) === 0)
+    );
+    if (masterManifest) {
+      primary = masterManifest;
+    }
+  } else {
+    // For MP4, prefer 720p for smooth progressive loading
+    const targetRes = 720;
+    const mp4Streams = filteredStreams.filter(s => s.format?.toUpperCase() === 'MP4');
+    if (mp4Streams.length > 0) {
+      const sortedByPreference = [...mp4Streams].sort((a, b) => {
+        const resA = Number(a.resolutions || 0);
+        const resB = Number(b.resolutions || 0);
+        const diffA = Math.abs(resA - targetRes);
+        const diffB = Math.abs(resB - targetRes);
+        if (diffA !== diffB) return diffA - diffB;
+        return resB - resA;
+      });
+      primary = sortedByPreference[0];
+    }
+  }
+
+  const streamFormat = isDash ? 'dash' : isHls ? 'hls' : 'mp4';
   const streamUrl = primary.url;
 
   const qualities = [];
