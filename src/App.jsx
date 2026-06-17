@@ -22,13 +22,13 @@ const CinephileAnimePage = lazy(() => import('./pages/Home/CinephileHome/Cinephi
 const CinephileDetail = lazy(() => import('./pages/Home/CinephileHome/CinephileDetail'));
 const TermsOfService = lazy(() => import('./pages/Home/TermsOfService'));
 const DMCAPolicy = lazy(() => import('./pages/Home/DMCAPolicy'));
-import TelegramModal from './components/TelegramModal';
+import DomainAlertModal from './components/DomainAlertModal';
 
 function App() {
   useSecurityHardening();
   return (
     <Router>
-      <TelegramModal />
+      <DomainAlertModal />
       <Routes>
         <Route element={<ParentComponent />}>
           <Route index element={<CinephileHomePage />} />
