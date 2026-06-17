@@ -54,18 +54,18 @@ export default function DomainAlertModal() {
 
             {/* Title */}
             <h2 className="text-white text-2xl font-black tracking-tight mb-3">
-              We Have Moved! 🚀
+              Domain Updated! 🚀
             </h2>
 
             {/* Main Domain Highlight Badge */}
             <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-red-500/10 border border-red-500/20 text-red-400 font-extrabold text-sm mb-5">
               <FaGlobe className="text-xs" />
-              cinephile.live
+              Main Domain: cinephile.live
             </div>
 
             {/* Description */}
             <p className="text-gray-300 text-xs sm:text-sm leading-relaxed mb-6 font-medium">
-              We have officially transitioned to our new permanent main domain. Please <strong className="text-white font-bold">bookmark this page</strong> (press <kbd className="px-1.5 py-0.5 rounded bg-white/10 border border-white/10 text-[10px] text-gray-200">Ctrl + D</kbd> or <kbd className="px-1.5 py-0.5 rounded bg-white/10 border border-white/10 text-[10px] text-gray-200">⌘ + D</kbd>) to ensure you always have instant access to Cinephile.
+              Please <strong className="text-white font-bold">bookmark your domain cinephile.live</strong> (press <kbd className="px-1.5 py-0.5 rounded bg-white/10 border border-white/10 text-[10px] text-gray-200">Ctrl + D</kbd> or <kbd className="px-1.5 py-0.5 rounded bg-white/10 border border-white/10 text-[10px] text-gray-200">⌘ + D</kbd>) so you never lose access. Please note that <strong className="text-red-400 font-bold">this is the main domain: cinephile.live</strong>.
             </p>
 
             {/* Buttons */}
