@@ -25,8 +25,8 @@
     -->
 
     <script>
-      if (window.location.hostname === 'cinephile1.vercel.app') {
-        window.location.replace('https://cinephilee.pages.dev' + window.location.pathname + window.location.search);
+      if (window.location.hostname === 'cinephile1.vercel.app' || window.location.hostname === 'cinephilee.pages.dev') {
+        window.location.replace('https://cinephile.live' + window.location.pathname + window.location.search);
       }
       // Unregister any active service workers (e.g. Monetag) to clean up background processes
       if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
