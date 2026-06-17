@@ -19,6 +19,7 @@ const DEFAULT_IMAGE = `${SITE_URL}/cinephile2.png`;
 export default function SEO({
   title,
   description,
+  keywords,
   image,
   url,
   type = 'website',
@@ -27,11 +28,15 @@ export default function SEO({
 }) {
   const fullTitle = title
     ? noSuffix ? title : `${title} | ${SITE_NAME}`
-    : `${SITE_NAME} — Movie & TV Streaming`;
+    : `${SITE_NAME} — Watch Free Movies & TV Shows Online`;
 
   const metaDescription =
     description ||
-    'Discover and stream trending movies and TV shows. Browse by genre, search titles, and watch instantly.';
+    'Cinephile is the ultimate free movie streaming platform. Watch trending movies and TV shows online for free on Cinephile. No sign-up or subscription required.';
+
+  const metaKeywords =
+    keywords ||
+    'cinephile, Cinephile, cinephile movie, cinephile movies, cinephile stream, cinephile streaming, cinephile app, watch movies online, free movie streaming, watch TV shows online, cinephile website, free streaming sites';
 
   const metaImage  = image  || DEFAULT_IMAGE;
   const canonical  = (() => {
@@ -54,6 +59,7 @@ export default function SEO({
       {/* Primary */}
       <title>{fullTitle}</title>
       <meta name="description" content={metaDescription} />
+      <meta name="keywords" content={metaKeywords} />
       <link rel="canonical" href={canonical} />
 
       {/* Open Graph */}

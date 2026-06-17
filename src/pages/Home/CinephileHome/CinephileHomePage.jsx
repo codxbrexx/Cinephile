@@ -158,8 +158,9 @@ export default function CinephileHomePage() {
   return (
     <div className="min-h-screen bg-[#070b14]">
       <SEO
-        title="Cinephile — Stream Movies & TV Shows"
-        description="Watch trending movies and TV shows for free. Browse by genre, discover new releases, and stream instantly on Cinephile."
+        title="Cinephile — Watch Free Movies &amp; TV Shows | Cinephile Movie Streaming"
+        description="Cinephile is the ultimate free movie streaming platform. Watch trending movies, TV shows, and series online for free. Explore thousands of cinephile movies with no subscription."
+        keywords="cinephile, Cinephile, cinephile movie, cinephile movies, cinephile stream, cinephile streaming, free movie streaming, watch movies online free, watch TV shows online, cinephile app, cinephile website"
         noSuffix
       />
       {/* Hero Banner */}

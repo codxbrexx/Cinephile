@@ -1237,10 +1237,17 @@ export default async function handler(req, res) {
 
   // Bot & Web Crawler Protection
   const ua = (req.headers['user-agent'] || '').toLowerCase();
-  const isBot = /bot|spider|crawler|scrape|ahrefs|semrush|bytespider|yandex|googlebot|bingbot|duckduckbot|baiduspider|curl|wget|python|node|axios/i.test(ua);
-  if (isBot) {
-    console.warn(`[Security] Blocking bot request from UA: ${ua}`);
-    return res.status(403).json({ error: 'Access denied: Bots and crawlers are not allowed.' });
+  const isSearchBot = /googlebot|bingbot|duckduckbot|yandex|baiduspider|sogou|exabot/i.test(ua);
+  const isGeneralBot = /bot|spider|crawler|scrape|ahrefs|semrush|bytespider|curl|wget|python|node|axios/i.test(ua);
+
+  if (isSearchBot || isGeneralBot) {
+    const isPublicAction = ['home', 'tabcontent', 'detail', 'search', 'suggest'].includes(req.query.action);
+    if (isSearchBot && isPublicAction) {
+      console.log(`[Security] Allowing search bot (${ua}) for public action: ${req.query.action}`);
+    } else {
+      console.warn(`[Security] Blocking bot request from UA: ${ua} for action: ${req.query.action}`);
+      return res.status(403).json({ error: 'Access denied: Bots and crawlers are not allowed.' });
+    }
   }
 
   // Security Referrer / Origin Check

@@ -53,7 +53,11 @@ export default function CinephileAnimePage() {
 
   return (
     <div className="min-h-screen bg-[#070b14] pb-12">
-      <SEO title="Anime — Cinephile" description="Stream popular and trending anime shows and movies online for free on Cinephile." />
+      <SEO
+        title="Cinephile Anime — Watch Anime Online Free | Cinephile Streaming"
+        description="Stream popular and trending anime shows and movies online for free on Cinephile. Watch the latest episodes, movies, and series with no subscription."
+        keywords="cinephile anime, watch anime online free, free anime streaming, cinephile stream, watch anime free, stream anime online, subbed anime, dubbed anime"
+      />
       {/* Atmospheric gradient top — extends behind the transparent header */}
       <div className="relative pt-28 pb-8 px-4 md:px-6">
         <div className="absolute inset-0 bg-gradient-to-b from-orange-950/40 via-orange-950/10 to-[#070b14] pointer-events-none" />

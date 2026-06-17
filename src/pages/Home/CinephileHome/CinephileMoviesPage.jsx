@@ -48,7 +48,11 @@ export default function CinephileMoviesPage() {
 
   return (
     <div className="min-h-screen bg-[#070b14] pb-12">
-      <SEO title="Movies — Cinephile" description="Stream popular and trending movies online for free on Cinephile." />
+      <SEO
+        title="Cinephile Movies — Watch Free Movies Online | Cinephile Movie Streaming"
+        description="Stream popular and trending movies online for free on Cinephile. Explore a massive library of hollywood, bollywood, and cinephile movies with no registration."
+        keywords="cinephile movies, cinephile movie, watch movies online, free movie streaming, cinephile stream, watch movies online free, free movies, stream movies online"
+      />
       {/* Atmospheric gradient top — extends behind the transparent header */}
       <div className="relative pt-28 pb-8 px-4 md:px-6">
         <div className="absolute inset-0 bg-gradient-to-b from-red-950/40 via-red-950/10 to-[#070b14] pointer-events-none" />

@@ -45,7 +45,11 @@ export default function CinephileTVPage() {
 
   return (
     <div className="min-h-screen bg-[#070b14] pb-12">
-      <SEO title="TV Shows — Cinephile" description="Stream popular and trending TV series online for free on Cinephile." />
+      <SEO
+        title="Cinephile TV Shows — Stream TV Series Online Free | Cinephile Streaming"
+        description="Watch popular and trending TV shows and series online for free on Cinephile. Stream the latest drama, kids, family, action, and reality series with no sign-up."
+        keywords="cinephile tv shows, cinephile tv series, stream tv shows online free, watch tv shows online, free tv streaming, cinephile stream, watch series online free, stream series online"
+      />
       {/* Atmospheric gradient top — extends behind the transparent header */}
       <div className="relative pt-28 pb-8 px-4 md:px-6">
         <div className="absolute inset-0 bg-gradient-to-b from-blue-950/40 via-blue-950/10 to-[#070b14] pointer-events-none" />
