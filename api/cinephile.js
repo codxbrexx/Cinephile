@@ -76,8 +76,8 @@ function verifyStreamSignature(action, url, sign, exp, token) {
 
 const HOST_POOL = [
   'https://api.in' + 'movie' + 'box.com',
-  'https://api4.aoneroom.com',
   'https://api3.aoneroom.com',
+  'https://api4.aoneroom.com',
   'https://api6.aoneroom.com',
   'https://api5.aoneroom.com',
 ];
@@ -250,7 +250,7 @@ function buildSignedHeaders(method, url, accept = 'application/json', contentTyp
 
 // ─── Host-pool HTTP helper ────────────────────────────────────────────────────
 
-async function apiRequest(path, { method = 'GET', params = {}, json = null, includePlayMode = false } = {}) {
+async function apiRequest(path, { method = 'GET', params = {}, json = null, includePlayMode = false, timeout = 3000 } = {}) {
   const qs = new URLSearchParams(params).toString();
   const pathAndQuery = qs ? `${path}?${qs}` : path;
   const body = json != null ? JSON.stringify(json) : null;
@@ -261,12 +261,17 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
     const url = `${base}${pathAndQuery}`;
     const headers = buildSignedHeaders(method, url, 'application/json', contentType, body, includePlayMode);
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeout);
+
     try {
       const res = await fetch(url, {
         method,
         headers,
         body: body ?? undefined,
+        signal: controller.signal,
       });
+      clearTimeout(timeoutId);
 
       if (!RETRY_STATUS_CODES.has(res.status)) {
         const data = await res.json();
@@ -277,7 +282,9 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
       }
       lastErr = new Error(`HTTP ${res.status} from ${base}`);
     } catch (e) {
+      clearTimeout(timeoutId);
       lastErr = e;
+      console.warn(`[apiRequest] Host ${base} failed or timed out: ${e.message}`);
     }
   }
   throw lastErr ?? new Error('All hosts exhausted');
