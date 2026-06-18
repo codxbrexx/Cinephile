@@ -745,7 +745,7 @@ export default function VideoJsPlayer({
         onContextMenu={(e) => e.preventDefault()}
         controlsList="nodownload"
         disablePictureInPicture
-        crossOrigin="anonymous"
+        crossOrigin={mimeType === 'video/mp4' ? undefined : 'anonymous'}
         className={`w-full h-full cursor-pointer transition-all duration-300 ${
           scalingMode === 'contain' ? 'object-contain' : 'object-cover'
         }`}
