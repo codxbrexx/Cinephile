@@ -147,7 +147,7 @@ export default function SearchPage() {
       if (searchCache[cacheKey]) {
         return searchCache[cacheKey];
       }
-      const base = import.meta.env.VITE_API_BASE || (import.meta.env.DEV ? '' : 'https://iammuntazirali-test.hf.space');
+      const base = import.meta.env.VITE_API_BASE || '';
       const url = `${base}/api/cinephile?action=search&q=${encodeURIComponent(queryText)}&type=${type}`;
       const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

@@ -122,7 +122,7 @@ export default function CinephileDetail() {
 
     let active = true;
     setLoadingEpisodes(true);
-    const base = import.meta.env.VITE_API_BASE || (import.meta.env.DEV ? '' : 'https://iammuntazirali-test.hf.space');
+    const base = import.meta.env.VITE_API_BASE || '';
     fetchWithCache(`${base}/api/cinephile?action=resources&id=${detail.subjectId}&se=${season}`, 'session', 10 * 60 * 1000)
       .then(json => {
         if (!active) return;

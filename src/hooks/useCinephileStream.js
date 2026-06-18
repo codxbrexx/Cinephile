@@ -13,7 +13,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { fetchWithCache } from '../utils/cinephileCache';
 
-const API_BASE = (import.meta.env.VITE_API_BASE || (import.meta.env.DEV ? '' : 'https://iammuntazirali-test.hf.space')) + '/api/cinephile';
+const API_BASE = (import.meta.env.VITE_API_BASE || '') + '/api/cinephile';
 
 // Cached value for HEVC support
 let _hevcSupported = null;
@@ -681,7 +681,7 @@ export function useCinephileStream({
 
         // Cache the stream state
         try {
-          const cacheKeyToStore = getStreamCacheKey(subjectIdProp || subjectId, title, type === 'tv' ? season : 0, type === 'tv' ? episode : 0, prefLang);
+          const cacheKeyToStore = getStreamCacheKey(subjectIdProp, title, type === 'tv' ? season : 0, type === 'tv' ? episode : 0, prefLang);
           sessionStorage.setItem(cacheKeyToStore, JSON.stringify({ data: resultState, timestamp: Date.now() }));
         } catch (e) {
           // ignore sessionStorage full
