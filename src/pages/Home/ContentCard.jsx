@@ -2,6 +2,8 @@ import React, { useState, memo, useCallback, useEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
 import { FaPlay, FaStar, FaPlus, FaCheck, FaTrash, FaVolumeMute, FaVolumeUp } from 'react-icons/fa';
 import { useWatchlist } from '../../context/WatchlistContext';
+import { prefetchCinephileSearch } from '../../utils/cinephileCache';
+import { fetchSeriesDetails, fetchMovieDetails } from './Fetcher';
 
 const ContentCard = memo(({
   title,
@@ -94,14 +96,21 @@ const ContentCard = memo(({
   }, [isMuted]);
 
   const handleMouseEnter = useCallback((e) => {
+    // ── Hover Prefetch: instantly fire search + TMDB detail so click is instant ──
+    if (title && mediaType) {
+      prefetchCinephileSearch(title, mediaType === 'tv' ? 'tv' : 'movie');
+    }
+    if (mediaId && mediaType) {
+      if (mediaType === 'tv') fetchSeriesDetails(mediaId).catch(() => {});
+      else if (mediaType === 'movie') fetchMovieDetails(mediaId).catch(() => {});
+    }
+
     if (!mediaId || !mediaType) return;
-    // Skip trailer on touch-only devices (mobile/tablet)
     if (window.matchMedia('(hover: none)').matches) return;
-    
+
     if (e?.currentTarget) {
       const rect = e.currentTarget.getBoundingClientRect();
       const vw = window.innerWidth;
-      // Cards too close to the left/right edges must transform away from the edge
       if (rect.left < vw * 0.15) setPopoutOrigin('left');
       else if (rect.right > vw * 0.85) setPopoutOrigin('right');
       else setPopoutOrigin('center');
@@ -109,8 +118,8 @@ const ContentCard = memo(({
 
     hoverTimerRef.current = setTimeout(() => {
       setShowTrailer(true);
-    }, 800); // 800ms hover creates an intentional feel
-  }, [mediaId, mediaType]);
+    }, 800);
+  }, [mediaId, mediaType, title]);
 
   const handleMouseLeave = useCallback(() => {
     if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);

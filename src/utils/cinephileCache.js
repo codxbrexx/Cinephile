@@ -61,3 +61,25 @@ export async function fetchWithCache(url, cacheType = 'session', ttlMs = 10 * 60
   inFlightRequests.set(url, promise);
   return promise;
 }
+
+/**
+ * Prefetch the Cinephile search result on hover so it's in cache when the user clicks.
+ *
+ * Uses the same URL format and cache parameters as useCinephileStream's mbFetch,
+ * so the result is immediately available as a cache hit on click.
+ * Fire-and-forget — errors are silently ignored.
+ *
+ * @param {string} title  - Movie/show title
+ * @param {'movie'|'tv'}  type  - Content type
+ */
+export function prefetchCinephileSearch(title, type) {
+  if (!title || !type) return;
+  try {
+    const base = (import.meta.env.VITE_API_BASE || '') + '/api/cinephile';
+    const params = new URLSearchParams({ action: 'search', q: title, type });
+    const url = `${base}?${params.toString()}`;
+    // fetchWithCache deduplicates in-flight calls — safe to call on every hover
+    fetchWithCache(url, 'session', 10 * 60 * 1000).catch(() => {});
+  } catch (_) {}
+}
+

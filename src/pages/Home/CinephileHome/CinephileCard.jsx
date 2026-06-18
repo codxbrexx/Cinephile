@@ -1,6 +1,7 @@
-import React, { useState, memo } from 'react';
+import React, { useState, memo, useCallback } from 'react';
 import { FaPlay, FaStar } from 'react-icons/fa';
 import { BiTv, BiMovie } from 'react-icons/bi';
+import { prefetchCinephileSearch } from '../../../utils/cinephileCache';
 
 const CinephileCard = memo(({ movie, onClick }) => {
   const [imgLoaded, setImgLoaded] = useState(false);
@@ -18,13 +19,19 @@ const CinephileCard = memo(({ movie, onClick }) => {
 
   const isTV = subjectType === 2;
   const ratingNum = imdb ? Number(imdb).toFixed(1) : null;
-  const badgeText = badge || (isTV ? null : null); // e.g. "HD", "CAM"
+  const badgeText = badge || (isTV ? null : null);
   const genreText = genres.slice(0, 2).join(' · ');
+
+  const handleMouseEnter = useCallback(() => {
+    // Prefetch search on hover so stream resolves instantly on click
+    if (name) prefetchCinephileSearch(name, isTV ? 'tv' : 'movie');
+  }, [name, isTV]);
 
   return (
     <div
       className="group relative w-full cursor-pointer rounded-xl overflow-hidden ring-1 ring-white/5 hover:ring-white/25 shadow-md hover:shadow-2xl hover:shadow-black/60 bg-[#0d1117] transition-all duration-300 ease-out hover:scale-[1.04] hover:-translate-y-1 active:scale-[0.97]"
       onClick={onClick}
+      onMouseEnter={handleMouseEnter}
       role="button"
       tabIndex={0}
       onKeyPress={(e) => { if (e.key === 'Enter' || e.key === ' ') onClick?.(); }}
