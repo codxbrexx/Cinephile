@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 
-const getCacheKey = (key) => `cinephile_cache_detail_${key}`;
+const getCacheKey = (key) => `cinephile_cache_detail_v3_${key}`;
 const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours cache
 
 const getCachedData = (key) => {

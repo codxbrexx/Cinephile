@@ -118,7 +118,10 @@ export default function CinephileDetail() {
   const [loadingEpisodes, setLoadingEpisodes] = useState(false);
 
   useEffect(() => {
-    if (!detail?.subjectId || !isTV) return;
+    if (!detail?.subjectId || !isTV) {
+      setLoadingEpisodes(false);
+      return;
+    }
 
     if (detail?.seasons && Array.isArray(detail.seasons) && detail.seasons.length > 0) {
       const seasonObj = detail.seasons.find(s => Number(s.se) === Number(season));
@@ -137,6 +140,7 @@ export default function CinephileDetail() {
         }
         if (maxEp > 0) {
           setMaxEpisodes(maxEp);
+          setLoadingEpisodes(false);
           // Don't reset episode here — caller already sets episode=1 when changing season
           return;
         }
@@ -147,10 +151,21 @@ export default function CinephileDetail() {
     let active = true;
     setLoadingEpisodes(true);
     const base = import.meta.env.VITE_API_BASE || '';
+
+    // Safety timeout: 8 seconds maximum for episode loading fallback
+    const timeoutId = setTimeout(() => {
+      if (active) {
+        console.warn('Episode loading timed out, resetting loading state.');
+        setMaxEpisodes(50);
+        setLoadingEpisodes(false);
+      }
+    }, 8000);
+
     fetchWithCache(`${base}/api/cinephile?action=resources&id=${detail.subjectId}&se=${season}&ep=0`, 'session', 10 * 60 * 1000)
       .then(json => {
-        if (!active || !json) return;
-        if (json.ok && Array.isArray(json.data) && json.data.length > 0) {
+        if (!active) return;
+        clearTimeout(timeoutId);
+        if (json && json.ok && Array.isArray(json.data) && json.data.length > 0) {
           // Filter to current season only, then find max episode number
           const seasonResources = json.data.filter(r => {
             const rSe = Number(r.se ?? 0);
@@ -168,14 +183,21 @@ export default function CinephileDetail() {
       })
       .catch(err => {
         console.error('Error fetching episodes:', err);
-        if (active) setMaxEpisodes(50);
+        if (active) {
+          clearTimeout(timeoutId);
+          setMaxEpisodes(50);
+        }
       })
       .finally(() => {
-        if (active) setLoadingEpisodes(false);
+        if (active) {
+          clearTimeout(timeoutId);
+          setLoadingEpisodes(false);
+        }
       });
 
     return () => {
       active = false;
+      clearTimeout(timeoutId);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail?.subjectId, detail?.seasons, season, isTV]);
