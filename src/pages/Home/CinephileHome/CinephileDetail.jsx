@@ -105,7 +105,13 @@ export default function CinephileDetail() {
   }, [filteredDubs, activeSubjectId, selectedLang]);
 
   const isTV = detail?.subjectType === 2;
-  const seasonCount = detail?.season_count ?? 1;
+  // Derive real season count: prefer seasons array length, then API season_count, then 1
+  const seasonCount = React.useMemo(() => {
+    if (detail?.seasons && Array.isArray(detail.seasons) && detail.seasons.length > 0) {
+      return detail.seasons.length;
+    }
+    return detail?.season_count ?? 1;
+  }, [detail?.seasons, detail?.season_count]);
   const type = isTV ? 'tv' : 'movie';
 
   const [maxEpisodes, setMaxEpisodes] = useState(50);
@@ -114,31 +120,48 @@ export default function CinephileDetail() {
   useEffect(() => {
     if (!detail?.subjectId || !isTV) return;
 
-    if (detail?.seasons && Array.isArray(detail.seasons)) {
+    if (detail?.seasons && Array.isArray(detail.seasons) && detail.seasons.length > 0) {
       const seasonObj = detail.seasons.find(s => Number(s.se) === Number(season));
       if (seasonObj) {
-        const maxEp = Number(seasonObj.maxEp) || (seasonObj.allEp ? seasonObj.allEp.split(',').map(Number).filter(Boolean).length : 50);
-        setMaxEpisodes(maxEp);
-        if (episode > maxEp) {
-          setEpisode(1);
+        let maxEp = 0;
+        if (seasonObj.maxEp && Number(seasonObj.maxEp) > 0) {
+          maxEp = Number(seasonObj.maxEp);
+        } else if (seasonObj.allEp) {
+          // allEp can be a string like "1,2,3,..." or a number
+          if (typeof seasonObj.allEp === 'string') {
+            const parsed = seasonObj.allEp.split(',').map(Number).filter(n => !isNaN(n) && n > 0);
+            maxEp = parsed.length;
+          } else if (typeof seasonObj.allEp === 'number') {
+            maxEp = seasonObj.allEp;
+          }
         }
-        return;
+        if (maxEp > 0) {
+          setMaxEpisodes(maxEp);
+          // Don't reset episode here — caller already sets episode=1 when changing season
+          return;
+        }
       }
     }
 
+    // Fallback: fetch all resources for this season to determine episode count
     let active = true;
     setLoadingEpisodes(true);
     const base = import.meta.env.VITE_API_BASE || '';
-    fetchWithCache(`${base}/api/cinephile?action=resources&id=${detail.subjectId}&se=${season}`, 'session', 10 * 60 * 1000)
+    fetchWithCache(`${base}/api/cinephile?action=resources&id=${detail.subjectId}&se=${season}&ep=0`, 'session', 10 * 60 * 1000)
       .then(json => {
-        if (!active) return;
-        if (json.ok && Array.isArray(json.data)) {
-          const eps = json.data.map(r => Number(r.ep ?? r.episode)).filter(n => !isNaN(n) && n > 0);
-          const maxEp = eps.length > 0 ? Math.max(...eps) : 1;
+        if (!active || !json) return;
+        if (json.ok && Array.isArray(json.data) && json.data.length > 0) {
+          // Filter to current season only, then find max episode number
+          const seasonResources = json.data.filter(r => {
+            const rSe = Number(r.se ?? 0);
+            return rSe === 0 || rSe === season; // include se=0 (unknown) as fallback
+          });
+          const source = seasonResources.length > 0 ? seasonResources : json.data;
+          const eps = source
+            .map(r => Number(r.ep ?? r.episode ?? 0))
+            .filter(n => !isNaN(n) && n > 0);
+          const maxEp = eps.length > 0 ? Math.max(...eps) : 50;
           setMaxEpisodes(maxEp);
-          if (episode > maxEp) {
-            setEpisode(1);
-          }
         } else {
           setMaxEpisodes(50);
         }
@@ -154,6 +177,7 @@ export default function CinephileDetail() {
     return () => {
       active = false;
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail?.subjectId, detail?.seasons, season, isTV]);
 
   // Sync state to URL params when state changes

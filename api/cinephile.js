@@ -1084,11 +1084,18 @@ function shapeSubjectDetail(slug, data) {
       }
       return Array.from(uniqueMap.values());
     })(),
-    season_count: data.seNum ?? data.seasonNumbers ?? data.totalSeason ?? null,
+    // Derive season_count: prefer direct API fields, then count from seasons array
+    season_count: (() => {
+      const direct = data.seNum ?? data.seasonNumbers ?? data.totalSeason ?? null;
+      if (direct !== null && Number(direct) > 0) return Number(direct);
+      const fromSeasons = (data.seasons ?? []).length;
+      return fromSeasons > 0 ? fromSeasons : null;
+    })(),
     has_resource: data.hasResource ?? false,
     seasons: (data.seasons ?? []).map(s => ({
       se: s.se,
       maxEp: s.maxEp,
+      // allEp may be a comma-separated string or a number — preserve as-is
       allEp: s.allEp,
     })),
   };
