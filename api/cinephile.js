@@ -462,7 +462,7 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
 
     const actionName = isHevc ? 'transcode' : 'video';
     const token = generateStreamSignature(actionName, r.resourceLink || '', '', exp);
-    const proxyUrl = `${baseUrl}/api/cinephile?action=${actionName}&url=${encodeURIComponent(r.resourceLink || '')}&exp=${exp}&token=${token}`;
+    const proxyUrl = `/api/cinephile?action=${actionName}&url=${encodeURIComponent(r.resourceLink || '')}&exp=${exp}&token=${token}`;
 
     return {
       resourceId: r.resourceId,
@@ -477,7 +477,7 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
       extCaptions: (r.extCaptions ?? []).map(c => {
         const subExp = Date.now() + 15 * 60 * 1000;
         const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
-        const subProxyUrl = `${baseUrl}/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
+        const subProxyUrl = `/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
         return {
           lan: c.lan,
           name: c.lanName || c.lan,
@@ -501,7 +501,7 @@ async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0) {
     const actionName = format === 'DASH' ? 'mpd' : format === 'HLS' ? 'hls' : 'video';
     const exp = Date.now() + 15 * 60 * 1000;
     const token = generateStreamSignature(actionName, s.url || '', s.signCookie ?? '', exp);
-    const proxyUrl = `${baseUrl}/api/cinephile?action=${actionName}&url=${encodeURIComponent(s.url || '')}` +
+    const proxyUrl = `/api/cinephile?action=${actionName}&url=${encodeURIComponent(s.url || '')}` +
       (s.signCookie ? `&sign=${encodeURIComponent(s.signCookie)}` : '') +
       `&exp=${exp}&token=${token}`;
 
@@ -519,7 +519,7 @@ async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0) {
   const captions = (data.captions ?? data.extCaptions ?? []).map(c => {
     const subExp = Date.now() + 15 * 60 * 1000;
     const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
-    const subProxyUrl = `${baseUrl}/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
+    const subProxyUrl = `/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
     return {
       id: c.id,
       lan: c.lan,
@@ -539,7 +539,7 @@ async function handleCaptions(baseUrl, subjectId, resourceId) {
   const captions = (data.extCaptions ?? []).map(c => {
     const subExp = Date.now() + 15 * 60 * 1000;
     const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
-    const subProxyUrl = `${baseUrl}/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
+    const subProxyUrl = `/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
     return {
       id: c.id,
       lan: c.lan,
@@ -1308,7 +1308,7 @@ async function handleHlsProxy(baseUrl, hlsUrl, signCookie, exp, token, res) {
       const isSubPlaylist = absUrl.toLowerCase().includes('.m3u8');
       if (isSubPlaylist) {
         const subToken = generateStreamSignature('hls', absUrl, signCookie || '', exp);
-        return `${baseUrl}/api/cinephile?action=hls&url=${encodeURIComponent(absUrl)}` +
+        return `/api/cinephile?action=hls&url=${encodeURIComponent(absUrl)}` +
           (signCookie ? `&sign=${encodeURIComponent(signCookie)}` : '') +
           `&exp=${exp}&token=${subToken}`;
       }

@@ -56,8 +56,14 @@ export default function CinephileDetail() {
   const [searchParams] = useSearchParams();
   const subjectIdFromUrl = searchParams.get('sid');
   const [playing, setPlaying] = useState(false);
-  const [season, setSeason] = useState(1);
-  const [episode, setEpisode] = useState(1);
+  const [season, setSeason] = useState(() => {
+    const s = Number(searchParams.get('se') || searchParams.get('season'));
+    return s > 0 ? s : 1;
+  });
+  const [episode, setEpisode] = useState(() => {
+    const e = Number(searchParams.get('ep') || searchParams.get('episode'));
+    return e > 0 ? e : 1;
+  });
   const [selectedLang, setSelectedLang] = useState(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('cinephile_pref_lang') || 'en';
@@ -150,6 +156,33 @@ export default function CinephileDetail() {
     };
   }, [detail?.subjectId, detail?.seasons, season, isTV]);
 
+  // Sync state to URL params when state changes
+  useEffect(() => {
+    if (!isTV) return;
+    const urlSe = Number(searchParams.get('se') || searchParams.get('season'));
+    const urlEp = Number(searchParams.get('ep') || searchParams.get('episode'));
+    if (urlSe !== season || urlEp !== episode) {
+      const params = new URLSearchParams(window.location.search);
+      params.set('se', String(season));
+      params.set('ep', String(episode));
+      navigate({ search: `?${params.toString()}` }, { replace: true });
+    }
+  }, [season, episode, isTV, searchParams, navigate]);
+
+  // Sync URL params back to state when URL changes (handles browser Back/Forward navigation)
+  useEffect(() => {
+    if (!isTV) return;
+    const urlSe = Number(searchParams.get('se') || searchParams.get('season')) || 1;
+    const urlEp = Number(searchParams.get('ep') || searchParams.get('episode')) || 1;
+    if (urlSe !== season) {
+      setSeason(urlSe);
+    }
+    if (urlEp !== episode) {
+      setEpisode(urlEp);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, isTV]);
+
   // Stream — starts when user hits Play
   const {
     loading: streamLoading,
@@ -159,7 +192,6 @@ export default function CinephileDetail() {
     fallbackUrl,
     qualities,
     subtitles,
-    subjectId,
   } = useCinephileStream({
     title: detail?.title ?? '',
     year: detail?.release_date ? String(detail.release_date).slice(0, 4) : '',
@@ -308,7 +340,7 @@ export default function CinephileDetail() {
               ) : (
                 <select
                   value={season}
-                  onChange={e => { setSeason(Number(e.target.value)); setEpisode(1); setPlaying(false); }}
+                  onChange={e => { setSeason(Number(e.target.value)); setEpisode(1); }}
                   className="bg-[#151926] border border-white/10 text-white text-sm rounded-xl px-4 py-2 focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500/35 transition-all cursor-pointer font-medium hover:bg-[#1a1f30] hover:border-white/20"
                 >
                   {Array.from({ length: seasonCount || 1 }, (_, i) => i + 1).map(s => (
@@ -326,7 +358,7 @@ export default function CinephileDetail() {
               ) : (
                 <select
                   value={episode}
-                  onChange={e => { setEpisode(Number(e.target.value)); setPlaying(false); }}
+                  onChange={e => { setEpisode(Number(e.target.value)); }}
                   className="bg-[#151926] border border-white/10 text-white text-sm rounded-xl px-4 py-2 focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500/35 transition-all cursor-pointer font-medium hover:bg-[#1a1f30] hover:border-white/20"
                 >
                   {Array.from({ length: maxEpisodes }, (_, i) => i + 1).map(ep => (
