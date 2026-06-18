@@ -121,10 +121,36 @@ const TvDetails = ({ tvId: tvIdProp }) => {
     setError(null);
     setRetrying(true);
     try {
-      const [seriesData, relatedData] = await Promise.all([
+      // ── Optimistic parallel fetch ──────────────────────────────────────────
+      // Read URL params and continue-watching BEFORE any network calls so we can
+      // prefetch the correct season in parallel with series details + related.
+      const urlParams = new URLSearchParams(window.location.search);
+      let urlSeason = getValidParamNumber(urlParams, 'season');
+      let urlEpisode = getValidParamNumber(urlParams, 'episode');
+
+      if (urlSeason === null && urlEpisode === null) {
+        try {
+          const cwCache = JSON.parse(localStorage.getItem('wf_cw_cache_items') || '[]');
+          const cwMatch = cwCache.find(cw => cw.id === numericTvId);
+          if (cwMatch && cwMatch.season && cwMatch.episode) {
+            urlSeason = cwMatch.season;
+            urlEpisode = cwMatch.episode;
+          }
+        } catch { /* ignore cache parse errors */ }
+      }
+
+      // Optimistically assume season 1 (or URL season) — all three fire at once.
+      const optimisticSeason = urlSeason ?? 1;
+
+      setLoadingEpisodes(true);
+      setEpisodesError(null);
+
+      const [seriesData, relatedData, optimisticSeasonData] = await Promise.all([
         fetchSeriesDetails(tvId),
         fetchRelatedSeries(tvId),
+        fetchSeasonEpisodes(tvId, optimisticSeason).catch(() => null), // non-blocking
       ]);
+
       setTv(seriesData);
       setRelated((relatedData ?? []).filter((item) => item?.id && item.id !== seriesData.id).slice(0, 18));
       const filtered = (seriesData.seasons ?? [])
@@ -133,43 +159,35 @@ const TvDetails = ({ tvId: tvIdProp }) => {
       setAllSeasons(filtered);
 
       if (filtered.length > 0) {
-        // Read URL params at fetch time so the correct season/episode is set as the
-        // initial state directly — prevents S1E1 flash before URL sync can override.
-        const urlParams = new URLSearchParams(window.location.search);
-        let urlSeason = getValidParamNumber(urlParams, 'season');
-        let urlEpisode = getValidParamNumber(urlParams, 'episode');
-
-        // ++ Progress Tracking: Resume from exact episode if found in Continue Watching cache ++
-        if (urlSeason === null && urlEpisode === null) {
-          try {
-            const cwCache = JSON.parse(localStorage.getItem('wf_cw_cache_items') || '[]');
-            const cwMatch = cwCache.find(cw => cw.id === numericTvId);
-            if (cwMatch && cwMatch.season && cwMatch.episode) {
-              urlSeason = cwMatch.season;
-              urlEpisode = cwMatch.episode;
-            }
-          } catch { /* ignore cache parse errors */ }
-        }
-
         const selectedSeason =
           (urlSeason && filtered.find((s) => s.season_number === urlSeason))
           ?? filtered[0];
 
-        // Fetch episodes for the initial season
-        setLoadingEpisodes(true);
-        setEpisodesError(null);
         let initialEpisodes = [];
-        try {
-          const seasonData = await fetchSeasonEpisodes(tvId, selectedSeason.season_number);
-          initialEpisodes = seasonData.episodes ?? [];
+
+        // Check if our optimistic prefetch matched the actual selected season
+        if (optimisticSeasonData && selectedSeason.season_number === optimisticSeason) {
+          // Cache hit from optimistic fetch — no extra request needed
+          initialEpisodes = optimisticSeasonData.episodes ?? [];
           setEpisodesCache(prev => ({
             ...prev,
             [selectedSeason.season_number]: initialEpisodes
           }));
-        } catch (err) {
-          setEpisodesError("Failed to load episodes for this season.");
-        } finally {
           setLoadingEpisodes(false);
+        } else {
+          // Optimistic guess was wrong (e.g. URL had a different season) — fetch the correct one
+          try {
+            const seasonData = await fetchSeasonEpisodes(tvId, selectedSeason.season_number);
+            initialEpisodes = seasonData.episodes ?? [];
+            setEpisodesCache(prev => ({
+              ...prev,
+              [selectedSeason.season_number]: initialEpisodes
+            }));
+          } catch (err) {
+            setEpisodesError("Failed to load episodes for this season.");
+          } finally {
+            setLoadingEpisodes(false);
+          }
         }
 
         const selectedEpisode =
@@ -180,9 +198,12 @@ const TvDetails = ({ tvId: tvIdProp }) => {
         setViewingSeason(selectedSeason.season_number);
         setPlayingSeason(selectedSeason.season_number);
         setPlayingEpisode(selectedEpisode);
+      } else {
+        setLoadingEpisodes(false);
       }
     } catch {
       setError("Failed to load TV show details. Please try again.");
+      setLoadingEpisodes(false);
     } finally {
       setLoading(false);
       setRetrying(false);

@@ -1,6 +1,36 @@
 const API_KEY = import.meta.env.VITE_TMDB_API;
 const BASE_URL = import.meta.env.VITE_BASE_URL;
 
+// ─── Lightweight TMDB Client Cache ─────────────────────────────────────────
+// Two-level: in-memory Map (instant, page lifetime) + localStorage (survives reload, with TTL)
+const _memCache = new Map();
+
+function _tmdbCacheGet(key, ttlMs) {
+  // 1. Check in-memory first (fastest)
+  if (_memCache.has(key)) return _memCache.get(key);
+  // 2. Check localStorage with TTL
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const { data, ts } = JSON.parse(raw);
+      if (Date.now() - ts < ttlMs) {
+        _memCache.set(key, data); // warm memory cache
+        return data;
+      }
+      localStorage.removeItem(key);
+    }
+  } catch (_) {}
+  return null;
+}
+
+function _tmdbCacheSet(key, data) {
+  _memCache.set(key, data);
+  try {
+    localStorage.setItem(key, JSON.stringify({ data, ts: Date.now() }));
+  } catch (_) {}
+}
+// ────────────────────────────────────────────────────────────────────────────
+
 /**
  * Fetch content by genre — or by custom override params for special categories
  */
@@ -130,6 +160,11 @@ export const fetchTrending = async (type, page = 1, timeWindow = 'week', signal)
  * @param {number} movieId - The ID of the movie
  */
 export const fetchMovieDetails = async (movieId) => {
+  const cacheKey = `tmdb_movie_detail_${movieId}`;
+  const TTL = 30 * 60 * 1000; // 30 minutes
+  const cached = _tmdbCacheGet(cacheKey, TTL);
+  if (cached) return cached;
+
   try {
     const url = new URL(`${BASE_URL}/movie/${movieId}`);
     url.searchParams.append('api_key', API_KEY);
@@ -144,6 +179,7 @@ export const fetchMovieDetails = async (movieId) => {
     }
 
     const movieData = await response.json();
+    _tmdbCacheSet(cacheKey, movieData);
     return movieData;
   } catch (error) {
     throw new Error(`Movie details fetch failed: ${error.message}`);
@@ -155,6 +191,11 @@ export const fetchMovieDetails = async (movieId) => {
  * @param {number} movieId - The ID of the movie
  */
 export const fetchRelatedMovies = async (movieId) => {
+  const cacheKey = `tmdb_movie_related_${movieId}`;
+  const TTL = 30 * 60 * 1000; // 30 minutes
+  const cached = _tmdbCacheGet(cacheKey, TTL);
+  if (cached) return cached;
+
   try {
     const url = new URL(`${BASE_URL}/movie/${movieId}/recommendations`);
     url.searchParams.append('api_key', API_KEY);
@@ -168,7 +209,9 @@ export const fetchRelatedMovies = async (movieId) => {
     }
 
     const relatedData = await response.json();
-    return relatedData.results;
+    const result = relatedData.results;
+    _tmdbCacheSet(cacheKey, result);
+    return result;
   } catch (error) {
     throw new Error(`Related movies fetch failed: ${error.message}`);
   }
@@ -180,6 +223,11 @@ export const fetchRelatedMovies = async (movieId) => {
  * @param {number} tvId - The ID of the TV series
  */
 export const fetchSeriesDetails = async (tvId) => {
+  const cacheKey = `tmdb_tv_detail_${tvId}`;
+  const TTL = 30 * 60 * 1000; // 30 minutes
+  const cached = _tmdbCacheGet(cacheKey, TTL);
+  if (cached) return cached;
+
   try {
     const url = new URL(`${BASE_URL}/tv/${tvId}`);
     url.searchParams.append('api_key', API_KEY);
@@ -194,6 +242,7 @@ export const fetchSeriesDetails = async (tvId) => {
     }
 
     const seriesData = await response.json();
+    _tmdbCacheSet(cacheKey, seriesData);
     return seriesData;
   } catch (error) {
     throw new Error(`TV series details fetch failed: ${error.message}`);
@@ -209,6 +258,11 @@ export const fetchSeriesDetails = async (tvId) => {
  * @param {number} seasonNumber - The season number to fetch
  */
 export const fetchSeasonEpisodes = async (tvId, seasonNumber) => {
+  const cacheKey = `tmdb_tv_season_${tvId}_${seasonNumber}`;
+  const TTL = 60 * 60 * 1000; // 60 minutes — episodes rarely change
+  const cached = _tmdbCacheGet(cacheKey, TTL);
+  if (cached) return cached;
+
   try {
     const url = new URL(`${BASE_URL}/tv/${tvId}/season/${seasonNumber}`);
     url.searchParams.append('api_key', API_KEY);
@@ -221,6 +275,7 @@ export const fetchSeasonEpisodes = async (tvId, seasonNumber) => {
     }
 
     const seasonData = await response.json();
+    _tmdbCacheSet(cacheKey, seasonData);
     return seasonData;
   } catch (error) {
     throw new Error(`Season ${seasonNumber} fetch failed: ${error.message}`);
@@ -265,6 +320,11 @@ export const fetchAllEpisodes = async (tvId) => {
  * @param {number} tvId - The ID of the TV series
  */
 export const fetchRelatedSeries = async (tvId) => {
+  const cacheKey = `tmdb_tv_related_${tvId}`;
+  const TTL = 30 * 60 * 1000; // 30 minutes
+  const cached = _tmdbCacheGet(cacheKey, TTL);
+  if (cached) return cached;
+
   try {
     const url = new URL(`${BASE_URL}/tv/${tvId}/recommendations`);
     url.searchParams.append('api_key', API_KEY);
@@ -278,7 +338,9 @@ export const fetchRelatedSeries = async (tvId) => {
     }
 
     const relatedSeriesData = await response.json();
-    return relatedSeriesData.results;
+    const result = relatedSeriesData.results;
+    _tmdbCacheSet(cacheKey, result);
+    return result;
   } catch (error) {
     throw new Error(`Related TV series fetch failed: ${error.message}`);
   }

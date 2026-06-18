@@ -532,71 +532,78 @@ export function useCinephileStream({
         let activeLang = prefLang;
 
         const hevcSupported = isHEVCSupported();
-        console.log(`[useCinephileStream] Browser HEVC support: ${hevcSupported}`);
 
-        // ── Step 1: Resolve subjectId and Dubs/Audio Languages ────────────────
+        // ── Step 1: Resolve subjectId via search (skip if already known) ──────
         let resolvedSubjectId = subjectIdProp;
-        let searchDubs = [];
 
         if (!resolvedSubjectId) {
           const searchItems = await mbFetch({ action: 'search', q: title, type });
           if (!alive.current) return;
-
           if (!searchItems?.length) throw new Error('No results found for this title.');
 
-          // Find all available language candidates matching this title + year
           const candidates = findLanguageCandidates(searchItems, title, year);
           let match = candidates.find(c => c.code === prefLang);
-          if (!match) {
-            match = candidates.find(c => c.code === 'en') || candidates[0];
-          }
+          if (!match) match = candidates.find(c => c.code === 'en') || candidates[0];
           resolvedSubjectId = match.subjectId;
         }
 
-        // Use pre-fetched dubs if provided, otherwise fetch details of resolved subjectId
-        if (resolvedSubjectId) {
-          if (dubs && Array.isArray(dubs)) {
-            searchDubs = dubs.filter(d => !d.langName.toLowerCase().includes('sub'));
+        if (!alive.current) return;
+
+        const se = type === 'tv' ? Number(season) : 0;
+        const ep = type === 'tv' ? Number(episode) : 0;
+
+        // ── Step 2: Fire detail + playinfo + resources IN PARALLEL ────────────
+        // Prefetch streams with current resolvedSubjectId while simultaneously
+        // fetching dubs from detail. Common case (subjectId unchanged after dub
+        // matching) saves ~600ms. If dub requires different ID, we re-fetch
+        // using fetchWithCache which deduplicates in-flight requests.
+        let searchDubs = dubs && Array.isArray(dubs)
+          ? dubs.filter(d => !d.langName.toLowerCase().includes('sub'))
+          : null; // null = need to fetch from detail API
+
+        const prefetchSubjectId = resolvedSubjectId;
+
+        const [detailRes, playinfoRes, resourcesRes] = await Promise.allSettled([
+          searchDubs === null
+            ? mbFetch({ action: 'detail', subjectId: resolvedSubjectId })
+            : Promise.resolve(null),
+          mbFetch({ action: 'playinfo', id: resolvedSubjectId, se, ep }),
+          mbFetch({ action: 'resources', id: resolvedSubjectId, se, ep }),
+        ]);
+
+        if (!alive.current) return;
+
+        // Extract dubs from detail response (if we fetched it)
+        if (searchDubs === null) {
+          if (detailRes.status === 'fulfilled' && detailRes.value?.dubs?.length) {
+            searchDubs = detailRes.value.dubs.filter(d => !d.langName.toLowerCase().includes('sub'));
           } else {
-            try {
-              const detailRes = await mbFetch({ action: 'detail', subjectId: resolvedSubjectId });
-              if (detailRes && detailRes.dubs && detailRes.dubs.length > 0) {
-                searchDubs = detailRes.dubs.filter(d => !d.langName.toLowerCase().includes('sub'));
-              }
-            } catch (e) {
-              console.error('[useCinephileStream] Failed to fetch dubs info:', e);
-            }
+            searchDubs = [];
           }
         }
 
-        // Map dubs to languages list
+        // Map dubs to languages list and determine active language
         if (searchDubs.length > 0) {
           languages = searchDubs.map(d => ({
             code: d.langCode,
             label: d.langName,
-            subjectId: d.subjectId
+            subjectId: d.subjectId,
           }));
 
-          // Determine active dub.
-          // 1. If subjectIdProp was explicitly passed, try to find it in the dubs list first.
           let matchedDub = null;
           if (subjectIdProp) {
             matchedDub = searchDubs.find(d => String(d.subjectId) === String(subjectIdProp));
           }
-
-          // 2. If not found or subjectIdProp not passed, use user's preferred language (prefLang)
           if (!matchedDub) {
-            matchedDub = searchDubs.find(d => d.langCode === prefLang) || 
-                         searchDubs.find(d => d.langCode === 'en') || 
+            matchedDub = searchDubs.find(d => d.langCode === prefLang) ||
+                         searchDubs.find(d => d.langCode === 'en') ||
                          searchDubs[0];
           }
-
           if (matchedDub) {
             resolvedSubjectId = matchedDub.subjectId;
             activeLang = matchedDub.langCode;
           }
         } else {
-          // Fallback if no dubs returned by API
           languages = [{ code: prefLang, label: prefLang === 'hi' ? 'Hindi' : 'English' }];
           activeLang = prefLang;
         }
@@ -605,31 +612,36 @@ export function useCinephileStream({
 
         if (!alive.current) return;
 
-        const se = type === 'tv' ? Number(season) : 0;
-        const ep = type === 'tv' ? Number(episode) : 0;
+        // ── Step 3: Re-fetch streams if dub resolved to a different subjectId ─
+        // e.g. user prefers Hindi but search/detail returned English ID.
+        let finalPlayinfoRes = playinfoRes;
+        let finalResourcesRes = resourcesRes;
 
-        // ── Step 2: Parallel fetch of playinfo and resources ─────────────
+        if (String(subjectId) !== String(prefetchSubjectId)) {
+          const [correctedPlayinfo, correctedResources] = await Promise.allSettled([
+            mbFetch({ action: 'playinfo', id: subjectId, se, ep }),
+            mbFetch({ action: 'resources', id: subjectId, se, ep }),
+          ]);
+          if (!alive.current) return;
+          finalPlayinfoRes = correctedPlayinfo;
+          finalResourcesRes = correctedResources;
+        }
+
+        // ── Step 4: Parse stream results ──────────────────────────────────────
         let primaryParsed = null;
         let fallbackParsed = null;
 
-        const [playinfoRes, resourcesRes] = await Promise.allSettled([
-          mbFetch({ action: 'playinfo', id: subjectId, se, ep }),
-          mbFetch({ action: 'resources', id: subjectId, se, ep })
-        ]);
-
-        if (!alive.current) return;
-
-        // Parse playinfo (DASH/HLS) - pass hevcSupported flag
-        if (playinfoRes.status === 'fulfilled' && playinfoRes.value?.streams?.length) {
-          primaryParsed = parsePlayInfoResult(playinfoRes.value, hevcSupported);
+        // Parse playinfo (DASH/HLS)
+        if (finalPlayinfoRes.status === 'fulfilled' && finalPlayinfoRes.value?.streams?.length) {
+          primaryParsed = parsePlayInfoResult(finalPlayinfoRes.value, hevcSupported);
         }
 
-        // Parse resources (MP4) - pass hevcSupported flag
-        if (resourcesRes.status === 'fulfilled' && resourcesRes.value?.length) {
-          let resources = resourcesRes.value;
+        // Parse resources (MP4 fallback)
+        if (finalResourcesRes.status === 'fulfilled' && finalResourcesRes.value?.length) {
+          let resources = finalResourcesRes.value;
           if (type === 'tv' && ep > 0) {
-            resources = resources.filter(r => 
-              Number(r.se) === se && 
+            resources = resources.filter(r =>
+              Number(r.se) === se &&
               (Number(r.ep) === ep || Number(r.episode) === ep)
             );
           }
@@ -642,26 +654,24 @@ export function useCinephileStream({
         const finalUrl = primaryParsed?.streamUrl || fallbackParsed?.streamUrl;
         const finalFormat = primaryParsed?.streamFormat || fallbackParsed?.streamFormat || 'mp4';
         const finalFallbackUrl = primaryParsed ? fallbackParsed?.streamUrl : null;
-        
-        // Merge subtitles/captions
-        const finalSubtitles = primaryParsed?.subtitles?.length 
-          ? primaryParsed.subtitles 
+
+        const finalSubtitles = primaryParsed?.subtitles?.length
+          ? primaryParsed.subtitles
           : (fallbackParsed?.subtitles ?? []);
 
-        // Merge qualities (if primary is MP4 or if we only have fallback)
-        const finalQualities = primaryParsed?.qualities?.length 
-          ? primaryParsed.qualities 
+        const finalQualities = primaryParsed?.qualities?.length
+          ? primaryParsed.qualities
           : (fallbackParsed?.qualities ?? []);
 
         const upgradedUrl = upgradeToHttps(finalUrl);
         const upgradedFallbackUrl = upgradeToHttps(finalFallbackUrl);
         const upgradedQualities = finalQualities.map(q => ({
           ...q,
-          url: upgradeToHttps(q.url)
+          url: upgradeToHttps(q.url),
         }));
         const upgradedSubtitles = finalSubtitles.map(s => ({
           ...s,
-          url: upgradeToHttps(s.url)
+          url: upgradeToHttps(s.url),
         }));
 
         if (!upgradedUrl) throw new Error('No playable stream (H.264 compatible) found for this title.');
