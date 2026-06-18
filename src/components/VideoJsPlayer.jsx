@@ -59,6 +59,9 @@ export default function VideoJsPlayer({
   const seekOverlayTimeout = useRef(null);
   const controlsTimeoutRef = useRef(null);
   const controlsWereVisible = useRef(false);
+  // Throttle timeupdate to max ~4 updates/sec instead of 60fps
+  const lastTimeUpdateRef = useRef(0);
+  const bufferedPercentRef = useRef(0);
 
   const resetControlsTimer = () => {
     if (controlsTimeoutRef.current) {
@@ -501,8 +504,19 @@ export default function VideoJsPlayer({
   const handlePlaying = () => setIsBuffering(false);
 
   const handleTimeUpdate = () => {
+    const now = performance.now();
+    // Throttle: only update state at most ~4 times per second (250ms)
+    // The video itself plays smoothly — this only drives the progress bar UI
+    if (now - lastTimeUpdateRef.current < 250) return;
+    lastTimeUpdateRef.current = now;
     if (videoRef.current) {
-      setCurrentTime(videoRef.current.currentTime);
+      const video = videoRef.current;
+      setCurrentTime(video.currentTime);
+      // Update buffered % here while we're already reading the video element
+      if (video.duration > 0 && video.buffered.length > 0) {
+        const lastEnd = video.buffered.end(video.buffered.length - 1);
+        bufferedPercentRef.current = Math.min(100, (lastEnd / video.duration) * 100);
+      }
     }
   };
 
@@ -715,7 +729,7 @@ export default function VideoJsPlayer({
   };
 
   const playedPercent = duration ? (currentTime / duration) * 100 : 0;
-  const bufferedPercent = getBufferedPercent();
+  const bufferedPercent = bufferedPercentRef.current;
 
   return (
     <div

@@ -205,7 +205,7 @@ export function useSecurityHardening() {
       }
     };
 
-    trapIntervalId = setInterval(runDebuggerTrap, 800);
+    trapIntervalId = setInterval(runDebuggerTrap, 5000); // 5s is plenty — only fires when devtools is open
 
     return () => {
       document.removeEventListener('contextmenu', handleContextMenu);
