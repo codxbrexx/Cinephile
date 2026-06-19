@@ -235,9 +235,9 @@ export default function VideoJsPlayer({
       // Save initial value for drag gestures
       const isLeftHalf = x < rect.width / 2;
       if (isLeftHalf) {
-        initialVal.current = volume; // Use react state volume supporting boost up to 2.0
+        initialVal.current = brightness; // Left side is Brightness
       } else {
-        initialVal.current = brightness;
+        initialVal.current = volume; // Right side is Volume
       }
     }
   };
@@ -272,7 +272,7 @@ export default function VideoJsPlayer({
     if (!isDragging.current && Math.abs(diffY) > 10 && Math.abs(diffY) > Math.abs(diffX)) {
       isDragging.current = true;
       const isLeftHalf = touchStartX.current < rect.width / 2;
-      gestureType.current = isLeftHalf ? 'volume' : 'brightness';
+      gestureType.current = isLeftHalf ? 'brightness' : 'volume';
     }
 
     if (isDragging.current) {
