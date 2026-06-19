@@ -49,10 +49,8 @@ export default defineConfig({
   server: {
     host: '0.0.0.0', // Expose on all network interfaces
     proxy: {
-      // In development, proxy /api/* to our local Vercel dev server
-      // Run: npx vercel dev (separate terminal) or we use a simple express shim.
-      // For now, the api/* calls will go to the same origin when deployed.
-      // To test locally: run `npx vercel dev` on port 3000 alongside vite.
+      // In development, proxy /api/* to our local dev API server.
+      // Run: node dev-api-server.mjs (separate terminal, started by `npm run dev`)
       '/api': {
         target: 'http://localhost:3000',
         changeOrigin: true,

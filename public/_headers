@@ -1,0 +1,17 @@
+# Service Worker — no cache
+/sw.js
+  Cache-Control: no-cache, no-store, must-revalidate
+  Content-Type: application/javascript
+  Service-Worker-Allowed: /
+
+# API endpoints — no cache, CORS open
+/api/*
+  Access-Control-Allow-Origin: *
+  Cache-Control: no-store
+
+# All pages — feature policy for video fullscreen
+/*
+  Permissions-Policy: fullscreen=*, picture-in-picture=*, autoplay=*, encrypted-media=*, screen-wake-lock=*
+  Feature-Policy: fullscreen *; picture-in-picture *; autoplay *; encrypted-media *
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
