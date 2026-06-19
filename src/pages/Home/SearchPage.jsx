@@ -348,9 +348,6 @@ export default function SearchPage() {
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.2 }}
             >
-              <div className="flex items-center gap-2 mb-4">
-                <h2 className="text-lg font-black tracking-tight text-white">Trending Recommendations</h2>
-              </div>
               {homeLoading ? (
                 <div className={GRID_CLASSES}>
                   {Array.from({ length: 7 }).map((_, i) => (
