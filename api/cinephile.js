@@ -76,6 +76,9 @@ function verifyStreamSignature(action, url, sign, exp, token) {
 
 const HOST_POOL = [
   'https://api.in' + 'movie' + 'box.com',
+  'https://api.aoneroom.com',
+  'https://api2.aoneroom.com',
+  'https://api1.aoneroom.com',
   'https://api3.aoneroom.com',
   'https://api4.aoneroom.com',
   'https://api6.aoneroom.com',
@@ -833,10 +836,10 @@ function derefDevalue(data, index) {
 
 async function fetchConsolidatedDubs(detailUrl) {
   if (!detailUrl || typeof detailUrl !== 'string') return null;
-  
+
   // Replace domain with moviebox.pk for reliability
   const url = detailUrl.replace('moviebox.ph', 'moviebox.pk');
-  
+
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 6000);
@@ -847,20 +850,20 @@ async function fetchConsolidatedDubs(detailUrl) {
       signal: controller.signal
     });
     clearTimeout(timeout);
-    
+
     if (res.status !== 200) return null;
-    
+
     const html = await res.text();
     const regex = /<script\b[^>]*>([\s\S]*?)<\/script>/gi;
     let match;
-    
+
     while ((match = regex.exec(html)) !== null) {
       const script = match[1];
       if (script.includes('dubs') && script.includes('Original Audio')) {
         try {
           const data = JSON.parse(script);
           if (!Array.isArray(data)) continue;
-          
+
           let dubsIndex = -1;
           for (let i = 0; i < data.length; i++) {
             const item = data[i];
@@ -869,7 +872,7 @@ async function fetchConsolidatedDubs(detailUrl) {
               break;
             }
           }
-          
+
           if (dubsIndex !== -1) {
             const resolved = derefDevalue(data, dubsIndex);
             if (Array.isArray(resolved) && resolved.length > 0) {
@@ -964,7 +967,7 @@ async function consolidateSubjectDubs(rawDetail) {
         let code = 'en';
         let label = 'Original Audio';
 
-        const foundLang = LANG_MAP.find(lang => 
+        const foundLang = LANG_MAP.find(lang =>
           lang.keywords.some(kw => rawTitle.includes(kw))
         );
 
