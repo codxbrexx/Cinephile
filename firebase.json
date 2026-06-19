@@ -4,7 +4,7 @@
       "emailPassword": true,
       "googleSignIn": {
         "oAuthBrandDisplayName": "Cinephile",
-        "supportEmail": "phyominthein.leo@gmail.com"
+        "supportEmail": "muntazirali2018@gmail.com"
       }
     }
   },
@@ -16,6 +16,6 @@
   },
   "storage": {
     "rules": "storage.rules",
-    "bucket": "weflix-80f9e.firebasestorage.app"
+    "bucket": "cinephile-5704e.firebasestorage.app"
   }
 }
