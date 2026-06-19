@@ -15,6 +15,10 @@ export default function VideoJsPlayer({
   isLoading = false,
 }) {
   const videoRef = useRef(null);
+  
+  // Detect if mobile/tablet to avoid Web Audio API (CORS & iOS limits)
+  const isMobileDevice = typeof navigator !== 'undefined' && 
+    (/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 0));
   const containerRef = useRef(null);
   const hlsRef = useRef(null);
   const dashRef = useRef(null);
@@ -115,15 +119,16 @@ export default function VideoJsPlayer({
     const video = videoRef.current;
     if (!video) return;
 
-    // Clamp volume between 0.0 and 2.0 (200%)
-    const finalVol = Math.max(0, Math.min(2.0, newVol));
+    // Clamp volume: limit to 1.0 on mobile, 2.0 on desktop
+    const maxLimit = isMobileDevice ? 1.0 : 2.0;
+    const finalVol = Math.max(0, Math.min(maxLimit, newVol));
     setVolume(finalVol);
     setIsMuted(finalVol === 0);
 
-    // Lazily connect audio boost node if needed
-    initAudioBoost();
+    if (finalVol > 1.0 && !isMobileDevice) {
+      // Lazily connect audio boost node if needed (only if volume is boosted and not on mobile)
+      initAudioBoost();
 
-    if (finalVol > 1.0) {
       // Standard video element stays at 100% volume
       video.volume = 1.0;
       // Amplification is done via the Web Audio Gain Node
@@ -131,7 +136,7 @@ export default function VideoJsPlayer({
         gainNodeRef.current.gain.value = finalVol;
       }
     } else {
-      // Below or at 100%, keep Gain Node at 1.0 (neutral) and control standard volume
+      // Below or at 100% (or if mobile), keep standard volume control without audio context
       video.volume = finalVol;
       if (gainNodeRef.current) {
         gainNodeRef.current.gain.value = 1.0;
@@ -287,8 +292,8 @@ export default function VideoJsPlayer({
       // Multiply by 2.0 to make gesture adjustments significantly faster on mobile screens
       const deltaPercent = (-diffY / rect.height) * 2.0;
       let newVal = initialVal.current + deltaPercent;
-      const maxVal = gestureType.current === 'volume' ? 2.0 : 1.0;
-      newVal = Math.max(0, Math.min(maxVal, newVal)); // Clamp volume to 2.0 (boosted), brightness to 1.0 (standard)
+      const maxVal = gestureType.current === 'volume' ? (isMobileDevice ? 1.0 : 2.0) : 1.0;
+      newVal = Math.max(0, Math.min(maxVal, newVal)); // Clamp volume to 2.0 (boosted) or 1.0 (mobile), brightness to 1.0 (standard)
 
       if (gestureType.current === 'volume') {
         updateVolume(newVal);
@@ -977,7 +982,7 @@ export default function VideoJsPlayer({
                   <input
                     type="range"
                     min="0"
-                    max="2.0"
+                    max={isMobileDevice ? "1.0" : "2.0"}
                     step="0.05"
                     value={isMuted ? 0 : volume}
                     onChange={handleVolumeChange}
@@ -1353,7 +1358,7 @@ export default function VideoJsPlayer({
                   hudState.type === 'volume' && hudState.value > 1.0 ? 'bg-red-600' : 'bg-white'
                 }`}
                 style={{
-                  width: `${(hudState.value / (hudState.type === 'volume' ? 2.0 : 1.0)) * 100}%`
+                  width: `${(hudState.value / (hudState.type === 'volume' ? (isMobileDevice ? 1.0 : 2.0) : 1.0)) * 100}%`
                 }}
               />
             </div>
