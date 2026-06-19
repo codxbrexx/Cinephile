@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FaVolumeUp, FaSun } from 'react-icons/fa';
 
 export default function VideoJsPlayer({
   url,
@@ -59,6 +58,7 @@ export default function VideoJsPlayer({
   const seekOverlayTimeout = useRef(null);
   const controlsTimeoutRef = useRef(null);
   const controlsWereVisible = useRef(false);
+  const hudTimeoutRef = useRef(null);
   // Throttle timeupdate to max ~4 updates/sec instead of 60fps
   const lastTimeUpdateRef = useRef(0);
   const bufferedPercentRef = useRef(0);
@@ -81,6 +81,7 @@ export default function VideoJsPlayer({
       if (seekOverlayTimeout.current) clearTimeout(seekOverlayTimeout.current);
       if (tapTimeout.current) clearTimeout(tapTimeout.current);
       if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+      if (hudTimeoutRef.current) clearTimeout(hudTimeoutRef.current);
     };
   }, []);
 
@@ -116,6 +117,12 @@ export default function VideoJsPlayer({
     isDragging.current = false;
     gestureType.current = null;
     controlsWereVisible.current = showControls;
+
+    // Clear any pending HUD hide timeout on touch start
+    if (hudTimeoutRef.current) {
+      clearTimeout(hudTimeoutRef.current);
+      hudTimeoutRef.current = null;
+    }
 
     // Show controls instantly on touch start (PC mousemove equivalent)
     if (!showControls) {
@@ -205,7 +212,14 @@ export default function VideoJsPlayer({
     if (isDragging.current) {
       if (e.cancelable) e.preventDefault();
 
-      const deltaPercent = -diffY / rect.height;
+      // Clear any auto-hide timeout since the user is actively dragging
+      if (hudTimeoutRef.current) {
+        clearTimeout(hudTimeoutRef.current);
+        hudTimeoutRef.current = null;
+      }
+
+      // Multiply by 2.0 to make gesture adjustments significantly faster on mobile screens
+      const deltaPercent = (-diffY / rect.height) * 2.0;
       let newVal = initialVal.current + deltaPercent;
       newVal = Math.max(0, Math.min(1, newVal));
 
@@ -232,9 +246,13 @@ export default function VideoJsPlayer({
   const handleTouchEnd = () => {
     isDragging.current = false;
     gestureType.current = null;
-    setTimeout(() => {
+    if (hudTimeoutRef.current) {
+      clearTimeout(hudTimeoutRef.current);
+    }
+    hudTimeoutRef.current = setTimeout(() => {
       setHudState(prev => ({ ...prev, show: false }));
-    }, 800);
+      hudTimeoutRef.current = null;
+    }, 1000);
     resetControlsTimer();
   };
 
@@ -739,9 +757,10 @@ export default function VideoJsPlayer({
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchEnd}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
-      className="relative w-full h-full bg-black select-none overflow-hidden outline-none font-sans group text-white rounded-xl"
+      className="relative w-full h-full bg-black select-none overflow-hidden outline-none font-sans group text-white rounded-xl touch-none"
       style={{ ...style }}
     >
       {/* ── HTML5 Native Video Tag ── */}
@@ -1250,25 +1269,38 @@ export default function VideoJsPlayer({
         style={{ opacity: 0.85 * (1 - brightness) }}
       />
 
-      {/* Center HUD Overlay for Gestures */}
+      {/* Premium Horizontal Top-Center HUD Overlay for Gestures */}
       {hudState.show && (
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-40">
-          <div className="flex flex-col items-center gap-2 px-5 py-4 bg-black/60 border border-white/10 backdrop-blur-md rounded-2xl animate-centerPop">
+        <div className="absolute top-8 left-1/2 -translate-x-1/2 pointer-events-none z-40">
+          <div className="flex items-center gap-3 px-4 py-2.5 bg-black/60 border border-white/10 backdrop-blur-md rounded-full shadow-xl animate-fadeIn">
             {hudState.type === 'volume' ? (
-              <FaVolumeUp className="w-8 h-8 text-white" />
+              hudState.value === 0 ? (
+                <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5 text-white">
+                  <path d="M4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/>
+                </svg>
+              ) : hudState.value < 0.4 ? (
+                <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5 text-white">
+                  <path d="M18.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5 5V4L9 9H5z"/>
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5 text-white">
+                  <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
+                </svg>
+              )
             ) : (
-              <FaSun className="w-8 h-8 text-white animate-spin-slow" />
+              <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5 text-white">
+                <path d="M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zM2 13h2c.55 0 1-.45 1-1s-.45-1-1-1H2c-.55 0-1 .45-1 1s.45 1 1 1zm18 0h2c.55 0 1-.45 1-1s-.45-1-1-1h-2c-.55 0-1 .45-1 1s.45 1 1 1zM11 2v2c0 .55.45 1 1 1s1-.45 1-1V2c0-.55-.45-1-1-1s-1 .45-1 1zm0 18v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1zM5.99 4.58c-.39-.39-1.03-.39-1.41 0s-.39 1.03 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41L5.99 4.58zm12.37 12.37c-.39-.39-1.03-.39-1.41 0s-.39 1.03 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41l-1.06-1.06zm1.06-12.37c-.39-.39-1.03-.39-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06c.39-.38.39-1.02 0-1.41zm-12.37 12.37c-.39-.39-1.03-.39-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06c.39-.38.39-1.02 0-1.41z"/>
+              </svg>
             )}
-            <div className="text-white text-sm font-extrabold tracking-wider min-w-[3rem] text-center">
-              {Math.round(hudState.value * 100)}%
-            </div>
-            {/* Progress bar inside HUD */}
-            <div className="w-24 h-1.5 bg-white/20 rounded-full overflow-hidden">
+            <div className="w-32 h-2 bg-white/25 rounded-full overflow-hidden relative">
               <div 
-                className="h-full bg-red-600 transition-all duration-75"
+                className="h-full bg-white rounded-full transition-all duration-75"
                 style={{ width: `${hudState.value * 100}%` }}
               />
             </div>
+            <span className="text-white text-[11px] font-bold font-mono min-w-[2.2rem] text-right">
+              {Math.round(hudState.value * 100)}%
+            </span>
           </div>
         </div>
       )}
