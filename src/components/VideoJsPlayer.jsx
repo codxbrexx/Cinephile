@@ -59,6 +59,9 @@ export default function VideoJsPlayer({
   const controlsTimeoutRef = useRef(null);
   const controlsWereVisible = useRef(false);
   const hudTimeoutRef = useRef(null);
+  const audioCtxRef = useRef(null);
+  const gainNodeRef = useRef(null);
+  const isAudioConnected = useRef(false);
   // Throttle timeupdate to max ~4 updates/sec instead of 60fps
   const lastTimeUpdateRef = useRef(0);
   const bufferedPercentRef = useRef(0);
@@ -76,12 +79,75 @@ export default function VideoJsPlayer({
     }
   };
 
+  const initAudioBoost = () => {
+    const video = videoRef.current;
+    if (!video || isAudioConnected.current) {
+      if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
+        audioCtxRef.current.resume().catch(() => {});
+      }
+      return;
+    }
+
+    try {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return;
+
+      const ctx = new AudioContextClass();
+      const source = ctx.createMediaElementSource(video);
+      const gainNode = ctx.createGain();
+
+      source.connect(gainNode);
+      gainNode.connect(ctx.destination);
+
+      audioCtxRef.current = ctx;
+      gainNodeRef.current = gainNode;
+      isAudioConnected.current = true;
+
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+    } catch (err) {
+      console.warn("Failed to initialize Web Audio API Gain Node boost:", err);
+    }
+  };
+
+  const updateVolume = (newVol) => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    // Clamp volume between 0.0 and 2.0 (200%)
+    const finalVol = Math.max(0, Math.min(2.0, newVol));
+    setVolume(finalVol);
+    setIsMuted(finalVol === 0);
+
+    // Lazily connect audio boost node if needed
+    initAudioBoost();
+
+    if (finalVol > 1.0) {
+      // Standard video element stays at 100% volume
+      video.volume = 1.0;
+      // Amplification is done via the Web Audio Gain Node
+      if (gainNodeRef.current) {
+        gainNodeRef.current.gain.value = finalVol;
+      }
+    } else {
+      // Below or at 100%, keep Gain Node at 1.0 (neutral) and control standard volume
+      video.volume = finalVol;
+      if (gainNodeRef.current) {
+        gainNodeRef.current.gain.value = 1.0;
+      }
+    }
+  };
+
   useEffect(() => {
     return () => {
       if (seekOverlayTimeout.current) clearTimeout(seekOverlayTimeout.current);
       if (tapTimeout.current) clearTimeout(tapTimeout.current);
       if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
       if (hudTimeoutRef.current) clearTimeout(hudTimeoutRef.current);
+      if (audioCtxRef.current) {
+        audioCtxRef.current.close().catch(() => {});
+      }
     };
   }, []);
 
@@ -169,7 +235,7 @@ export default function VideoJsPlayer({
       // Save initial value for drag gestures
       const isLeftHalf = x < rect.width / 2;
       if (isLeftHalf) {
-        initialVal.current = videoRef.current ? videoRef.current.volume : 0;
+        initialVal.current = volume; // Use react state volume supporting boost up to 2.0
       } else {
         initialVal.current = brightness;
       }
@@ -221,15 +287,10 @@ export default function VideoJsPlayer({
       // Multiply by 2.0 to make gesture adjustments significantly faster on mobile screens
       const deltaPercent = (-diffY / rect.height) * 2.0;
       let newVal = initialVal.current + deltaPercent;
-      newVal = Math.max(0, Math.min(1, newVal));
+      newVal = Math.max(0, Math.min(2.0, newVal)); // Clamp up to 2.0 (200% boost)
 
       if (gestureType.current === 'volume') {
-        const video = videoRef.current;
-        if (video) {
-          video.volume = newVal;
-          setVolume(newVal);
-          setIsMuted(newVal === 0);
-        }
+        updateVolume(newVal);
         setHudState({ show: true, type: 'volume', value: newVal });
       } else if (gestureType.current === 'brightness') {
         setBrightness(newVal);
@@ -590,12 +651,8 @@ export default function VideoJsPlayer({
   };
 
   const handleVolumeChange = (e) => {
-    const video = videoRef.current;
-    if (!video) return;
     const newVol = parseFloat(e.target.value);
-    setVolume(newVol);
-    video.volume = newVol;
-    setIsMuted(newVol === 0);
+    updateVolume(newVol);
   };
 
   const toggleMute = () => {
@@ -687,17 +744,11 @@ export default function VideoJsPlayer({
         break;
       case 'arrowup':
         e.preventDefault();
-        const vUp = Math.min(volume + 0.1, 1);
-        setVolume(vUp);
-        video.volume = vUp;
-        setIsMuted(false);
+        updateVolume(volume + 0.05);
         break;
       case 'arrowdown':
         e.preventDefault();
-        const vDown = Math.max(volume - 0.1, 0);
-        setVolume(vDown);
-        video.volume = vDown;
-        setIsMuted(vDown === 0);
+        updateVolume(volume - 0.05);
         break;
       case 'f':
         e.preventDefault();
@@ -782,6 +833,9 @@ export default function VideoJsPlayer({
         className={`w-full h-full cursor-pointer transition-all duration-300 ${
           scalingMode === 'contain' ? 'object-contain' : 'object-cover'
         }`}
+        style={{
+          filter: brightness > 1.0 ? `brightness(${brightness})` : 'none',
+        }}
         onError={(e) => {
           const videoErr = videoRef.current ? videoRef.current.error : null;
           console.error('HTML5 <video> element error:', videoErr, e);
@@ -922,7 +976,7 @@ export default function VideoJsPlayer({
                   <input
                     type="range"
                     min="0"
-                    max="1"
+                    max="2.0"
                     step="0.05"
                     value={isMuted ? 0 : volume}
                     onChange={handleVolumeChange}
@@ -1266,7 +1320,7 @@ export default function VideoJsPlayer({
       {/* ── Brightness Simulation Overlay ── */}
       <div 
         className="absolute inset-0 bg-black pointer-events-none z-15 transition-opacity duration-75"
-        style={{ opacity: 0.85 * (1 - brightness) }}
+        style={{ opacity: Math.max(0, 0.85 * (1 - brightness)) }}
       />
 
       {/* Premium Horizontal Top-Center HUD Overlay for Gestures */}
@@ -1294,8 +1348,10 @@ export default function VideoJsPlayer({
             )}
             <div className="w-32 h-2 bg-white/25 rounded-full overflow-hidden relative">
               <div 
-                className="h-full bg-white rounded-full transition-all duration-75"
-                style={{ width: `${hudState.value * 100}%` }}
+                className={`h-full rounded-full transition-all duration-75 ${
+                  hudState.value > 1.0 ? 'bg-red-600' : 'bg-white'
+                }`}
+                style={{ width: `${(hudState.value / 2.0) * 100}%` }}
               />
             </div>
             <span className="text-white text-[11px] font-bold font-mono min-w-[2.2rem] text-right">
