@@ -206,15 +206,6 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
           )}
         </div>
 
-        {/* Mobile Search Icon */}
-        <button
-          onClick={() => onNavigate('search')}
-          className="md:hidden text-gray-400 hover:text-white p-2 rounded-xl transition-colors focus:outline-none"
-          aria-label="Search"
-        >
-          <BiSearch className="text-xl" />
-        </button>
-
         {/* Telegram icon (Mobile only) */}
         <a
           href="https://t.me/cinephiledev"
@@ -226,6 +217,15 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
         >
           <FaTelegramPlane className="text-xl" />
         </a>
+
+        {/* Mobile Search Icon */}
+        <button
+          onClick={() => onNavigate('search')}
+          className="md:hidden text-gray-400 hover:text-white p-2 rounded-xl transition-colors focus:outline-none"
+          aria-label="Search"
+        >
+          <BiSearch className="text-xl" />
+        </button>
 
         {/* Profile Dropdown / Sign In Button */}
         {user ? (
