@@ -495,7 +495,7 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
       (r.codecName || '').toLowerCase().includes('h265') ||
       (r.resourceLink || '').toLowerCase().includes('/h265/');
 
-    const actionName = isHevc ? 'transcode' : 'video';
+    const actionName = 'video';
     const token = generateStreamSignature(actionName, r.resourceLink || '', '', exp);
     const proxyUrl = `/api/cinephile?action=${actionName}&url=${encodeURIComponent(r.resourceLink || '')}&exp=${exp}&token=${token}`;
 
