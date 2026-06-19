@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { BiChevronLeft, BiChevronRight } from 'react-icons/bi';
 import { FiArrowRight } from 'react-icons/fi';
 import ContentCard from './ContentCard';
+import { fetchWithCache } from '../../utils/cinephileCache';
 
 const API_KEY = import.meta.env.VITE_TMDB_API;
 const BASE_URL = import.meta.env.VITE_BASE_URL;
@@ -69,7 +70,7 @@ function useRow(type, variant = 'trending', minRating = 0, minVotes = 0, origina
             url.searchParams.append('api_key', API_KEY);
             url.searchParams.append('language', 'en-US');
             url.searchParams.append('page', page);
-            return fetch(url).then(r => r.json());
+            return fetchWithCache(url.toString(), 'session', 30 * 60 * 1000); // 30 mins cache
           }));
           results = pages.flatMap(d => d.results ?? []);
           results = results.filter(i => langs.includes(i.original_language));
@@ -78,8 +79,8 @@ function useRow(type, variant = 'trending', minRating = 0, minVotes = 0, origina
           const url = buildDiscoverUrl(type, variant, langs, minRating, minVotes, sinceYear);
           // Fetch 2 pages for ranked rows so we have enough cards
           const [r1, r2] = await Promise.all([
-            fetch(url).then(r => r.json()),
-            (() => { const u2 = new URL(url); u2.searchParams.set('page', '2'); return fetch(u2).then(r => r.json()); })(),
+            fetchWithCache(url.toString(), 'session', 30 * 60 * 1000),
+            (() => { const u2 = new URL(url); u2.searchParams.set('page', '2'); return fetchWithCache(u2.toString(), 'session', 30 * 60 * 1000); })(),
           ]);
           results = [...(r1.results ?? []), ...(r2.results ?? [])];
         } else {
@@ -87,8 +88,7 @@ function useRow(type, variant = 'trending', minRating = 0, minVotes = 0, origina
           url.searchParams.append('api_key', API_KEY);
           url.searchParams.append('language', 'en-US');
           if (langs) url.searchParams.append('with_original_language', langs[0]);
-          const res = await fetch(url);
-          const data = await res.json();
+          const data = await fetchWithCache(url.toString(), 'session', 30 * 60 * 1000);
           results = data.results ?? [];
         }
 

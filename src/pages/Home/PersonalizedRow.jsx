@@ -7,6 +7,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { auth, db } from '../../firebase';
 import ContentCard from './ContentCard';
 import { useWatchlist } from '../../context/WatchlistContext';
+import { fetchWithCache } from '../../utils/cinephileCache';
 
 const API_KEY = import.meta.env.VITE_TMDB_API;
 const BASE_URL = import.meta.env.VITE_BASE_URL;
