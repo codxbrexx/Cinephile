@@ -287,7 +287,8 @@ export default function VideoJsPlayer({
       // Multiply by 2.0 to make gesture adjustments significantly faster on mobile screens
       const deltaPercent = (-diffY / rect.height) * 2.0;
       let newVal = initialVal.current + deltaPercent;
-      newVal = Math.max(0, Math.min(2.0, newVal)); // Clamp up to 2.0 (200% boost)
+      const maxVal = gestureType.current === 'volume' ? 2.0 : 1.0;
+      newVal = Math.max(0, Math.min(maxVal, newVal)); // Clamp volume to 2.0 (boosted), brightness to 1.0 (standard)
 
       if (gestureType.current === 'volume') {
         updateVolume(newVal);
@@ -1349,9 +1350,11 @@ export default function VideoJsPlayer({
             <div className="w-32 h-2 bg-white/25 rounded-full overflow-hidden relative">
               <div 
                 className={`h-full rounded-full transition-all duration-75 ${
-                  hudState.value > 1.0 ? 'bg-red-600' : 'bg-white'
+                  hudState.type === 'volume' && hudState.value > 1.0 ? 'bg-red-600' : 'bg-white'
                 }`}
-                style={{ width: `${(hudState.value / 2.0) * 100}%` }}
+                style={{
+                  width: `${(hudState.value / (hudState.type === 'volume' ? 2.0 : 1.0)) * 100}%`
+                }}
               />
             </div>
             <span className="text-white text-[11px] font-bold font-mono min-w-[2.2rem] text-right">
