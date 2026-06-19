@@ -75,14 +75,12 @@ function verifyStreamSignature(action, url, sign, exp, token) {
 // ─── Constants (sourced from cinephile_api v3/constants.py + v3/urls.py) ──────
 
 const HOST_POOL = [
-  'https://api.in' + 'movie' + 'box.com',
-  'https://api.aoneroom.com',
-  'https://api2.aoneroom.com',
-  'https://api1.aoneroom.com',
   'https://api3.aoneroom.com',
-  'https://api4.aoneroom.com',
   'https://api6.aoneroom.com',
+  'https://api.in' + 'movie' + 'box.com',
   'https://api5.aoneroom.com',
+  'https://api4.aoneroom.com',
+  'https://api.aoneroom.com',
 ];
 
 let activeHostIndex = 0;
@@ -1071,7 +1069,9 @@ async function handleDetail(slug, subjectIdParam) {
   }
 
   // Consolidate dubs from search results as well to ensure all languages are present
-  await consolidateSubjectDubs(rawDetail);
+  if (!rawDetail.dubs || rawDetail.dubs.length === 0) {
+    await consolidateSubjectDubs(rawDetail);
+  }
 
   const result = shapeSubjectDetail(slug, rawDetail);
   serverCache.details[cacheKey] = { data: result, time: now };

@@ -563,12 +563,17 @@ export function useCinephileStream({
 
         const prefetchSubjectId = resolvedSubjectId;
 
-        const [detailRes, playinfoRes, resourcesRes] = await Promise.allSettled([
-          searchDubs === null
-            ? mbFetch({ action: 'detail', subjectId: resolvedSubjectId })
-            : Promise.resolve(null),
-          mbFetch({ action: 'playinfo', id: resolvedSubjectId, se, ep }),
-          mbFetch({ action: 'resources', id: resolvedSubjectId, se, ep }),
+        // Start requests in parallel
+        const detailPromise = searchDubs === null
+          ? mbFetch({ action: 'detail', subjectId: resolvedSubjectId })
+          : Promise.resolve(null);
+        
+        const playinfoPromise = mbFetch({ action: 'playinfo', id: resolvedSubjectId, se, ep });
+        const resourcesPromise = mbFetch({ action: 'resources', id: resolvedSubjectId, se, ep });
+
+        const [detailRes, playinfoRes] = await Promise.allSettled([
+          detailPromise,
+          playinfoPromise
         ]);
 
         if (!alive.current) return;
@@ -615,30 +620,94 @@ export function useCinephileStream({
         // ── Step 3: Re-fetch streams if dub resolved to a different subjectId ─
         // e.g. user prefers Hindi but search/detail returned English ID.
         let finalPlayinfoRes = playinfoRes;
-        let finalResourcesRes = resourcesRes;
+        let finalResourcesPromise = resourcesPromise;
 
         if (String(subjectId) !== String(prefetchSubjectId)) {
-          const [correctedPlayinfo, correctedResources] = await Promise.allSettled([
-            mbFetch({ action: 'playinfo', id: subjectId, se, ep }),
-            mbFetch({ action: 'resources', id: subjectId, se, ep }),
+          const [correctedPlayinfo] = await Promise.allSettled([
+            mbFetch({ action: 'playinfo', id: subjectId, se, ep })
           ]);
           if (!alive.current) return;
           finalPlayinfoRes = correctedPlayinfo;
-          finalResourcesRes = correctedResources;
+          finalResourcesPromise = mbFetch({ action: 'resources', id: subjectId, se, ep });
         }
 
         // ── Step 4: Parse stream results ──────────────────────────────────────
         let primaryParsed = null;
-        let fallbackParsed = null;
 
         // Parse playinfo (DASH/HLS)
         if (finalPlayinfoRes.status === 'fulfilled' && finalPlayinfoRes.value?.streams?.length) {
           primaryParsed = parsePlayInfoResult(finalPlayinfoRes.value, hevcSupported);
         }
 
-        // Parse resources (MP4 fallback)
-        if (finalResourcesRes.status === 'fulfilled' && finalResourcesRes.value?.length) {
-          let resources = finalResourcesRes.value;
+        if (primaryParsed) {
+          const upgradedUrl = upgradeToHttps(primaryParsed.streamUrl);
+          const upgradedQualities = primaryParsed.qualities.map(q => ({
+            ...q,
+            url: upgradeToHttps(q.url),
+          }));
+          const upgradedSubtitles = primaryParsed.subtitles.map(s => ({
+            ...s,
+            url: upgradeToHttps(s.url),
+          }));
+
+          const resultState = {
+            loading:      false,
+            error:        null,
+            streamUrl:    upgradedUrl,
+            streamFormat: primaryParsed.streamFormat,
+            fallbackUrl:  null,
+            qualities:    upgradedQualities,
+            subtitles:    upgradedSubtitles,
+            subjectId,
+            languages,
+            activeLang,
+          };
+
+          setState(resultState);
+
+          try {
+            const cacheKeyToStore = getStreamCacheKey(subjectIdProp, title, type === 'tv' ? season : 0, type === 'tv' ? episode : 0, prefLang);
+            sessionStorage.setItem(cacheKeyToStore, JSON.stringify({ data: resultState, timestamp: Date.now() }));
+          } catch (e) {}
+
+          finalResourcesPromise.then(resData => {
+            if (!alive.current) return;
+            let resources = resData;
+            if (type === 'tv' && ep > 0) {
+              resources = resources.filter(r =>
+                Number(r.se) === se &&
+                (Number(r.ep) === ep || Number(r.episode) === ep)
+              );
+            }
+            const fallbackParsed = parseResourcesResult(resources);
+            if (fallbackParsed && fallbackParsed.streamUrl) {
+              const upgradedFallbackUrl = upgradeToHttps(fallbackParsed.streamUrl);
+              setState(prev => {
+                if (prev.streamUrl !== upgradedUrl) return prev;
+                const updated = {
+                  ...prev,
+                  fallbackUrl: upgradedFallbackUrl,
+                };
+                try {
+                  const cacheKeyToStore = getStreamCacheKey(subjectIdProp, title, type === 'tv' ? season : 0, type === 'tv' ? episode : 0, prefLang);
+                  sessionStorage.setItem(cacheKeyToStore, JSON.stringify({ data: updated, timestamp: Date.now() }));
+                } catch (e) {}
+                return updated;
+              });
+            }
+          }).catch(err => {
+            console.warn('[useCinephileStream] background resources resolution failed:', err);
+          });
+
+          return;
+        }
+
+        // If playinfo failed, wait for resources fallback
+        let fallbackParsed = null;
+        try {
+          const fallbackData = await finalResourcesPromise;
+          if (!alive.current) return;
+          let resources = fallbackData;
           if (type === 'tv' && ep > 0) {
             resources = resources.filter(r =>
               Number(r.se) === se &&
@@ -646,25 +715,18 @@ export function useCinephileStream({
             );
           }
           fallbackParsed = parseResourcesResult(resources);
+        } catch (err) {
+          console.warn('[useCinephileStream] fallback resources fetch failed:', err);
         }
 
         if (!alive.current) return;
 
-        // Determine final output streams
-        const finalUrl = primaryParsed?.streamUrl || fallbackParsed?.streamUrl;
-        const finalFormat = primaryParsed?.streamFormat || fallbackParsed?.streamFormat || 'mp4';
-        const finalFallbackUrl = primaryParsed ? fallbackParsed?.streamUrl : null;
-
-        const finalSubtitles = primaryParsed?.subtitles?.length
-          ? primaryParsed.subtitles
-          : (fallbackParsed?.subtitles ?? []);
-
-        const finalQualities = primaryParsed?.qualities?.length
-          ? primaryParsed.qualities
-          : (fallbackParsed?.qualities ?? []);
+        const finalUrl = fallbackParsed?.streamUrl;
+        const finalFormat = fallbackParsed?.streamFormat || 'mp4';
+        const finalSubtitles = fallbackParsed?.subtitles ?? [];
+        const finalQualities = fallbackParsed?.qualities ?? [];
 
         const upgradedUrl = upgradeToHttps(finalUrl);
-        const upgradedFallbackUrl = upgradeToHttps(finalFallbackUrl);
         const upgradedQualities = finalQualities.map(q => ({
           ...q,
           url: upgradeToHttps(q.url),
@@ -674,14 +736,14 @@ export function useCinephileStream({
           url: upgradeToHttps(s.url),
         }));
 
-        if (!upgradedUrl) throw new Error('No playable stream (H.264 compatible) found for this title.');
+        if (!upgradedUrl) throw new Error('No playable stream found for this title.');
 
         const resultState = {
           loading:      false,
           error:        null,
           streamUrl:    upgradedUrl,
           streamFormat: finalFormat,
-          fallbackUrl:  upgradedFallbackUrl,
+          fallbackUrl:  null,
           qualities:    upgradedQualities,
           subtitles:    upgradedSubtitles,
           subjectId,
@@ -689,13 +751,10 @@ export function useCinephileStream({
           activeLang,
         };
 
-        // Cache the stream state
         try {
           const cacheKeyToStore = getStreamCacheKey(subjectIdProp, title, type === 'tv' ? season : 0, type === 'tv' ? episode : 0, prefLang);
           sessionStorage.setItem(cacheKeyToStore, JSON.stringify({ data: resultState, timestamp: Date.now() }));
-        } catch (e) {
-          // ignore sessionStorage full
-        }
+        } catch (e) {}
 
         setState(resultState);
 
