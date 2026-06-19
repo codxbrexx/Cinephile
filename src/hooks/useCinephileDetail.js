@@ -1,16 +1,27 @@
 import { useState, useEffect } from 'react';
+import { fetchWithCache } from '../utils/cinephileCache';
 
-const getCacheKey = (key) => `cinephile_cache_detail_v3_${key}`;
 const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours cache
 
-const getCachedData = (key) => {
-  if (!key) return null;
+const getDetailUrl = (slug, subjectId) => {
+  if (!slug) return '';
+  const base = (import.meta.env.VITE_API_BASE || '') + '/api/cinephile';
+  let url = `${base}?action=detail&slug=${encodeURIComponent(slug)}`;
+  if (subjectId) {
+    url += `&subjectId=${encodeURIComponent(subjectId)}`;
+  }
+  return url;
+};
+
+const getCachedData = (url) => {
+  if (!url) return null;
   try {
-    const cached = localStorage.getItem(getCacheKey(key));
+    const cacheKey = `cinephile_api_cache_${url}`;
+    const cached = localStorage.getItem(cacheKey);
     if (!cached) return null;
     const { data, timestamp } = JSON.parse(cached);
     if (Date.now() - timestamp < CACHE_TTL) {
-      return data;
+      return data.data ?? data;
     }
     return null;
   } catch (e) {
@@ -19,43 +30,29 @@ const getCachedData = (key) => {
 };
 
 export function useCinephileDetail(slug, subjectId = null) {
-  const cacheKey = subjectId ? `${slug || ''}_${subjectId}` : slug;
-  const [data, setData] = useState(() => getCachedData(cacheKey));
-  const [loading, setLoading] = useState(!data);
+  const url = getDetailUrl(slug, subjectId);
+  const [data, setData] = useState(() => getCachedData(url));
+  const [loading, setLoading] = useState(() => !getCachedData(url));
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    if (!slug && !subjectId) return;
+    if (!url) return;
     let cancelled = false;
-    const cached = getCachedData(cacheKey);
+    const cached = getCachedData(url);
+    
     setData(cached);
     if (cached) {
       setLoading(false);
       return;
     }
+
     setLoading(true);
     setError(null);
-    
-    const base = import.meta.env.VITE_API_BASE || '';
-    let url = `${base}/api/cinephile?action=detail`;
-    if (slug) url += `&slug=${encodeURIComponent(slug)}`;
-    if (subjectId) url += `&subjectId=${encodeURIComponent(subjectId)}`;
 
-    fetch(url)
-      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+    fetchWithCache(url, 'local', CACHE_TTL)
       .then(json => {
         if (cancelled) return;
         const result = json.data ?? json;
-        if (cacheKey) {
-          try {
-            localStorage.setItem(getCacheKey(cacheKey), JSON.stringify({
-              data: result,
-              timestamp: Date.now()
-            }));
-          } catch (e) {
-            // ignore quota errors
-          }
-        }
         setData(result);
         setError(null);
       })
@@ -65,8 +62,12 @@ export function useCinephileDetail(slug, subjectId = null) {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
-    return () => { cancelled = true; };
-  }, [slug, subjectId, cacheKey]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [url]);
 
   return { data, loading, error };
 }
+

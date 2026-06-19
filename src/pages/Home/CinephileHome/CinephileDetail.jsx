@@ -7,6 +7,7 @@ import { useCinephileDetail } from '../../../hooks/useCinephileDetail';
 import { useCinephileStream } from '../../../hooks/useCinephileStream';
 import { fetchWithCache } from '../../../utils/cinephileCache';
 import SEO from '../SEO';
+import DetailPageSkeleton from '../reused/DetailPageSkeleton';
 
 const VideoJsPlayer = lazy(() => import('../../../components/VideoJsPlayer'));
 
@@ -279,14 +280,15 @@ export default function CinephileDetail() {
 
   // ── Loading state ──────────────────────────────────────────────────────────
   if (detailLoading && !hasDetail) {
-    return (
-      <div className="min-h-screen bg-[#070b14] flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <FaSpinner className="text-red-500 text-3xl animate-spin" />
-          <p className="text-gray-400 text-sm">Loading details...</p>
-        </div>
-      </div>
+    const isTvLoadingFallback = !detail && (
+      searchParams.has('se') || 
+      searchParams.has('season') || 
+      searchParams.has('ep') || 
+      searchParams.has('episode') ||
+      (decodedSlug && (decodedSlug.toLowerCase().includes('season') || decodedSlug.toLowerCase().includes('episode')))
     );
+    const skeletonType = (isTV || isTvLoadingFallback) ? 'tv' : 'movie';
+    return <DetailPageSkeleton type={skeletonType} />;
   }
 
   // ── Error state ────────────────────────────────────────────────────────────

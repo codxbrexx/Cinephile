@@ -1,7 +1,7 @@
 import React, { useState, memo, useCallback } from 'react';
 import { FaPlay, FaStar } from 'react-icons/fa';
 import { BiTv, BiMovie } from 'react-icons/bi';
-import { prefetchCinephileSearch } from '../../../utils/cinephileCache';
+import { prefetchCinephileSearch, prefetchCinephileDetail } from '../../../utils/cinephileCache';
 
 const CinephileCard = memo(({ movie, onClick }) => {
   const [imgLoaded, setImgLoaded] = useState(false);
@@ -15,6 +15,8 @@ const CinephileCard = memo(({ movie, onClick }) => {
     year,
     subjectType, // 1 = movie, 2 = TV
     genres = [],
+    slug,
+    subjectId,
   } = movie;
 
   const isTV = subjectType === 2;
@@ -25,7 +27,8 @@ const CinephileCard = memo(({ movie, onClick }) => {
   const handleMouseEnter = useCallback(() => {
     // Prefetch search on hover so stream resolves instantly on click
     if (name) prefetchCinephileSearch(name, isTV ? 'tv' : 'movie');
-  }, [name, isTV]);
+    if (slug) prefetchCinephileDetail(slug, subjectId);
+  }, [name, isTV, slug, subjectId]);
 
   return (
     <div

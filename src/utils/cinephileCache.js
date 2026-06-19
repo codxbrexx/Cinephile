@@ -83,3 +83,20 @@ export function prefetchCinephileSearch(title, type) {
   } catch (_) {}
 }
 
+/**
+ * Prefetch the Cinephile detail result on hover so it's in cache when the user clicks.
+ *
+ * @param {string} slug      - Movie/show URL slug
+ * @param {string} subjectId - Content subject ID
+ */
+export function prefetchCinephileDetail(slug, subjectId) {
+  if (!slug) return;
+  try {
+    const base = (import.meta.env.VITE_API_BASE || '') + '/api/cinephile';
+    let url = `${base}?action=detail&slug=${encodeURIComponent(slug)}`;
+    if (subjectId) url += `&subjectId=${encodeURIComponent(subjectId)}`;
+    // fetchWithCache deduplicates in-flight calls — safe to call on every hover
+    fetchWithCache(url, 'local', 24 * 60 * 60 * 1000).catch(() => {});
+  } catch (_) {}
+}
+
