@@ -282,7 +282,13 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
       clearTimeout(timeoutId);
 
       if (!RETRY_STATUS_CODES.has(res.status)) {
-        const data = await res.json();
+        const text = await res.text();
+        let data;
+        try {
+          data = JSON.parse(text);
+        } catch (jsonErr) {
+          throw new Error(`HTTP ${res.status} JSON parse failed: ${jsonErr.message}. Content: ${text.slice(0, 500)}`);
+        }
         if (data.code !== 0 && data.code !== undefined) {
           throw new Error(`API error code ${data.code}: ${data.message}`);
         }
@@ -291,7 +297,8 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
         }
         return data.data ?? data;
       }
-      lastErr = new Error(`HTTP ${res.status} from ${base}`);
+      const errText = await res.text().catch(() => '');
+      lastErr = new Error(`HTTP ${res.status} from ${base}. Content: ${errText.slice(0, 200)}`);
     } catch (e) {
       clearTimeout(timeoutId);
       lastErr = e;
