@@ -452,6 +452,34 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
     console.error('[handleResources] error:', err);
   }
 
+  // Fallback to subject-api/get details (which contains resourceDetectors) if RESOURCE_PATH returns nothing for a movie
+  if (allItems.length === 0 && se === 0 && ep === 0) {
+    try {
+      console.log(`[handleResources] RESOURCE_PATH returned empty for movie subjectId=${subjectId}. Falling back to detail SUBJECT_GET_PATH...`);
+      const detail = await apiRequest(SUBJECT_GET_PATH, { params: { subjectId } });
+      if (detail && detail.resourceDetectors && detail.resourceDetectors.length > 0) {
+        allItems = detail.resourceDetectors.map(r => ({
+          resourceId: r.resourceId || r.id || `res_${Math.random().toString(36).substring(2, 9)}`,
+          resourceLink: r.downloadUrl,
+          resolution: r.resolution,
+          codecName: r.codecName,
+          size: r.size || r.totalSize || '',
+          se: r.se ?? 0,
+          ep: r.ep ?? 0,
+          episode: r.episode ?? 0,
+          title: r.title || detail.title || '',
+          extCaptions: (r.subtitles || r.extCaptions || []).map(c => ({
+            lan: c.lan,
+            lanName: c.lanName || c.name || c.lan,
+            url: c.url,
+          })),
+        }));
+      }
+    } catch (err) {
+      console.error('[handleResources] fallback to detail/get resourceDetectors failed:', err);
+    }
+  }
+
   const seenIds = new Set();
   const uniqueItems = [];
   for (const r of allItems) {
