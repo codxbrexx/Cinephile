@@ -206,6 +206,15 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
           )}
         </div>
 
+        {/* Mobile Search Icon */}
+        <button
+          onClick={() => onNavigate('search')}
+          className="md:hidden text-gray-400 hover:text-white p-2 rounded-xl transition-colors focus:outline-none"
+          aria-label="Search"
+        >
+          <BiSearch className="text-xl" />
+        </button>
+
         {/* Telegram icon (Mobile only) */}
         <a
           href="https://t.me/cinephiledev"
@@ -218,60 +227,58 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
           <FaTelegramPlane className="text-xl" />
         </a>
 
-        {/* Profile Dropdown / Sign In Button (hidden on mobile/tablet) */}
-        <div className="hidden md:block">
-          {user ? (
-            <div className="relative">
-              <button
-                onClick={toggleDropdown}
-                className="flex items-center justify-center w-8 h-8 rounded-full bg-red-600/20 border border-red-500/35 text-red-400 font-bold hover:bg-red-600 hover:text-white transition-all cursor-pointer select-none focus:outline-none hover:scale-105 active:scale-95"
-              >
-                {getInitials()}
-              </button>
-
-              {/* Dropdown Menu */}
-              {showDropdown && (
-                <div
-                  ref={dropdownRef}
-                  className="absolute right-0 mt-2.5 w-48 bg-[#0a0c12] border border-white/[0.08] rounded-xl shadow-xl py-2 z-50 origin-top-right animate-fadeIn"
-                >
-                  <div className="px-4 py-2 border-b border-white/[0.05]">
-                    <p className="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Logged in as</p>
-                    <p className="text-white text-xs font-semibold truncate mt-0.5">
-                      {user.displayName || user.email}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => {
-                      onNavigate('watchlist');
-                      setShowDropdown(false);
-                    }}
-                    className="w-full text-left px-4 py-2 text-xs text-gray-300 hover:text-white hover:bg-white/5 transition-colors font-medium flex items-center gap-2"
-                  >
-                    <BiBookmark className="text-sm text-gray-400" /> My Watchlist
-                  </button>
-                  <div className="h-px bg-white/[0.05] my-1" />
-                  <button
-                    onClick={() => {
-                      handleLogout();
-                      setShowDropdown(false);
-                    }}
-                    className="w-full text-left px-4 py-2 text-xs text-red-400 hover:text-red-300 hover:bg-red-500/10 transition-colors font-semibold flex items-center gap-2"
-                  >
-                    <FaSignOutAlt className="text-sm" /> Log Out
-                  </button>
-                </div>
-              )}
-            </div>
-          ) : (
+        {/* Profile Dropdown / Sign In Button */}
+        {user ? (
+          <div className="relative">
             <button
-              onClick={onOpenAuthModal}
-              className="flex items-center gap-1.5 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-bold px-4 py-1.5 rounded-xl text-xs sm:text-sm transition-all shadow-md shadow-red-950/20 hover:scale-105"
+              onClick={toggleDropdown}
+              className="flex items-center justify-center w-8 h-8 rounded-full bg-red-600/20 border border-red-500/35 text-red-400 font-bold hover:bg-red-600 hover:text-white transition-all cursor-pointer select-none focus:outline-none hover:scale-105 active:scale-95"
             >
-              <span>Sign In</span>
+              {getInitials()}
             </button>
-          )}
-        </div>
+
+            {/* Dropdown Menu */}
+            {showDropdown && (
+              <div
+                ref={dropdownRef}
+                className="absolute right-0 mt-2.5 w-48 bg-[#0a0c12] border border-white/[0.08] rounded-xl shadow-xl py-2 z-50 origin-top-right animate-fadeIn"
+              >
+                <div className="px-4 py-2 border-b border-white/[0.05]">
+                  <p className="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Logged in as</p>
+                  <p className="text-white text-xs font-semibold truncate mt-0.5">
+                    {user.displayName || user.email}
+                  </p>
+                </div>
+                <button
+                  onClick={() => {
+                    onNavigate('watchlist');
+                    setShowDropdown(false);
+                  }}
+                  className="w-full text-left px-4 py-2 text-xs text-gray-300 hover:text-white hover:bg-white/5 transition-colors font-medium flex items-center gap-2"
+                >
+                  <BiBookmark className="text-sm text-gray-400" /> My Watchlist
+                </button>
+                <div className="h-px bg-white/[0.05] my-1" />
+                <button
+                  onClick={() => {
+                    handleLogout();
+                    setShowDropdown(false);
+                  }}
+                  className="w-full text-left px-4 py-2 text-xs text-red-400 hover:text-red-300 hover:bg-red-500/10 transition-colors font-semibold flex items-center gap-2"
+                >
+                  <FaSignOutAlt className="text-sm" /> Log Out
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <button
+            onClick={onOpenAuthModal}
+            className="flex items-center gap-1.5 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-bold px-4 py-1.5 rounded-xl text-xs sm:text-sm transition-all shadow-md shadow-red-950/20 hover:scale-105"
+          >
+            <span>Sign In</span>
+          </button>
+        )}
       </div>
     </header>
   );
