@@ -109,8 +109,9 @@ async function fetchAOneRoomPlayInfo(subjectId, se, ep) {
   
   const { url, headers } = signJson.data;
 
-  // 2. Fetch directly from AOneRoom API from client browser
-  const apiRes = await fetch(url, { headers });
+  // 2. Fetch via proxy to bypass CORS and geo-blocking
+  const proxyUrl = `${API_BASE}?action=proxy_client&url=${encodeURIComponent(url)}`;
+  const apiRes = await fetch(proxyUrl, { headers });
   if (!apiRes.ok) throw new Error(`AOneRoom API returned HTTP ${apiRes.status}`);
   const apiJson = await apiRes.json();
   if (apiJson.code !== 0 && apiJson.code !== undefined) {
@@ -147,8 +148,9 @@ async function fetchAOneRoomResources(subjectId, se, ep) {
   
   const { url, headers } = signJson.data;
 
-  // 2. Fetch directly from AOneRoom API from client browser
-  const apiRes = await fetch(url, { headers });
+  // 2. Fetch via proxy to bypass CORS and geo-blocking
+  const proxyUrl = `${API_BASE}?action=proxy_client&url=${encodeURIComponent(url)}`;
+  const apiRes = await fetch(proxyUrl, { headers });
   if (!apiRes.ok) throw new Error(`AOneRoom API returned HTTP ${apiRes.status}`);
   const apiJson = await apiRes.json();
   if (apiJson.code !== 0 && apiJson.code !== undefined) {

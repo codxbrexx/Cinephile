@@ -1497,6 +1497,63 @@ async function handleVideoProxy(videoUrl, res) {
   }
 }
 
+async function handleProxyClient(targetUrl, req, res) {
+  try {
+    const decodedUrl = decodeURIComponent(targetUrl);
+    
+    // Forward headers from client
+    const headers = {};
+    Object.entries(req.headers).forEach(([k, v]) => {
+      const lower = k.toLowerCase();
+      if (!['host', 'connection', 'transfer-encoding', 'te', 'upgrade', 'proxy-authorization', 'proxy-authenticate', 'trailer'].includes(lower)) {
+        headers[k] = v;
+      }
+    });
+
+    const response = await fetch(decodedUrl, {
+      method: req.method,
+      headers,
+      body: req.method !== 'GET' && req.method !== 'HEAD' ? req.body : undefined,
+      redirect: 'manual',
+    });
+
+    // Pass through redirect status codes
+    if (response.status === 301 || response.status === 302 || response.status === 307 || response.status === 308) {
+      const location = response.headers.get('Location');
+      res.writeHead(response.status, {
+        'Location': location,
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'no-store'
+      });
+      res.end();
+      return;
+    }
+
+    const resHeaders = {};
+    for (const [key, value] of response.headers.entries()) {
+      const lower = key.toLowerCase();
+      if (!['access-control-allow-origin', 'access-control-allow-methods', 'access-control-allow-headers'].includes(lower)) {
+        resHeaders[key] = value;
+      }
+    }
+    resHeaders['Access-Control-Allow-Origin'] = '*';
+    resHeaders['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS';
+    resHeaders['Access-Control-Allow-Headers'] = 'Content-Type, Authorization';
+
+    res.writeHead(response.status, resHeaders);
+    
+    // Stream body or send it
+    const arrayBuffer = await response.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+    res.end(buffer);
+  } catch (e) {
+    console.error('[Proxy Client Error]:', e);
+    if (!res.headersSent) {
+      res.status(502).json({ ok: false, error: e.message });
+    }
+  }
+}
+
 async function handleTranscode(url, req, res) {
   res.status(500).json({ ok: false, error: 'Real-time transcoding is not supported on this platform.' });
 }
@@ -1771,6 +1828,13 @@ export default async function handler(req, res) {
           return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
         }
         await handleTranscode(decodeURIComponent(streamUrl), req, res);
+        return;
+      }
+
+      case 'proxy_client': {
+        const { url: targetUrl } = req.query;
+        if (!targetUrl) return res.status(400).json({ error: 'Missing url' });
+        await handleProxyClient(targetUrl, req, res);
         return;
       }
 

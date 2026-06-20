@@ -23,6 +23,78 @@ export async function onRequest(context) {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
   }
 
+  const url = new URL(request.url);
+  const action = url.searchParams.get("action");
+
+  if (action === "proxy_client") {
+    const targetUrlParam = url.searchParams.get("url");
+    if (!targetUrlParam) {
+      return new Response(
+        JSON.stringify({ ok: false, error: "Missing target url" }),
+        { status: 400, headers: { "Content-Type": "application/json", ...CORS_HEADERS } }
+      );
+    }
+
+    const decodedTarget = decodeURIComponent(targetUrlParam);
+
+    // Build headers — forward original headers
+    const headers = new Headers();
+    for (const [key, value] of request.headers.entries()) {
+      const lower = key.toLowerCase();
+      if (!["host", "connection", "transfer-encoding", "te", "upgrade", "proxy-authorization", "proxy-authenticate", "trailer"].includes(lower)) {
+        headers.set(key, value);
+      }
+    }
+
+    try {
+      const response = await fetch(decodedTarget, {
+        method: request.method,
+        headers,
+        body: request.method !== "GET" && request.method !== "HEAD" ? request.body : undefined,
+        redirect: "manual",
+      });
+
+      // Pass through redirects (302s)
+      if (response.status === 301 || response.status === 302 || response.status === 307 || response.status === 308) {
+        const location = response.headers.get("Location");
+        return new Response(null, {
+          status: response.status,
+          headers: {
+            "Location": location,
+            "Cache-Control": "no-store",
+            ...CORS_HEADERS,
+          },
+        });
+      }
+
+      // Build response headers — forward upstream + add CORS
+      const responseHeaders = new Headers();
+      for (const [key, value] of response.headers.entries()) {
+        const lower = key.toLowerCase();
+        if (!["access-control-allow-origin", "access-control-allow-methods", "access-control-allow-headers"].includes(lower)) {
+          responseHeaders.set(key, value);
+        }
+      }
+      Object.entries(CORS_HEADERS).forEach(([k, v]) => responseHeaders.set(k, v));
+
+      return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: responseHeaders,
+      });
+
+    } catch (error) {
+      console.error("[CF Pages Client Proxy Error]:", error);
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          error: `Proxy failed: ${error.message}`,
+        }),
+        { status: 502, headers: { "Content-Type": "application/json", ...CORS_HEADERS } }
+      );
+    }
+  }
+
   const targetBase = (env.HF_SPACE_URL || "").replace(/\/$/, "");
   const token = env.HF_TOKEN;
 
@@ -36,8 +108,6 @@ export async function onRequest(context) {
     );
   }
 
-  // Build the destination URL
-  const url = new URL(request.url);
   const targetUrl = `${targetBase}${url.pathname}${url.search}`;
 
   // Build headers — forward original headers, inject auth
