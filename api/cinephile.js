@@ -526,6 +526,83 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
   return list;
 }
 
+function shapePlayInfo(data, baseUrl) {
+  const streams = (data.streams ?? []).map(s => {
+    const format = s.format?.toUpperCase();
+    const actionName = format === 'DASH' ? 'mpd' : format === 'HLS' ? 'hls' : 'video';
+    const exp = Date.now() + 15 * 60 * 1000;
+    const token = generateStreamSignature(actionName, s.url || '', s.signCookie ?? '', exp);
+    const proxyUrl = `${baseUrl}/api/cinephile?action=${actionName}&url=${encodeURIComponent(s.url || '')}` +
+      (s.signCookie ? `&sign=${encodeURIComponent(s.signCookie)}` : '') +
+      `&exp=${exp}&token=${token}`;
+
+    return {
+      id: s.id,
+      format: s.format,
+      url: proxyUrl, // Pre-proxied & signed
+      resolutions: s.resolutions,
+      signCookie: '', // Strip so client never sees it
+      codecName: s.codecName,
+      duration: s.duration,
+    };
+  });
+
+  const captions = (data.captions ?? data.extCaptions ?? []).map(c => {
+    const subExp = Date.now() + 15 * 60 * 1000;
+    const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
+    const subProxyUrl = `${baseUrl}/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
+    return {
+      id: c.id,
+      lan: c.lan,
+      name: c.name || c.lanName || c.lan,
+      url: subProxyUrl,
+    };
+  });
+
+  return { streams, captions, title: data.title };
+}
+
+function shapeResources(list, baseUrl) {
+  const seenIds = new Set();
+  const uniqueItems = [];
+  const items = Array.isArray(list) ? list : (list?.list ?? []);
+  for (const r of items) {
+    if (r && r.resourceId && !seenIds.has(r.resourceId)) {
+      seenIds.add(r.resourceId);
+      uniqueItems.push(r);
+    }
+  }
+
+  return uniqueItems.map(r => {
+    const exp = Date.now() + 15 * 60 * 1000;
+    const actionName = 'video';
+    const token = generateStreamSignature(actionName, r.resourceLink || '', '', exp);
+    const proxyUrl = `${baseUrl}/api/cinephile?action=${actionName}&url=${encodeURIComponent(r.resourceLink || '')}&exp=${exp}&token=${token}`;
+
+    return {
+      resourceId: r.resourceId,
+      resourceLink: proxyUrl, // Pre-proxied & signed
+      resolution: r.resolution,
+      codecName: r.codecName,
+      size: r.size,
+      se: r.se,
+      ep: r.ep,
+      episode: r.episode,
+      title: r.title,
+      extCaptions: (r.extCaptions ?? []).map(c => {
+        const subExp = Date.now() + 15 * 60 * 1000;
+        const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
+        const subProxyUrl = `${baseUrl}/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
+        return {
+          lan: c.lan,
+          name: c.lanName || c.lan,
+          url: subProxyUrl,
+        };
+      }),
+    };
+  });
+}
+
 async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0) {
   const data = await apiRequest(PLAY_INFO_PATH, {
     params: { subjectId, se, ep },
@@ -1442,6 +1519,23 @@ export default async function handler(req, res) {
     return res.status(200).end();
   }
 
+  // Ensure body is parsed for POST requests in custom server environments
+  if (req.method === 'POST' && !req.body) {
+    req.body = await new Promise((resolve) => {
+      let bodyData = '';
+      req.on('data', chunk => {
+        bodyData += chunk;
+      });
+      req.on('end', () => {
+        try {
+          resolve(JSON.parse(bodyData));
+        } catch (_) {
+          resolve({});
+        }
+      });
+    });
+  }
+
   // IP-based Rate Limiting
   const ip = req.headers['x-forwarded-for'] || (req.socket && req.socket.remoteAddress) || (req.connection && req.connection.remoteAddress) || 'unknown';
   if (isRateLimited(ip)) {
@@ -1535,6 +1629,48 @@ export default async function handler(req, res) {
   try {
     let result;
     switch (action) {
+      case 'sign_headers': {
+        const { path: reqPath, qs, includePlayMode } = req.query;
+        if (!reqPath) return res.status(400).json({ error: 'Missing path' });
+        
+        const decodedPath = decodeURIComponent(reqPath);
+        const decodedQs = qs ? decodeURIComponent(qs) : '';
+        const pathAndQuery = decodedQs ? `${decodedPath}?${decodedQs}` : decodedPath;
+        
+        const targetHost = HOST_POOL[activeHostIndex];
+        const url = `${targetHost}${pathAndQuery}`;
+        
+        const headers = buildSignedHeaders(
+          'GET', 
+          url, 
+          'application/json', 
+          'application/json', 
+          null, 
+          includePlayMode === 'true'
+        );
+        
+        return res.status(200).json({
+          ok: true,
+          data: {
+            url,
+            headers
+          }
+        });
+      }
+
+      case 'sign_playinfo': {
+        const { raw } = req.body;
+        if (!raw) return res.status(400).json({ error: 'Missing raw data' });
+        const result = shapePlayInfo(raw, baseUrl);
+        return res.status(200).json({ ok: true, data: result });
+      }
+
+      case 'sign_resources': {
+        const { raw } = req.body;
+        if (!raw) return res.status(400).json({ error: 'Missing raw data' });
+        const result = shapeResources(raw, baseUrl);
+        return res.status(200).json({ ok: true, data: result });
+      }
       case 'home':
         res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600');
         result = await handleHome();
