@@ -43,10 +43,16 @@ export async function onRequest(context) {
       );
     }
 
+    // Remove Accept-Encoding — Cloudflare Workers auto-decompress,
+    // so we must NOT forward Content-Encoding to browser (causes ERR_CONTENT_DECODING_FAILED)
+    const cleanHeaders = { ...signedHeaders };
+    delete cleanHeaders["Accept-Encoding"];
+    delete cleanHeaders["accept-encoding"];
+
     try {
       const response = await fetch(targetUrl, {
         method: "GET",
-        headers: signedHeaders, // Use ONLY the signed headers, not browser ones
+        headers: cleanHeaders,
         redirect: "manual",
       });
 
@@ -63,15 +69,24 @@ export async function onRequest(context) {
         });
       }
 
-      // Build response headers — forward upstream + add CORS
+      // Strip encoding/hop-by-hop headers — CF Workers already decompress,
+      // forwarding Content-Encoding would cause browser to double-decompress.
+      const STRIP_HEADERS = new Set([
+        "content-encoding",
+        "transfer-encoding",
+        "access-control-allow-origin",
+        "access-control-allow-methods",
+        "access-control-allow-headers",
+      ]);
+
       const responseHeaders = new Headers();
       for (const [key, value] of response.headers.entries()) {
-        const lower = key.toLowerCase();
-        if (!["access-control-allow-origin", "access-control-allow-methods", "access-control-allow-headers"].includes(lower)) {
+        if (!STRIP_HEADERS.has(key.toLowerCase())) {
           responseHeaders.set(key, value);
         }
       }
       Object.entries(CORS_HEADERS).forEach(([k, v]) => responseHeaders.set(k, v));
+      responseHeaders.set("Content-Type", response.headers.get("content-type") || "application/json");
 
       return new Response(response.body, {
         status: response.status,

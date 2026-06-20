@@ -1508,9 +1508,16 @@ async function handleProxyClient(req, res) {
       return res.status(400).json({ ok: false, error: 'Missing url in body' });
     }
 
+    // Remove Accept-Encoding so AOneRoom sends uncompressed data.
+    // Node fetch auto-decompresses anyway, so we must NOT forward
+    // Content-Encoding to the browser or it causes ERR_CONTENT_DECODING_FAILED.
+    const cleanHeaders = { ...signedHeaders };
+    delete cleanHeaders['Accept-Encoding'];
+    delete cleanHeaders['accept-encoding'];
+
     const response = await fetch(targetUrl, {
       method: 'GET',
-      headers: signedHeaders, // Use ONLY the signed headers, not browser ones
+      headers: cleanHeaders,
       redirect: 'manual',
     });
 
@@ -1526,19 +1533,30 @@ async function handleProxyClient(req, res) {
       return;
     }
 
+    // Strip encoding/hop-by-hop headers — Node fetch already decompresses the body,
+    // so forwarding Content-Encoding would cause browser to attempt double-decompress.
+    const STRIP_HEADERS = new Set([
+      'content-encoding',
+      'transfer-encoding',
+      'access-control-allow-origin',
+      'access-control-allow-methods',
+      'access-control-allow-headers',
+    ]);
+
     const resHeaders = {};
     for (const [key, value] of response.headers.entries()) {
-      const lower = key.toLowerCase();
-      if (!['access-control-allow-origin', 'access-control-allow-methods', 'access-control-allow-headers'].includes(lower)) {
+      if (!STRIP_HEADERS.has(key.toLowerCase())) {
         resHeaders[key] = value;
       }
     }
     resHeaders['Access-Control-Allow-Origin'] = '*';
     resHeaders['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS';
     resHeaders['Access-Control-Allow-Headers'] = 'Content-Type, Authorization';
+    resHeaders['Content-Type'] = response.headers.get('content-type') || 'application/json';
 
     res.writeHead(response.status, resHeaders);
-    
+
+    // response.arrayBuffer() returns already-decompressed bytes (Node fetch handles gzip/brotli)
     const arrayBuffer = await response.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
     res.end(buffer);
