@@ -43,11 +43,12 @@ export async function onRequest(context) {
       );
     }
 
-    // Remove Accept-Encoding — Cloudflare Workers auto-decompress,
-    // so we must NOT forward Content-Encoding to browser (causes ERR_CONTENT_DECODING_FAILED)
+    // Explicitly set Accept-Encoding so AOneRoom does not 406.
+    // Node.js fetch auto-adds it anyway, but Cloudflare Workers respects explicit headers.
+    // Both runtimes auto-decompress gzip/brotli, so we strip Content-Encoding from
+    // the response to prevent the browser from attempting a second decompression.
     const cleanHeaders = { ...signedHeaders };
-    delete cleanHeaders["Accept-Encoding"];
-    delete cleanHeaders["accept-encoding"];
+    cleanHeaders["Accept-Encoding"] = "gzip, deflate, br";
 
     try {
       const response = await fetch(targetUrl, {
