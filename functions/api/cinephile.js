@@ -27,30 +27,26 @@ export async function onRequest(context) {
   const action = url.searchParams.get("action");
 
   if (action === "proxy_client") {
-    const targetUrlParam = url.searchParams.get("url");
-    if (!targetUrlParam) {
+    // URL and signed headers come in the POST body to avoid browser header pollution
+    let body = {};
+    try {
+      body = await request.json();
+    } catch (_) {}
+
+    const targetUrl = body.url;
+    const signedHeaders = body.headers || {};
+
+    if (!targetUrl) {
       return new Response(
-        JSON.stringify({ ok: false, error: "Missing target url" }),
+        JSON.stringify({ ok: false, error: "Missing url in body" }),
         { status: 400, headers: { "Content-Type": "application/json", ...CORS_HEADERS } }
       );
     }
 
-    const decodedTarget = decodeURIComponent(targetUrlParam);
-
-    // Build headers — forward original headers
-    const headers = new Headers();
-    for (const [key, value] of request.headers.entries()) {
-      const lower = key.toLowerCase();
-      if (!["host", "connection", "transfer-encoding", "te", "upgrade", "proxy-authorization", "proxy-authenticate", "trailer"].includes(lower)) {
-        headers.set(key, value);
-      }
-    }
-
     try {
-      const response = await fetch(decodedTarget, {
-        method: request.method,
-        headers,
-        body: request.method !== "GET" && request.method !== "HEAD" ? request.body : undefined,
+      const response = await fetch(targetUrl, {
+        method: "GET",
+        headers: signedHeaders, // Use ONLY the signed headers, not browser ones
         redirect: "manual",
       });
 

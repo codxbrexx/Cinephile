@@ -100,7 +100,7 @@ async function fetchAOneRoomPlayInfo(subjectId, se, ep) {
   const params = { subjectId, se, ep };
   const qs = new URLSearchParams(params).toString();
   
-  // 1. Ask Hugging Face backend to sign the headers
+  // 1. Ask backend to sign the headers
   const signUrl = `${API_BASE}?action=sign_headers&path=${encodeURIComponent('/wefeed-mobile-bff/subject-api/play-info')}&qs=${encodeURIComponent(qs)}&includePlayMode=true`;
   const signRes = await fetch(signUrl);
   if (!signRes.ok) throw new Error(`Signing failed: HTTP ${signRes.status}`);
@@ -109,23 +109,26 @@ async function fetchAOneRoomPlayInfo(subjectId, se, ep) {
   
   const { url, headers } = signJson.data;
 
-  // 2. Fetch via proxy to bypass CORS and geo-blocking
-  const proxyUrl = `${API_BASE}?action=proxy_client&url=${encodeURIComponent(url)}`;
-  const apiRes = await fetch(proxyUrl, { headers });
+  // 2. POST signed headers + URL to proxy to bypass CORS/geo-block.
+  //    Sending headers in body avoids browser polluting the HMAC-signed headers.
+  const proxyUrl = `${API_BASE}?action=proxy_client`;
+  const apiRes = await fetch(proxyUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url, headers }),
+  });
   if (!apiRes.ok) throw new Error(`AOneRoom API returned HTTP ${apiRes.status}`);
   const apiJson = await apiRes.json();
   if (apiJson.code !== 0 && apiJson.code !== undefined) {
     throw new Error(`AOneRoom API error: ${apiJson.message}`);
   }
 
-  // 3. Post the raw response back to Hugging Face to sign/proxy the stream URLs
+  // 3. Post the raw response back to backend to sign/proxy the stream URLs
   const rawData = apiJson.data ?? apiJson;
   const postUrl = `${API_BASE}?action=sign_playinfo`;
   const postRes = await fetch(postUrl, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json'
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ raw: rawData })
   });
   if (!postRes.ok) throw new Error(`Stream URL signing failed: HTTP ${postRes.status}`);
@@ -139,7 +142,7 @@ async function fetchAOneRoomResources(subjectId, se, ep) {
   const params = { subjectId, se, ep, page: 1, perPage: 20 };
   const qs = new URLSearchParams(params).toString();
   
-  // 1. Ask Hugging Face backend to sign the headers
+  // 1. Ask backend to sign the headers
   const signUrl = `${API_BASE}?action=sign_headers&path=${encodeURIComponent('/wefeed-mobile-bff/subject-api/resource')}&qs=${encodeURIComponent(qs)}`;
   const signRes = await fetch(signUrl);
   if (!signRes.ok) throw new Error(`Signing failed: HTTP ${signRes.status}`);
@@ -148,23 +151,26 @@ async function fetchAOneRoomResources(subjectId, se, ep) {
   
   const { url, headers } = signJson.data;
 
-  // 2. Fetch via proxy to bypass CORS and geo-blocking
-  const proxyUrl = `${API_BASE}?action=proxy_client&url=${encodeURIComponent(url)}`;
-  const apiRes = await fetch(proxyUrl, { headers });
+  // 2. POST signed headers + URL to proxy to bypass CORS/geo-block.
+  //    Sending headers in body avoids browser polluting the HMAC-signed headers.
+  const proxyUrl = `${API_BASE}?action=proxy_client`;
+  const apiRes = await fetch(proxyUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url, headers }),
+  });
   if (!apiRes.ok) throw new Error(`AOneRoom API returned HTTP ${apiRes.status}`);
   const apiJson = await apiRes.json();
   if (apiJson.code !== 0 && apiJson.code !== undefined) {
     throw new Error(`AOneRoom API error: ${apiJson.message}`);
   }
 
-  // 3. Post the raw response back to Hugging Face to sign/proxy the stream URLs
+  // 3. Post the raw response back to backend to sign/proxy the stream URLs
   const rawData = apiJson.data ?? apiJson;
   const postUrl = `${API_BASE}?action=sign_resources`;
   const postRes = await fetch(postUrl, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json'
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ raw: rawData })
   });
   if (!postRes.ok) throw new Error(`Resources URL signing failed: HTTP ${postRes.status}`);

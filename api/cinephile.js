@@ -1497,23 +1497,20 @@ async function handleVideoProxy(videoUrl, res) {
   }
 }
 
-async function handleProxyClient(targetUrl, req, res) {
+async function handleProxyClient(req, res) {
   try {
-    const decodedUrl = decodeURIComponent(targetUrl);
-    
-    // Forward headers from client
-    const headers = {};
-    Object.entries(req.headers).forEach(([k, v]) => {
-      const lower = k.toLowerCase();
-      if (!['host', 'connection', 'transfer-encoding', 'te', 'upgrade', 'proxy-authorization', 'proxy-authenticate', 'trailer'].includes(lower)) {
-        headers[k] = v;
-      }
-    });
+    // URL and signed headers come in the POST body to avoid browser header pollution
+    const body = req.body || {};
+    const targetUrl = body.url;
+    const signedHeaders = body.headers || {};
 
-    const response = await fetch(decodedUrl, {
-      method: req.method,
-      headers,
-      body: req.method !== 'GET' && req.method !== 'HEAD' ? req.body : undefined,
+    if (!targetUrl) {
+      return res.status(400).json({ ok: false, error: 'Missing url in body' });
+    }
+
+    const response = await fetch(targetUrl, {
+      method: 'GET',
+      headers: signedHeaders, // Use ONLY the signed headers, not browser ones
       redirect: 'manual',
     });
 
@@ -1542,7 +1539,6 @@ async function handleProxyClient(targetUrl, req, res) {
 
     res.writeHead(response.status, resHeaders);
     
-    // Stream body or send it
     const arrayBuffer = await response.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
     res.end(buffer);
@@ -1832,9 +1828,7 @@ export default async function handler(req, res) {
       }
 
       case 'proxy_client': {
-        const { url: targetUrl } = req.query;
-        if (!targetUrl) return res.status(400).json({ error: 'Missing url' });
-        await handleProxyClient(targetUrl, req, res);
+        await handleProxyClient(req, res);
         return;
       }
 
