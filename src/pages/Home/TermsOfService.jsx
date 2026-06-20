@@ -51,6 +51,41 @@ export default function TermsOfService() {
             </p>
           </section>
 
+          <section className="bg-white/[0.01] border border-white/5 rounded-2xl p-6 md:p-8">
+            <h2 className="text-xl font-bold text-white mb-4">3. Google User Data & OAuth</h2>
+            <p className="mb-4">
+              Cinephile uses Google OAuth 2.0 solely for the purpose of user authentication. We access only the following information from your Google account:
+            </p>
+            <ul className="list-disc pl-6 mb-6 space-y-2 text-gray-300">
+              <li>
+                <strong className="text-white">Email address</strong> — used to identify and create your Cinephile account
+              </li>
+              <li>
+                <strong className="text-white">Display name and profile picture</strong> — used to personalise your in-app experience
+              </li>
+            </ul>
+
+            <h3 className="text-lg font-semibold text-white mb-2">How We Use Your Data</h3>
+            <p className="mb-6">
+              Your Google account information is used exclusively to authenticate you and display your profile within the app. We do not use your data for advertising, profiling, or any purpose beyond account management.
+            </p>
+
+            <h3 className="text-lg font-semibold text-white mb-2">Data Sharing</h3>
+            <p className="mb-6">
+              We do not sell, share, or disclose your Google user data to any third parties. Your data is processed only by Firebase Authentication (a Google LLC service) as our secure authentication provider.
+            </p>
+
+            <h3 className="text-lg font-semibold text-white mb-2">Data Storage & Security</h3>
+            <p className="mb-6">
+              Your data is stored securely through Firebase Authentication using industry-standard encryption. All communication between your browser and our servers is encrypted via HTTPS. We do not retain Google OAuth tokens after your session ends.
+            </p>
+
+            <h3 className="text-lg font-semibold text-white mb-2">Data Retention & Deletion</h3>
+            <p>
+              Your account data is retained as long as your account remains active. You may request the deletion of your account and all associated data at any time by emailing <a href="mailto:support@cinephile.live" className="text-red-400 hover:underline">support@cinephile.live</a>. We will process deletion requests within 30 days.
+            </p>
+          </section>
+
           <p className="text-xs text-gray-500 border-t border-white/5 pt-6 text-center">
             If you do not agree to these terms, you must immediately cease using Cinephile. For any inquiries regarding streaming license exceptions, please contact our support team.
           </p>
