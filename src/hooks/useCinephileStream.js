@@ -96,6 +96,82 @@ async function mbFetch(params) {
   return json.data;
 }
 
+async function fetchAOneRoomPlayInfo(subjectId, se, ep) {
+  const params = { subjectId, se, ep };
+  const qs = new URLSearchParams(params).toString();
+  
+  // 1. Ask Hugging Face backend to sign the headers
+  const signUrl = `${API_BASE}?action=sign_headers&path=${encodeURIComponent('/wefeed-mobile-bff/subject-api/play-info')}&qs=${encodeURIComponent(qs)}&includePlayMode=true`;
+  const signRes = await fetch(signUrl);
+  if (!signRes.ok) throw new Error(`Signing failed: HTTP ${signRes.status}`);
+  const signJson = await signRes.json();
+  if (!signJson.ok) throw new Error(signJson.error || 'Header signing failed');
+  
+  const { url, headers } = signJson.data;
+
+  // 2. Fetch directly from AOneRoom API from client browser
+  const apiRes = await fetch(url, { headers });
+  if (!apiRes.ok) throw new Error(`AOneRoom API returned HTTP ${apiRes.status}`);
+  const apiJson = await apiRes.json();
+  if (apiJson.code !== 0 && apiJson.code !== undefined) {
+    throw new Error(`AOneRoom API error: ${apiJson.message}`);
+  }
+
+  // 3. Post the raw response back to Hugging Face to sign/proxy the stream URLs
+  const rawData = apiJson.data ?? apiJson;
+  const postUrl = `${API_BASE}?action=sign_playinfo`;
+  const postRes = await fetch(postUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ raw: rawData })
+  });
+  if (!postRes.ok) throw new Error(`Stream URL signing failed: HTTP ${postRes.status}`);
+  const postJson = await postRes.json();
+  if (!postJson.ok) throw new Error(postJson.error || 'Stream URL signing failed');
+
+  return postJson.data;
+}
+
+async function fetchAOneRoomResources(subjectId, se, ep) {
+  const params = { subjectId, se, ep, page: 1, perPage: 20 };
+  const qs = new URLSearchParams(params).toString();
+  
+  // 1. Ask Hugging Face backend to sign the headers
+  const signUrl = `${API_BASE}?action=sign_headers&path=${encodeURIComponent('/wefeed-mobile-bff/subject-api/resource')}&qs=${encodeURIComponent(qs)}`;
+  const signRes = await fetch(signUrl);
+  if (!signRes.ok) throw new Error(`Signing failed: HTTP ${signRes.status}`);
+  const signJson = await signRes.json();
+  if (!signJson.ok) throw new Error(signJson.error || 'Header signing failed');
+  
+  const { url, headers } = signJson.data;
+
+  // 2. Fetch directly from AOneRoom API from client browser
+  const apiRes = await fetch(url, { headers });
+  if (!apiRes.ok) throw new Error(`AOneRoom API returned HTTP ${apiRes.status}`);
+  const apiJson = await apiRes.json();
+  if (apiJson.code !== 0 && apiJson.code !== undefined) {
+    throw new Error(`AOneRoom API error: ${apiJson.message}`);
+  }
+
+  // 3. Post the raw response back to Hugging Face to sign/proxy the stream URLs
+  const rawData = apiJson.data ?? apiJson;
+  const postUrl = `${API_BASE}?action=sign_resources`;
+  const postRes = await fetch(postUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ raw: rawData })
+  });
+  if (!postRes.ok) throw new Error(`Resources URL signing failed: HTTP ${postRes.status}`);
+  const postJson = await postRes.json();
+  if (!postJson.ok) throw new Error(postJson.error || 'Resources URL signing failed');
+
+  return postJson.data;
+}
+
 /**
  * Levenshtein distance – used to pick the closest title match.
  */
@@ -568,8 +644,8 @@ export function useCinephileStream({
           ? mbFetch({ action: 'detail', subjectId: resolvedSubjectId })
           : Promise.resolve(null);
         
-        const playinfoPromise = mbFetch({ action: 'playinfo', id: resolvedSubjectId, se, ep });
-        const resourcesPromise = mbFetch({ action: 'resources', id: resolvedSubjectId, se, ep });
+        const playinfoPromise = fetchAOneRoomPlayInfo(resolvedSubjectId, se, ep);
+        const resourcesPromise = fetchAOneRoomResources(resolvedSubjectId, se, ep);
 
         const [detailRes, playinfoRes] = await Promise.allSettled([
           detailPromise,
@@ -624,11 +700,11 @@ export function useCinephileStream({
 
         if (String(subjectId) !== String(prefetchSubjectId)) {
           const [correctedPlayinfo] = await Promise.allSettled([
-            mbFetch({ action: 'playinfo', id: subjectId, se, ep })
+            fetchAOneRoomPlayInfo(subjectId, se, ep)
           ]);
           if (!alive.current) return;
           finalPlayinfoRes = correctedPlayinfo;
-          finalResourcesPromise = mbFetch({ action: 'resources', id: subjectId, se, ep });
+          finalResourcesPromise = fetchAOneRoomResources(subjectId, se, ep);
         }
 
         // ── Step 4: Parse stream results ──────────────────────────────────────
