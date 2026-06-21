@@ -303,27 +303,26 @@ function parsePlayInfoResult(playData, hevcSupported) {
 
   if (!streams.length) return null;
 
-  // Filter out HEVC streams if the browser doesn't support them.
-  const filteredStreams = streams.filter(s => {
+  const isStreamHevc = (s) => {
+    return (s.codecName || '').toLowerCase().includes('hevc') ||
+           (s.codecName || '').toLowerCase().includes('h265') ||
+           (s.url || '').toLowerCase().includes('/h265/');
+  };
+
+  // Keep all streams so all options (like 1080p HEVC) show up in the quality switcher.
+  // We will demote HEVC from being the default (primary) stream if it's not supported by the browser.
+  const filteredStreams = streams;
+
+  // Prefer DASH > HLS > MP4, and prefer highest resolution within the same format.
+  // If HEVC is not supported, we sort H.264 streams to the top.
+  const ranked = [...filteredStreams].sort((a, b) => {
     if (!hevcSupported) {
-      const isHevc = (s.codecName || '').toLowerCase().includes('hevc') ||
-                     (s.codecName || '').toLowerCase().includes('h265') ||
-                     (s.url || '').toLowerCase().includes('/h265/');
-      if (isHevc) {
-        console.warn('[useCinephileStream] Filtering out HEVC DASH/HLS stream because browser HEVC support is false.');
-        return false;
+      const isHevcA = isStreamHevc(a);
+      const isHevcB = isStreamHevc(b);
+      if (isHevcA !== isHevcB) {
+        return isHevcA ? 1 : -1;
       }
     }
-    return true;
-  });
-
-  if (!filteredStreams.length) {
-    console.warn('[useCinephileStream] No non-HEVC DASH/HLS streams available.');
-    return null;
-  }
-
-  // Prefer DASH > HLS > MP4, and prefer highest resolution within the same format
-  const ranked = [...filteredStreams].sort((a, b) => {
     const fmtA = a.format?.toUpperCase();
     const fmtB = b.format?.toUpperCase();
     const rankA = { DASH: 0, HLS: 1, MP4: 2 }[fmtA] ?? 3;
@@ -345,7 +344,8 @@ function parsePlayInfoResult(playData, hevcSupported) {
   if (isDash || isHls) {
     const masterManifest = filteredStreams.find(s => 
       s.format?.toUpperCase() === fmt && 
-      (!s.resolutions || Number(s.resolutions) === 0)
+      (!s.resolutions || Number(s.resolutions) === 0) &&
+      (hevcSupported || !isStreamHevc(s))
     );
     if (masterManifest) {
       primary = masterManifest;
@@ -353,7 +353,10 @@ function parsePlayInfoResult(playData, hevcSupported) {
   } else {
     // For MP4, prefer 720p for smooth progressive loading
     const targetRes = 720;
-    const mp4Streams = filteredStreams.filter(s => s.format?.toUpperCase() === 'MP4');
+    const mp4Streams = filteredStreams.filter(s => 
+      s.format?.toUpperCase() === 'MP4' &&
+      (hevcSupported || !isStreamHevc(s))
+    );
     if (mp4Streams.length > 0) {
       const sortedByPreference = [...mp4Streams].sort((a, b) => {
         const resA = Number(a.resolutions || 0);
