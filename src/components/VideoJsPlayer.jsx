@@ -41,6 +41,9 @@ export default function VideoJsPlayer({
   const [activeQualityLabel, setActiveQualityLabel] = useState('Auto');
   const displayedQualities = dynamicQualities.length > 0 ? dynamicQualities : qualities;
   
+  const [availableTracks, setAvailableTracks] = useState([]);
+  const hasAutoSelectedRef = useRef(false);
+  
   // UI Display State
   const [showControls, setShowControls] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
@@ -294,17 +297,78 @@ export default function VideoJsPlayer({
     setActiveQualityLabel('Auto');
   }, [url]);
 
-  // Sync default subtitle language on change
+  // Reset auto-selected ref when currentUrl changes
   useEffect(() => {
-    if (subtitles && subtitles.length > 0) {
-      const hasSub = subtitles.some(s => (s.lan || 'en') === activeSubtitle);
-      if (!hasSub) {
-        setActiveSubtitle(subtitles[0].lan || 'en');
+    hasAutoSelectedRef.current = false;
+  }, [currentUrl]);
+
+  // Dynamic update of available text tracks (both internal & external)
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    const tracksList = video.textTracks;
+
+    const updateAvailableTracks = () => {
+      const list = [];
+      if (tracksList.length > 0) {
+        console.log(`[VideoJsPlayer] discovered textTracks count: ${tracksList.length}`, Array.from(tracksList).map(t => ({ kind: t.kind, label: t.label, language: t.language, mode: t.mode })));
+      }
+      for (let i = 0; i < tracksList.length; i++) {
+        const track = tracksList[i];
+        if (track.kind === 'subtitles' || track.kind === 'captions') {
+          list.push({
+            id: track.id || `${track.language}-${track.label}-${i}`,
+            label: track.label || track.language || `Track ${i + 1}`,
+            language: track.language || '',
+            index: i,
+            mode: track.mode
+          });
+        }
+      }
+
+      setAvailableTracks(prev => {
+        const isSame = prev.length === list.length && prev.every((t, idx) => 
+          t.id === list[idx].id && t.label === list[idx].label && t.language === list[idx].language && t.index === list[idx].index
+        );
+        return isSame ? prev : list;
+      });
+    };
+
+    // Initial update
+    updateAvailableTracks();
+
+    tracksList.addEventListener('addtrack', updateAvailableTracks);
+    tracksList.addEventListener('removetrack', updateAvailableTracks);
+    tracksList.addEventListener('change', updateAvailableTracks);
+
+    const interval = setInterval(updateAvailableTracks, 1000);
+
+    return () => {
+      tracksList.removeEventListener('addtrack', updateAvailableTracks);
+      tracksList.removeEventListener('removetrack', updateAvailableTracks);
+      tracksList.removeEventListener('change', updateAvailableTracks);
+      clearInterval(interval);
+    };
+  }, [currentUrl, subtitles]);
+
+  // Sync default subtitle selection when availableTracks populated
+  useEffect(() => {
+    if (availableTracks && availableTracks.length > 0) {
+      if (!hasAutoSelectedRef.current) {
+        const defaultTrack = availableTracks.find(t => t.mode === 'showing') || availableTracks[0];
+        setActiveSubtitle(defaultTrack.id);
+        hasAutoSelectedRef.current = true;
+      } else {
+        const isValid = activeSubtitle === 'off' || availableTracks.some(t => t.id === activeSubtitle);
+        if (!isValid) {
+          setActiveSubtitle('off');
+        }
       }
     } else {
       setActiveSubtitle('off');
     }
-  }, [subtitles]);
+  }, [availableTracks, activeSubtitle]);
 
   // Handle DevTools Detection to lock player
   useEffect(() => {
@@ -549,13 +613,16 @@ export default function VideoJsPlayer({
     for (let i = 0; i < tracks.length; i++) {
       if (activeSubtitle === 'off') {
         tracks[i].mode = 'disabled';
-      } else if (tracks[i].language === activeSubtitle) {
-        tracks[i].mode = 'showing';
       } else {
-        tracks[i].mode = 'disabled';
+        const trackId = tracks[i].id || `${tracks[i].language}-${tracks[i].label}-${i}`;
+        if (activeSubtitle === trackId || activeSubtitle === String(i)) {
+          tracks[i].mode = 'showing';
+        } else {
+          tracks[i].mode = 'disabled';
+        }
       }
     }
-  }, [activeSubtitle, subtitles]);
+  }, [activeSubtitle]);
 
   // Sync controls timer when state changes
   useEffect(() => {
@@ -902,16 +969,20 @@ export default function VideoJsPlayer({
           }
         }}
       >
-        {subtitles.map((sub, index) => (
-          <track
-            key={sub.url}
-            kind="captions"
-            label={sub.name || sub.lan || 'Unknown'}
-            srcLang={sub.lan || 'en'}
-            src={sub.url}
-            default={activeSubtitle === (sub.lan || 'en')}
-          />
-        ))}
+        {subtitles.map((sub, index) => {
+          const trackId = `${sub.lan || 'en'}-${sub.name || sub.lan || 'Unknown'}-${index}`;
+          return (
+            <track
+              key={sub.url}
+              id={trackId}
+              kind="captions"
+              label={sub.name || sub.lan || 'Unknown'}
+              srcLang={sub.lan || 'en'}
+              src={sub.url}
+              default={activeSubtitle === trackId}
+            />
+          );
+        })}
       </video>
 
       {/* ── Buffering Spinner ── */}
@@ -1052,7 +1123,7 @@ export default function VideoJsPlayer({
             <div className="flex items-center gap-1.5 sm:gap-3">
 
               {/* Subtitles Option */}
-              {subtitles && subtitles.length > 0 && (
+              {availableTracks && availableTracks.length > 0 && (
                 <div className="relative">
                   <button
                     onClick={() => {
@@ -1080,21 +1151,19 @@ export default function VideoJsPlayer({
                         >
                           Off
                         </button>
-                        {subtitles.map((sub) => {
-                          const langCode = sub.lan || 'en';
-                          const label = sub.name || sub.lan || 'English';
-                          const isSelected = activeSubtitle === langCode;
+                        {availableTracks.map((track) => {
+                          const isSelected = activeSubtitle === track.id;
                           return (
                             <button
-                              key={sub.url}
-                              onClick={() => { setActiveSubtitle(langCode); setShowSubtitleMenu(false); }}
+                              key={track.id}
+                              onClick={() => { setActiveSubtitle(track.id); setShowSubtitleMenu(false); }}
                               className={`w-full text-left px-2 py-1 rounded-lg text-xs font-semibold transition-all ${
                                 isSelected
                                   ? 'bg-red-600 text-white shadow-md'
                                   : 'text-gray-300 hover:bg-white/5 hover:text-white'
                               }`}
                             >
-                              {label}
+                              {track.label}
                             </button>
                           );
                         })}
