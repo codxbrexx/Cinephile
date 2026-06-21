@@ -88,6 +88,18 @@ function upgradeToHttps(url) {
   return url;
 }
 
+/**
+ * Resolves a subtitle path by prepending the absolute API_BASE URL in production,
+ * and falls back to upgradeToHttps.
+ */
+function resolveSubtitleUrl(url) {
+  if (!url || typeof url !== 'string') return url;
+  if (url.startsWith('/api/cinephile')) {
+    return url.replace('/api/cinephile', API_BASE);
+  }
+  return upgradeToHttps(url);
+}
+
 async function mbFetch(params) {
   const qs  = new URLSearchParams(params).toString();
   const url = `${API_BASE}?${qs}`;
@@ -429,7 +441,7 @@ function parsePlayInfoResult(playData, hevcSupported) {
   const subtitles = captions.map(c => ({
     lan:  c.lan,
     name: c.name || c.lanName || c.lan,
-    url:  c.url,
+    url:  resolveSubtitleUrl(c.url),
   }));
 
   return { streamUrl, streamFormat, qualities, subtitles };
@@ -474,7 +486,7 @@ function parseResourcesResult(resources) {
   const subtitles = (sorted[0]?.extCaptions ?? []).map(c => ({
     lan:  c.lan,
     name: c.name || c.lanName || c.lan,
-    url:  c.url,
+    url:  resolveSubtitleUrl(c.url),
   }));
 
   return { streamUrl, streamFormat: 'mp4', qualities, subtitles };
@@ -734,7 +746,7 @@ export function useCinephileStream({
           }));
           const upgradedSubtitles = primaryParsed.subtitles.map(s => ({
             ...s,
-            url: upgradeToHttps(s.url),
+            url: resolveSubtitleUrl(s.url),
           }));
 
           const resultState = {
@@ -771,7 +783,7 @@ export function useCinephileStream({
               const upgradedFallbackUrl = fallbackParsed.streamUrl ? upgradeToHttps(fallbackParsed.streamUrl) : null;
               const upgradedSubtitles = (fallbackParsed.subtitles || []).map(s => ({
                 ...s,
-                url: upgradeToHttps(s.url),
+                url: resolveSubtitleUrl(s.url),
               }));
 
               setState(prev => {
@@ -829,7 +841,7 @@ export function useCinephileStream({
         }));
         const upgradedSubtitles = finalSubtitles.map(s => ({
           ...s,
-          url: upgradeToHttps(s.url),
+          url: resolveSubtitleUrl(s.url),
         }));
 
         if (!upgradedUrl) throw new Error('No playable stream found for this title.');
