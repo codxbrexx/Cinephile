@@ -2,11 +2,7 @@
  * functions/api/cinephile.js
  *
  * Cloudflare Pages Edge Function — proxies all /api/cinephile requests
- * to the HuggingFace Space backend securely.
- *
- * Environment Variables (set in Cloudflare Pages dashboard):
- *   HF_SPACE_URL  — e.g. https://iammuntazirali-test.hf.space
- *   HF_TOKEN      — HuggingFace read token (hf_...)
+ * directly to the Oracle Cloud VM API backend.
  */
 
 const CORS_HEADERS = {
@@ -16,7 +12,7 @@ const CORS_HEADERS = {
 };
 
 export async function onRequest(context) {
-  const { request, env } = context;
+  const { request } = context;
 
   // Handle CORS preflight
   if (request.method === "OPTIONS") {
@@ -108,37 +104,18 @@ export async function onRequest(context) {
   }
 
   const targetBase = "https://api.cinephile.live";
-  const token = env.HF_TOKEN;
-
-  if (!targetBase) {
-    return new Response(
-      JSON.stringify({
-        ok: false,
-        error: "HF_SPACE_URL environment variable is not configured.",
-      }),
-      { status: 500, headers: { "Content-Type": "application/json", ...CORS_HEADERS } }
-    );
-  }
-
   const targetUrl = `${targetBase}${url.pathname}${url.search}`;
 
-  // Build headers — forward original headers, inject auth
+  // Build headers — forward original headers
   const headers = new Headers();
-  // Forward safe headers from the original request
   for (const [key, value] of request.headers.entries()) {
     const lower = key.toLowerCase();
-    // Don't forward hop-by-hop headers
     if (!["host", "connection", "transfer-encoding", "te", "upgrade", "proxy-authorization", "proxy-authenticate", "trailer"].includes(lower)) {
       headers.set(key, value);
     }
   }
 
-  // Add HF token auth if available
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
-
-  // Set correct referer so HF Space's origin check passes
+  // Set correct referer/origin for the target backend
   headers.set("Referer", "https://cinephile.live/");
   headers.set("Origin", "https://cinephile.live");
 
@@ -167,12 +144,10 @@ export async function onRequest(context) {
     const responseHeaders = new Headers();
     for (const [key, value] of response.headers.entries()) {
       const lower = key.toLowerCase();
-      // Skip headers that conflict with our CORS setup
       if (!["access-control-allow-origin", "access-control-allow-methods", "access-control-allow-headers"].includes(lower)) {
         responseHeaders.set(key, value);
       }
     }
-    // Add CORS headers
     Object.entries(CORS_HEADERS).forEach(([k, v]) => responseHeaders.set(k, v));
 
     return new Response(response.body, {
