@@ -84,63 +84,23 @@ export default function VideoJsPlayer({
   };
 
   const initAudioBoost = () => {
-    const video = videoRef.current;
-    if (!video || isAudioConnected.current) {
-      if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
-        audioCtxRef.current.resume().catch(() => {});
-      }
-      return;
-    }
-
-    try {
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContextClass) return;
-
-      const ctx = new AudioContextClass();
-      const source = ctx.createMediaElementSource(video);
-      const gainNode = ctx.createGain();
-
-      source.connect(gainNode);
-      gainNode.connect(ctx.destination);
-
-      audioCtxRef.current = ctx;
-      gainNodeRef.current = gainNode;
-      isAudioConnected.current = true;
-
-      if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
-      }
-    } catch (err) {
-      console.warn("Failed to initialize Web Audio API Gain Node boost:", err);
-    }
+    // Disabled to prevent CORS same-origin silencing bugs
+    return;
   };
 
   const updateVolume = (newVol) => {
     const video = videoRef.current;
     if (!video) return;
 
-    // Clamp volume: limit to 1.0 on mobile, 2.0 on desktop
-    const maxLimit = isMobileDevice ? 1.0 : 2.0;
+    // Clamp volume: limit to 1.0 on all platforms to prevent Web Audio CORS same-origin silencing bugs
+    const maxLimit = 1.0;
     const finalVol = Math.max(0, Math.min(maxLimit, newVol));
     setVolume(finalVol);
     setIsMuted(finalVol === 0);
 
-    if (finalVol > 1.0 && !isMobileDevice) {
-      // Lazily connect audio boost node if needed (only if volume is boosted and not on mobile)
-      initAudioBoost();
-
-      // Standard video element stays at 100% volume
-      video.volume = 1.0;
-      // Amplification is done via the Web Audio Gain Node
-      if (gainNodeRef.current) {
-        gainNodeRef.current.gain.value = finalVol;
-      }
-    } else {
-      // Below or at 100% (or if mobile), keep standard volume control without audio context
-      video.volume = finalVol;
-      if (gainNodeRef.current) {
-        gainNodeRef.current.gain.value = 1.0;
-      }
+    video.volume = finalVol;
+    if (gainNodeRef.current) {
+      gainNodeRef.current.gain.value = 1.0;
     }
   };
 
@@ -292,8 +252,8 @@ export default function VideoJsPlayer({
       // Multiply by 2.0 to make gesture adjustments significantly faster on mobile screens
       const deltaPercent = (-diffY / rect.height) * 2.0;
       let newVal = initialVal.current + deltaPercent;
-      const maxVal = gestureType.current === 'volume' ? (isMobileDevice ? 1.0 : 2.0) : 1.0;
-      newVal = Math.max(0, Math.min(maxVal, newVal)); // Clamp volume to 2.0 (boosted) or 1.0 (mobile), brightness to 1.0 (standard)
+      const maxVal = 1.0;
+      newVal = Math.max(0, Math.min(maxVal, newVal)); // Clamp volume to 1.0, brightness to 1.0
 
       if (gestureType.current === 'volume') {
         updateVolume(newVal);
@@ -982,7 +942,7 @@ export default function VideoJsPlayer({
                   <input
                     type="range"
                     min="0"
-                    max={isMobileDevice ? "1.0" : "2.0"}
+                    max="1.0"
                     step="0.05"
                     value={isMuted ? 0 : volume}
                     onChange={handleVolumeChange}
@@ -1354,11 +1314,9 @@ export default function VideoJsPlayer({
             )}
             <div className="w-32 h-2 bg-white/25 rounded-full overflow-hidden relative">
               <div 
-                className={`h-full rounded-full transition-all duration-75 ${
-                  hudState.type === 'volume' && hudState.value > 1.0 ? 'bg-red-600' : 'bg-white'
-                }`}
+                className="h-full rounded-full transition-all duration-75 bg-white"
                 style={{
-                  width: `${(hudState.value / (hudState.type === 'volume' ? (isMobileDevice ? 1.0 : 2.0) : 1.0)) * 100}%`
+                  width: `${(hudState.value / 1.0) * 100}%`
                 }}
               />
             </div>
