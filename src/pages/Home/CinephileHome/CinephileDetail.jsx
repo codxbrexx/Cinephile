@@ -5,7 +5,7 @@ import { BiCalendar, BiTime, BiGlobe } from 'react-icons/bi';
 import { MdHighQuality } from 'react-icons/md';
 import { useCinephileDetail } from '../../../hooks/useCinephileDetail';
 import { useCinephileStream } from '../../../hooks/useCinephileStream';
-import { fetchWithCache } from '../../../utils/cinephileCache';
+import { fetchWithCache, getApiBase } from '../../../utils/cinephileCache';
 import SEO from '../SEO';
 import DetailPageSkeleton from '../reused/DetailPageSkeleton';
 
@@ -151,7 +151,7 @@ export default function CinephileDetail() {
     // Fallback: fetch all resources for this season to determine episode count
     let active = true;
     setLoadingEpisodes(true);
-    const base = import.meta.env.VITE_API_BASE || '';
+    const base = getApiBase();
 
     // Safety timeout: 8 seconds maximum for episode loading fallback
     const timeoutId = setTimeout(() => {
@@ -162,7 +162,7 @@ export default function CinephileDetail() {
       }
     }, 8000);
 
-    fetchWithCache(`${base}/api/cinephile?action=resources&id=${detail.subjectId}&se=${season}&ep=0`, 'session', 10 * 60 * 1000)
+    fetchWithCache(`${base}?action=resources&id=${detail.subjectId}&se=${season}&ep=0`, 'session', 10 * 60 * 1000)
       .then(json => {
         if (!active) return;
         clearTimeout(timeoutId);

@@ -5,6 +5,7 @@ import { FaSearch, FaTimes, FaFire } from 'react-icons/fa';
 import { BiMoviePlay, BiTv, BiLoaderAlt } from 'react-icons/bi';
 import CinephileCard from './CinephileHome/CinephileCard';
 import { useCinephileHome } from '../../hooks/useCinephileHome';
+import { getApiBase } from '../../utils/cinephileCache';
 import SEO from './SEO';
 
 const GRID_CLASSES = 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-3 sm:gap-4 mt-4';
@@ -147,8 +148,8 @@ export default function SearchPage() {
       if (searchCache[cacheKey]) {
         return searchCache[cacheKey];
       }
-      const base = import.meta.env.VITE_API_BASE || '';
-      const url = `${base}/api/cinephile?action=search&q=${encodeURIComponent(queryText)}&type=${type}`;
+      const base = getApiBase();
+      const url = `${base}?action=search&q=${encodeURIComponent(queryText)}&type=${type}`;
       const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();

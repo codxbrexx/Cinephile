@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { getApiBase } from '../utils/cinephileCache';
 
 const getCacheKey = (tabId) => `cinephile_cache_tab_${tabId}`;
 const CACHE_TTL = 12 * 60 * 60 * 1000; // 12 hours client cache
@@ -39,8 +40,8 @@ export function useCinephileTab(tabId = '0') {
       setLoading(true);
     }
 
-    const base = import.meta.env.VITE_API_BASE || '';
-    fetch(`${base}/api/cinephile?action=tabcontent&tabId=${encodeURIComponent(tabId)}`)
+    const base = getApiBase();
+    fetch(`${base}?action=tabcontent&tabId=${encodeURIComponent(tabId)}`)
       .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then(json => {
         if (cancelled) return;

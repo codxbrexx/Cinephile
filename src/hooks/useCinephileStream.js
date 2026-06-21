@@ -11,22 +11,7 @@
  *      a given title and expose them as a list so the UI can render a language switcher.
  */
 import { useState, useEffect, useRef } from 'react';
-import { fetchWithCache } from '../utils/cinephileCache';
-
-const getApiBase = () => {
-  if (import.meta.env.VITE_API_BASE) {
-    return import.meta.env.VITE_API_BASE + '/api/cinephile';
-  }
-  if (typeof window !== 'undefined') {
-    const hn = window.location.hostname;
-    // If it's a custom domain (not localhost and not pages.dev), route through pages.dev 
-    // to force local Indian POP routing and bypass AOneRoom geo-blocking.
-    if (hn && hn !== 'localhost' && hn !== '127.0.0.1' && !hn.endsWith('.pages.dev')) {
-      return 'https://cinephilee.pages.dev/api/cinephile';
-    }
-  }
-  return '/api/cinephile';
-};
+import { fetchWithCache, getApiBase } from '../utils/cinephileCache';
 
 const API_BASE = getApiBase();
 

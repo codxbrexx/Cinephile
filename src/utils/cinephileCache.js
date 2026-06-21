@@ -75,7 +75,7 @@ export async function fetchWithCache(url, cacheType = 'session', ttlMs = 10 * 60
 export function prefetchCinephileSearch(title, type) {
   if (!title || !type) return;
   try {
-    const base = (import.meta.env.VITE_API_BASE || '') + '/api/cinephile';
+    const base = getApiBase();
     const params = new URLSearchParams({ action: 'search', q: title, type });
     const url = `${base}?${params.toString()}`;
     // fetchWithCache deduplicates in-flight calls — safe to call on every hover
@@ -92,11 +92,24 @@ export function prefetchCinephileSearch(title, type) {
 export function prefetchCinephileDetail(slug, subjectId) {
   if (!slug) return;
   try {
-    const base = (import.meta.env.VITE_API_BASE || '') + '/api/cinephile';
+    const base = getApiBase();
     let url = `${base}?action=detail&slug=${encodeURIComponent(slug)}`;
     if (subjectId) url += `&subjectId=${encodeURIComponent(subjectId)}`;
     // fetchWithCache deduplicates in-flight calls — safe to call on every hover
     fetchWithCache(url, 'local', 24 * 60 * 60 * 1000).catch(() => {});
   } catch (_) {}
 }
+
+export const getApiBase = () => {
+  if (import.meta.env.VITE_API_BASE) {
+    return import.meta.env.VITE_API_BASE + '/api/cinephile';
+  }
+  if (typeof window !== 'undefined') {
+    const hn = window.location.hostname;
+    if (hn && hn !== 'localhost' && hn !== '127.0.0.1') {
+      return 'https://api.cinephile.live/api/cinephile';
+    }
+  }
+  return '/api/cinephile';
+};
 

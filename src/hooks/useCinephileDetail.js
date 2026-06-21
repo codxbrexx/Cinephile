@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react';
-import { fetchWithCache } from '../utils/cinephileCache';
+import { fetchWithCache, getApiBase } from '../utils/cinephileCache';
 
 const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours cache
 
 const getDetailUrl = (slug, subjectId) => {
   if (!slug) return '';
-  const base = (import.meta.env.VITE_API_BASE || '') + '/api/cinephile';
+  const base = getApiBase();
   let url = `${base}?action=detail&slug=${encodeURIComponent(slug)}`;
   if (subjectId) {
     url += `&subjectId=${encodeURIComponent(subjectId)}`;
