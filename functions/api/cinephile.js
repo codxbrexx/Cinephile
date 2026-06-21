@@ -107,7 +107,7 @@ export async function onRequest(context) {
     }
   }
 
-  const targetBase = "http://140.245.14.109.sslip.io";
+  const targetBase = "https://api.cinephile.live";
   const token = env.HF_TOKEN;
 
   if (!targetBase) {
