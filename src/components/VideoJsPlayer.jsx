@@ -36,6 +36,10 @@ export default function VideoJsPlayer({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [isBlocked, setIsBlocked] = useState(false);
+
+  const [dynamicQualities, setDynamicQualities] = useState([]);
+  const [activeQualityLabel, setActiveQualityLabel] = useState('Auto');
+  const displayedQualities = dynamicQualities.length > 0 ? dynamicQualities : qualities;
   
   // UI Display State
   const [showControls, setShowControls] = useState(true);
@@ -286,6 +290,8 @@ export default function VideoJsPlayer({
   // Sync state with parent url prop
   useEffect(() => {
     setCurrentUrl(url);
+    setDynamicQualities([]);
+    setActiveQualityLabel('Auto');
   }, [url]);
 
   // Sync default subtitle language on change
@@ -406,6 +412,33 @@ export default function VideoJsPlayer({
           handleFallback('DASH playback error');
         });
 
+        player.on(MediaPlayer.events.STREAM_INITIALIZED, () => {
+          try {
+            const bitrates = player.getBitrateInfoListFor('video');
+            if (bitrates && bitrates.length > 0) {
+              const mapped = bitrates.map((b, idx) => {
+                const label = b.height ? `${b.height}p` : `${idx}`;
+                return {
+                  label,
+                  levelIndex: idx,
+                  url: currentUrl
+                };
+              });
+              const sorted = [...mapped].sort((a, b) => {
+                const hA = parseInt(a.label) || 0;
+                const hB = parseInt(b.label) || 0;
+                return hA - hB;
+              });
+              setDynamicQualities([
+                { label: 'Auto', levelIndex: -1, url: currentUrl },
+                ...sorted
+              ]);
+            }
+          } catch (err) {
+            console.warn('[VideoJsPlayer] failed to parse DASH bitrate info:', err);
+          }
+        });
+
         player.initialize(video, currentUrl, shouldPlay);
         dashRef.current = player;
       }).catch(err => {
@@ -426,6 +459,30 @@ export default function VideoJsPlayer({
           hls.on(Hls.Events.MANIFEST_PARSED, () => {
             if (prevTime > 0) video.currentTime = prevTime;
             if (shouldPlay) video.play().catch(() => {});
+
+            try {
+              if (hls.levels && hls.levels.length > 0) {
+                const mapped = hls.levels.map((level, idx) => {
+                  const label = level.height ? `${level.height}p` : `${idx}`;
+                  return {
+                    label,
+                    levelIndex: idx,
+                    url: currentUrl,
+                  };
+                });
+                const sorted = [...mapped].sort((a, b) => {
+                  const hA = parseInt(a.label) || 0;
+                  const hB = parseInt(b.label) || 0;
+                  return hA - hB;
+                });
+                setDynamicQualities([
+                  { label: 'Auto', levelIndex: -1, url: currentUrl },
+                  ...sorted
+                ]);
+              }
+            } catch (err) {
+              console.warn('[VideoJsPlayer] failed to parse HLS levels info:', err);
+            }
           });
 
           // Fatal HLS Error handling and recovery/fallback
@@ -644,6 +701,40 @@ export default function VideoJsPlayer({
       wasPlayingRef.current = !video.paused;
     }
     setCurrentUrl(qUrl);
+    setShowSettings(false);
+  };
+
+  const handleQualitySelect = (quality) => {
+    if (quality.levelIndex !== undefined) {
+      if (hlsRef.current) {
+        try {
+          hlsRef.current.currentLevel = quality.levelIndex;
+        } catch (err) {
+          console.warn('Failed to switch HLS level:', err);
+        }
+      } else if (dashRef.current) {
+        try {
+          dashRef.current.updateSettings({
+            streaming: {
+              abr: {
+                autoSwitchBitrate: {
+                  video: quality.levelIndex === -1
+                }
+              }
+            }
+          });
+          if (quality.levelIndex !== -1) {
+            dashRef.current.setQualityFor('video', quality.levelIndex);
+          }
+        } catch (err) {
+          console.warn('Failed to switch DASH bitrate:', err);
+        }
+      }
+      setActiveQualityLabel(quality.label);
+    } else {
+      handleQualityChange(quality.url);
+      setActiveQualityLabel(quality.label);
+    }
     setShowSettings(false);
   };
 
@@ -1083,14 +1174,14 @@ export default function VideoJsPlayer({
                         <p className="text-[10px] font-black text-gray-500 uppercase tracking-wider mb-1 px-1.5">Settings</p>
                         
                         {/* Quality Option */}
-                        {qualities && qualities.length > 1 && (
+                        {displayedQualities && displayedQualities.length > 1 && (
                           <button
                             onClick={() => setActiveMenu('quality')}
                             className="flex items-center justify-between w-full px-2.5 py-2 rounded-xl text-xs font-semibold text-gray-300 hover:bg-white/5 hover:text-white transition-all"
                           >
                             <span>Quality</span>
                             <span className="flex items-center gap-1 text-[11px] text-gray-400 font-bold">
-                              {qualities.find(q => q.url === currentUrl)?.label || 'Auto'}
+                              {activeQualityLabel}
                               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="w-3 h-3"><path d="M9 5l7 7-7 7"/></svg>
                             </span>
                           </button>
@@ -1147,12 +1238,14 @@ export default function VideoJsPlayer({
                           <span>Back</span>
                         </button>
                         <p className="text-[9px] font-black text-gray-500 uppercase tracking-wider mb-1 px-1.5">Select Quality</p>
-                        {qualities.map((q) => {
-                          const isActive = currentUrl === q.url;
+                        {displayedQualities.map((q, idx) => {
+                          const isActive = q.levelIndex !== undefined
+                            ? activeQualityLabel === q.label
+                            : currentUrl === q.url;
                           return (
                             <button
-                              key={q.url}
-                              onClick={() => handleQualityChange(q.url)}
+                              key={q.levelIndex !== undefined ? `q-${idx}-${q.label}` : q.url}
+                              onClick={() => handleQualitySelect(q)}
                               className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                                 isActive
                                   ? 'bg-red-600 text-white shadow-md'
