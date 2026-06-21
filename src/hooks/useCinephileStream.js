@@ -484,7 +484,7 @@ const STREAM_CACHE_TTL = 4 * 60 * 60 * 1000; // 4 hours cache since token lasts 
 
 const getStreamCacheKey = (subjectId, title, season, episode, lang) => {
   const identifier = subjectId || title;
-  return `cinephile_stream_cache_${identifier}_${season}_${episode}_${lang}`;
+  return `cinephile_stream_cache_v2_${identifier}_${season}_${episode}_${lang}`;
 };
 
 const getCachedStream = (key) => {
@@ -767,13 +767,22 @@ export function useCinephileStream({
               );
             }
             const fallbackParsed = parseResourcesResult(resources);
-            if (fallbackParsed && fallbackParsed.streamUrl) {
-              const upgradedFallbackUrl = upgradeToHttps(fallbackParsed.streamUrl);
+            if (fallbackParsed) {
+              const upgradedFallbackUrl = fallbackParsed.streamUrl ? upgradeToHttps(fallbackParsed.streamUrl) : null;
+              const upgradedSubtitles = (fallbackParsed.subtitles || []).map(s => ({
+                ...s,
+                url: upgradeToHttps(s.url),
+              }));
+
               setState(prev => {
                 if (prev.streamUrl !== upgradedUrl) return prev;
                 const updated = {
                   ...prev,
-                  fallbackUrl: upgradedFallbackUrl,
+                  fallbackUrl: upgradedFallbackUrl || prev.fallbackUrl,
+                  subtitles: [
+                    ...prev.subtitles,
+                    ...upgradedSubtitles.filter(sub => !prev.subtitles.some(ps => ps.lan === sub.lan))
+                  ]
                 };
                 try {
                   const cacheKeyToStore = getStreamCacheKey(subjectIdProp, title, type === 'tv' ? season : 0, type === 'tv' ? episode : 0, prefLang);
