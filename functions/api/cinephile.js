@@ -107,7 +107,7 @@ export async function onRequest(context) {
     }
   }
 
-  const targetBase = (env.HF_SPACE_URL || "").replace(/\/$/, "");
+  const targetBase = (env.HF_SPACE_URL || "http://140.245.14.109").replace(/\/$/, "");
   const token = env.HF_TOKEN;
 
   if (!targetBase) {
