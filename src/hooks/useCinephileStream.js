@@ -492,7 +492,7 @@ function parseResourcesResult(resources) {
   return { streamUrl, streamFormat: 'mp4', qualities, subtitles };
 }
 
-const STREAM_CACHE_TTL = 10 * 60 * 1000; // 10 minutes cache since token lasts 15 minutes
+const STREAM_CACHE_TTL = 4 * 60 * 60 * 1000; // 4 hours cache since token lasts 24 hours
 
 const getStreamCacheKey = (subjectId, title, season, episode, lang) => {
   const identifier = subjectId || title;

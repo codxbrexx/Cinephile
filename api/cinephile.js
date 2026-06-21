@@ -491,7 +491,7 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
   }
 
   const list = uniqueItems.map(r => {
-    const exp = Date.now() + 15 * 60 * 1000;
+    const exp = Date.now() + 24 * 60 * 60 * 1000;
     const isHevc = (r.codecName || '').toLowerCase().includes('hevc') ||
       (r.codecName || '').toLowerCase().includes('h265') ||
       (r.resourceLink || '').toLowerCase().includes('/h265/');
@@ -511,7 +511,7 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
       episode: r.episode,
       title: r.title,
       extCaptions: (r.extCaptions ?? []).map(c => {
-        const subExp = Date.now() + 15 * 60 * 1000;
+        const subExp = Date.now() + 24 * 60 * 60 * 1000;
         const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
         const subProxyUrl = `/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
         return {
@@ -530,7 +530,7 @@ function shapePlayInfo(data, baseUrl) {
   const streams = (data.streams ?? []).map(s => {
     const format = s.format?.toUpperCase();
     const actionName = format === 'DASH' ? 'mpd' : format === 'HLS' ? 'hls' : 'video';
-    const exp = Date.now() + 15 * 60 * 1000;
+    const exp = Date.now() + 24 * 60 * 60 * 1000;
     const token = generateStreamSignature(actionName, s.url || '', s.signCookie ?? '', exp);
     const proxyUrl = `${baseUrl}/api/cinephile?action=${actionName}&url=${encodeURIComponent(s.url || '')}` +
       (s.signCookie ? `&sign=${encodeURIComponent(s.signCookie)}` : '') +
@@ -548,7 +548,7 @@ function shapePlayInfo(data, baseUrl) {
   });
 
   const captions = (data.captions ?? data.extCaptions ?? []).map(c => {
-    const subExp = Date.now() + 15 * 60 * 1000;
+    const subExp = Date.now() + 24 * 60 * 60 * 1000;
     const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
     const subProxyUrl = `${baseUrl}/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
     return {
@@ -574,7 +574,7 @@ function shapeResources(list, baseUrl) {
   }
 
   return uniqueItems.map(r => {
-    const exp = Date.now() + 15 * 60 * 1000;
+    const exp = Date.now() + 24 * 60 * 60 * 1000;
     const actionName = 'video';
     const token = generateStreamSignature(actionName, r.resourceLink || '', '', exp);
     const proxyUrl = `${baseUrl}/api/cinephile?action=${actionName}&url=${encodeURIComponent(r.resourceLink || '')}&exp=${exp}&token=${token}`;
@@ -590,7 +590,7 @@ function shapeResources(list, baseUrl) {
       episode: r.episode,
       title: r.title,
       extCaptions: (r.extCaptions ?? []).map(c => {
-        const subExp = Date.now() + 15 * 60 * 1000;
+        const subExp = Date.now() + 24 * 60 * 60 * 1000;
         const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
         const subProxyUrl = `${baseUrl}/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
         return {
@@ -612,7 +612,7 @@ async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0) {
   const streams = (data.streams ?? []).map(s => {
     const format = s.format?.toUpperCase();
     const actionName = format === 'DASH' ? 'mpd' : format === 'HLS' ? 'hls' : 'video';
-    const exp = Date.now() + 15 * 60 * 1000;
+    const exp = Date.now() + 24 * 60 * 60 * 1000;
     const token = generateStreamSignature(actionName, s.url || '', s.signCookie ?? '', exp);
     const proxyUrl = `/api/cinephile?action=${actionName}&url=${encodeURIComponent(s.url || '')}` +
       (s.signCookie ? `&sign=${encodeURIComponent(s.signCookie)}` : '') +
@@ -630,7 +630,7 @@ async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0) {
   });
 
   const captions = (data.captions ?? data.extCaptions ?? []).map(c => {
-    const subExp = Date.now() + 15 * 60 * 1000;
+    const subExp = Date.now() + 24 * 60 * 60 * 1000;
     const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
     const subProxyUrl = `/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
     return {
@@ -650,7 +650,7 @@ async function handleCaptions(baseUrl, subjectId, resourceId) {
   });
 
   const captions = (data.extCaptions ?? []).map(c => {
-    const subExp = Date.now() + 15 * 60 * 1000;
+    const subExp = Date.now() + 24 * 60 * 60 * 1000;
     const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
     const subProxyUrl = `/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
     return {

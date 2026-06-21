@@ -93,7 +93,7 @@ export default function CinephileDetail() {
     return detail?.dubs ? detail.dubs.filter(d => !d.langName.toLowerCase().includes('sub')) : [];
   }, [detail?.dubs]);
 
-  const activeSubjectId = subjectIdFromUrl || detail?.subjectId || null;
+  const activeSubjectId = detail?.subjectId || subjectIdFromUrl || null;
 
   // Sync selectedLang with the active dub language when details load
   useEffect(() => {
