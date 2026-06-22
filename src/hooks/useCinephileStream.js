@@ -781,6 +781,10 @@ export function useCinephileStream({
             const fallbackParsed = parseResourcesResult(resources);
             if (fallbackParsed) {
               const upgradedFallbackUrl = fallbackParsed.streamUrl ? upgradeToHttps(fallbackParsed.streamUrl) : null;
+              const upgradedQualities = (fallbackParsed.qualities || []).map(q => ({
+                ...q,
+                url: upgradeToHttps(q.url),
+              }));
               const upgradedSubtitles = (fallbackParsed.subtitles || []).map(s => ({
                 ...s,
                 url: resolveSubtitleUrl(s.url),
@@ -791,6 +795,10 @@ export function useCinephileStream({
                 const updated = {
                   ...prev,
                   fallbackUrl: upgradedFallbackUrl || prev.fallbackUrl,
+                  qualities: [
+                    ...prev.qualities,
+                    ...upgradedQualities.filter(q => !prev.qualities.some(pq => pq.label === q.label))
+                  ],
                   subtitles: [
                     ...prev.subtitles,
                     ...upgradedSubtitles.filter(sub => !prev.subtitles.some(ps => ps.lan === sub.lan))
