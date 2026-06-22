@@ -913,44 +913,62 @@ export default function VideoJsPlayer({
     }
   };
 
-  // Keyboard controls when focused
-  const handleKeyDown = (e) => {
-    if (isBlocked) {
-      e.preventDefault();
-      return;
-    }
-    const video = videoRef.current;
-    if (!video) return;
+  // Global Keyboard Controls (F, Space, Arrows)
+  useEffect(() => {
+    const handleGlobalKeyDown = (e) => {
+      if (isBlocked) return;
+      if (!currentUrl) return;
 
-    switch (e.key.toLowerCase()) {
-      case ' ':
-        e.preventDefault();
-        togglePlay();
-        break;
-      case 'arrowleft':
-        e.preventDefault();
-        skip(-10);
-        break;
-      case 'arrowright':
-        e.preventDefault();
-        skip(10);
-        break;
-      case 'arrowup':
-        e.preventDefault();
-        updateVolume(volume + 0.05);
-        break;
-      case 'arrowdown':
-        e.preventDefault();
-        updateVolume(volume - 0.05);
-        break;
-      case 'f':
-        e.preventDefault();
-        toggleFullscreen();
-        break;
-      default:
-        break;
-    }
-  };
+      const video = videoRef.current;
+      if (!video) return;
+
+      // Ignore if user is typing in a text field or form input
+      const activeEl = document.activeElement;
+      if (
+        activeEl && 
+        (activeEl.tagName === 'INPUT' || 
+         activeEl.tagName === 'TEXTAREA' || 
+         activeEl.tagName === 'SELECT' ||
+         activeEl.isContentEditable)
+      ) {
+        return;
+      }
+
+      switch (e.key.toLowerCase()) {
+        case ' ':
+          e.preventDefault();
+          togglePlay();
+          break;
+        case 'arrowleft':
+          e.preventDefault();
+          skip(-10);
+          break;
+        case 'arrowright':
+          e.preventDefault();
+          skip(10);
+          break;
+        case 'arrowup':
+          e.preventDefault();
+          updateVolume(video.volume + 0.05);
+          break;
+        case 'arrowdown':
+          e.preventDefault();
+          updateVolume(video.volume - 0.05);
+          break;
+        case 'f':
+          e.preventDefault();
+          toggleFullscreen();
+          break;
+        default:
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleGlobalKeyDown);
+    };
+  }, [currentUrl, isBlocked]);
 
   const handleMouseMove = () => {
     if (!showControls) {
@@ -996,7 +1014,6 @@ export default function VideoJsPlayer({
   return (
     <div
       ref={containerRef}
-      onKeyDown={handleKeyDown}
       tabIndex="0"
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
