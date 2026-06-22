@@ -340,8 +340,8 @@ function parsePlayInfoResult(playData, hevcSupported) {
     const rankA = { DASH: 0, HLS: 1, MP4: 2 }[fmtA] ?? 3;
     const rankB = { DASH: 0, HLS: 1, MP4: 2 }[fmtB] ?? 3;
     if (rankA !== rankB) return rankA - rankB;
-    const resA = Number(a.resolutions || 0);
-    const resB = Number(b.resolutions || 0);
+    const resA = parseInt(a.resolutions, 10) || 0;
+    const resB = parseInt(b.resolutions, 10) || 0;
     return resB - resA;
   });
 
@@ -356,7 +356,7 @@ function parsePlayInfoResult(playData, hevcSupported) {
   if (isDash || isHls) {
     const masterManifest = filteredStreams.find(s => 
       s.format?.toUpperCase() === fmt && 
-      (!s.resolutions || Number(s.resolutions) === 0) &&
+      (!s.resolutions || parseInt(s.resolutions, 10) === 0) &&
       (hevcSupported || !isStreamHevc(s))
     );
     if (masterManifest) {
@@ -371,8 +371,8 @@ function parsePlayInfoResult(playData, hevcSupported) {
     );
     if (mp4Streams.length > 0) {
       const sortedByPreference = [...mp4Streams].sort((a, b) => {
-        const resA = Number(a.resolutions || 0);
-        const resB = Number(b.resolutions || 0);
+        const resA = parseInt(a.resolutions, 10) || 0;
+        const resB = parseInt(b.resolutions, 10) || 0;
         const diffA = Math.abs(resA - targetRes);
         const diffB = Math.abs(resB - targetRes);
         if (diffA !== diffB) return diffA - diffB;
@@ -390,13 +390,13 @@ function parsePlayInfoResult(playData, hevcSupported) {
     const hlsStreams = filteredStreams
       .filter(s => s.format?.toUpperCase() === 'HLS')
       .sort((a, b) => {
-        const resA = Number(a.resolutions || 0);
-        const resB = Number(b.resolutions || 0);
+        const resA = parseInt(a.resolutions, 10) || 0;
+        const resB = parseInt(b.resolutions, 10) || 0;
         return resA - resB;
       });
 
     hlsStreams.forEach(s => {
-      const label = s.resolutions ? `${s.resolutions}p` : 'Auto';
+      const label = s.resolutions ? `${parseInt(s.resolutions, 10)}p` : 'Auto';
       qualities.push({
         label,
         url: s.url,
@@ -409,27 +409,33 @@ function parsePlayInfoResult(playData, hevcSupported) {
         .split(',')
         .map(r => r.trim())
         .filter(Boolean)
-        .sort((a, b) => Number(a) - Number(b));
+        .sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0));
 
       resList.forEach((r, i) => {
         qualities.push({
-          label: `${r}p`,
+          label: `${parseInt(r, 10)}p`,
           url: streamUrl,
           default: i === resList.length - 1,
         });
+      });
+    } else {
+      qualities.push({
+        label: 'Auto',
+        url: streamUrl,
+        default: true,
       });
     }
   } else {
     const mp4Streams = filteredStreams
       .filter(s => s.format?.toUpperCase() === 'MP4')
       .sort((a, b) => {
-        const resA = Number(a.resolutions || 0);
-        const resB = Number(b.resolutions || 0);
+        const resA = parseInt(a.resolutions, 10) || 0;
+        const resB = parseInt(b.resolutions, 10) || 0;
         return resA - resB;
       });
 
     mp4Streams.forEach(s => {
-      const label = s.resolutions ? `${s.resolutions}p` : 'Auto';
+      const label = s.resolutions ? `${parseInt(s.resolutions, 10)}p` : 'Auto';
       qualities.push({
         label,
         url: s.url,
@@ -456,7 +462,7 @@ function parseResourcesResult(resources) {
   const sorted = [...resources]
     .filter(r => r.resourceLink)
     .sort((a, b) => {
-      const resDiff = (Number(b.resolution) || 0) - (Number(a.resolution) || 0);
+      const resDiff = (parseInt(b.resolution, 10) || 0) - (parseInt(a.resolution, 10) || 0);
       if (resDiff !== 0) return resDiff;
       return (Number(b.size) || 0) - (Number(a.size) || 0);
     });
@@ -466,7 +472,7 @@ function parseResourcesResult(resources) {
   const uniqueQualities = [];
   const seen = new Set();
   for (const r of sorted) {
-    const res = Number(r.resolution) || 0;
+    const res = parseInt(r.resolution, 10) || 0;
     if (!seen.has(res)) {
       seen.add(res);
       uniqueQualities.push({ label: res ? `${res}p` : 'Auto', url: r.resourceLink });
@@ -477,8 +483,8 @@ function parseResourcesResult(resources) {
 
   const qualities = [...uniqueQualities]
     .sort((a, b) => {
-      const resA = Number(a.label.replace('p', '')) || 0;
-      const resB = Number(b.label.replace('p', '')) || 0;
+      const resA = parseInt(a.label, 10) || 0;
+      const resB = parseInt(b.label, 10) || 0;
       return resA - resB;
     })
     .map(q => ({ ...q, default: q.url === streamUrl }));

@@ -39,7 +39,7 @@ export default function VideoJsPlayer({
 
   const [dynamicQualities, setDynamicQualities] = useState([]);
   const [activeQualityLabel, setActiveQualityLabel] = useState('Auto');
-  const displayedQualities = dynamicQualities.length > 0 ? dynamicQualities : qualities;
+  const displayedQualities = dynamicQualities.length > 1 ? dynamicQualities : qualities;
   
   const [availableTracks, setAvailableTracks] = useState([]);
   const [loadedTracks, setLoadedTracks] = useState([]);
@@ -1288,7 +1288,7 @@ export default function VideoJsPlayer({
                         <p className="text-[10px] font-black text-gray-500 uppercase tracking-wider mb-1 px-1.5">Settings</p>
                         
                         {/* Quality Option */}
-                        {displayedQualities && displayedQualities.length > 1 && (
+                        {displayedQualities && displayedQualities.length > 0 && (
                           <button
                             onClick={() => setActiveMenu('quality')}
                             className="flex items-center justify-between w-full px-2.5 py-2 rounded-xl text-xs font-semibold text-gray-300 hover:bg-white/5 hover:text-white transition-all"
