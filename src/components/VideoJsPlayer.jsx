@@ -1063,13 +1063,12 @@ export default function VideoJsPlayer({
       {currentCue !== '' && activeSubtitle !== 'off' && (
         <div
           className="absolute left-0 right-0 flex justify-center pointer-events-none px-6"
-          style={{ bottom: showControls ? '90px' : '20px', zIndex: 19, transition: 'bottom 0.3s' }}
+          style={{ bottom: '45px', zIndex: 19 }}
         >
           <div
-            className="text-white text-[16px] sm:text-[18px] md:text-[21px] font-bold text-center leading-snug rounded-lg px-4 py-1.5 max-w-[88%]"
+            className="text-white text-[16px] sm:text-[18px] md:text-[21px] font-bold text-center leading-snug max-w-[88%]"
             style={{
-              backgroundColor: 'rgba(0,0,0,0.45)',
-              textShadow: '0 2px 4px rgba(0,0,0,0.9), 0 0 2px rgba(0,0,0,0.9)',
+              textShadow: '0 0 4px #000, 0 0 4px #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000',
             }}
           >
             {currentCue.split('\n').map((line, idx) => (
