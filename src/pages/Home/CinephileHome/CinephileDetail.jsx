@@ -90,8 +90,9 @@ export default function CinephileDetail() {
   } : null);
 
   const filteredDubs = React.useMemo(() => {
-    return detail?.dubs ? detail.dubs.filter(d => !d.langName.toLowerCase().includes('sub')) : [];
+    return detail?.dubs ? detail.dubs.filter(d => d.langName && typeof d.langName === 'string' && !d.langName.toLowerCase().includes('sub')) : [];
   }, [detail?.dubs]);
+
 
   const activeSubjectId = detail?.subjectId || subjectIdFromUrl || null;
 

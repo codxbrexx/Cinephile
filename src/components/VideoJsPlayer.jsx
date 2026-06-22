@@ -46,6 +46,7 @@ export default function VideoJsPlayer({
   const [currentCue, setCurrentCue] = useState(''); // custom subtitle overlay text
   const cueChangeHandlerRef = useRef(null);
   const cueChangeTrackRef = useRef(null);
+  const isSyncingRef = useRef(false);
   
   // UI Display State
   const [showControls, setShowControls] = useState(true);
@@ -381,13 +382,17 @@ export default function VideoJsPlayer({
 
     // Clean up existing players
     if (hlsRef.current) {
-      hlsRef.current.destroy();
+      try {
+        hlsRef.current.destroy();
+      } catch (err) {}
       hlsRef.current = null;
     }
     if (dashRef.current) {
-      if (typeof dashRef.current.reset === 'function') {
-        dashRef.current.reset();
-      }
+      try {
+        if (typeof dashRef.current.reset === 'function') {
+          dashRef.current.reset();
+        }
+      } catch (err) {}
       dashRef.current = null;
     }
 
@@ -617,36 +622,55 @@ export default function VideoJsPlayer({
     setCurrentCue('');
 
     const syncAllTracks = () => {
-      const tracks = video.textTracks;
-      for (let i = 0; i < tracks.length; i++) {
-        if (activeSubtitle === 'off') {
-          tracks[i].mode = 'disabled';
-        } else if (tracks[i].id === activeSubtitle) {
-          // 'hidden' = cues active + cuechange fires, but browser NEVER renders natively.
-          // This is the key fix: no native rendering = no double subtitle layer.
-          tracks[i].mode = 'hidden';
+      if (isSyncingRef.current) return;
+      isSyncingRef.current = true;
+      try {
+        const tracks = video.textTracks;
+        if (!tracks) return;
+        for (let i = 0; i < tracks.length; i++) {
+          const track = tracks[i];
+          if (!track) continue;
 
-          // Attach cuechange only once per active track
-          if (!cueChangeHandlerRef.current) {
-            const track = tracks[i];
-            const handleCueChange = () => {
-              const activeCues = track.activeCues;
-              if (activeCues && activeCues.length > 0) {
-                const raw = Array.from(activeCues).map(c => c.text).join('\n');
-                // Strip VTT inline tags (<i>, <b>, <c.color>, timestamp tags, etc.)
-                setCurrentCue(raw.replace(/<[^>]*>/g, ''));
-              } else {
-                setCurrentCue('');
-              }
-            };
-            track.addEventListener('cuechange', handleCueChange);
-            cueChangeTrackRef.current = track;
-            cueChangeHandlerRef.current = handleCueChange;
+          if (activeSubtitle === 'off') {
+            if (track.mode !== 'disabled') {
+              track.mode = 'disabled';
+            }
+          } else if (track.id === activeSubtitle) {
+            // 'hidden' = cues active + cuechange fires, but browser NEVER renders natively.
+            // This is the key fix: no native rendering = no double subtitle layer.
+            if (track.mode !== 'hidden') {
+              track.mode = 'hidden';
+            }
+
+            // Attach cuechange only once per active track
+            if (!cueChangeHandlerRef.current) {
+              const handleCueChange = () => {
+                const activeCues = track.activeCues;
+                if (activeCues && activeCues.length > 0) {
+                  const cuesText = [];
+                  for (let j = 0; j < activeCues.length; j++) {
+                    if (activeCues[j] && typeof activeCues[j].text === 'string') {
+                      cuesText.push(activeCues[j].text);
+                    }
+                  }
+                  setCurrentCue(cuesText.join('\n').replace(/<[^>]*>/g, ''));
+                } else {
+                  setCurrentCue('');
+                }
+              };
+              track.addEventListener('cuechange', handleCueChange);
+              cueChangeTrackRef.current = track;
+              cueChangeHandlerRef.current = handleCueChange;
+            }
+          } else {
+            // Disable ALL other tracks — including any stream-embedded ones from DASH/HLS
+            if (track.mode !== 'disabled') {
+              track.mode = 'disabled';
+            }
           }
-        } else {
-          // Disable ALL other tracks — including any stream-embedded ones from DASH/HLS
-          tracks[i].mode = 'disabled';
         }
+      } finally {
+        isSyncingRef.current = false;
       }
     };
 
@@ -655,10 +679,14 @@ export default function VideoJsPlayer({
     // Catch tracks added AFTER this effect runs (e.g., by dash.js / hls.js stream player)
     // and immediately suppress them so they can't produce a second subtitle layer.
     const trackList = video.textTracks;
-    trackList.addEventListener('addtrack', syncAllTracks);
+    if (trackList) {
+      trackList.addEventListener('addtrack', syncAllTracks);
+    }
 
     return () => {
-      trackList.removeEventListener('addtrack', syncAllTracks);
+      if (trackList) {
+        try { trackList.removeEventListener('addtrack', syncAllTracks); } catch (_) {}
+      }
       if (cueChangeTrackRef.current && cueChangeHandlerRef.current) {
         try { cueChangeTrackRef.current.removeEventListener('cuechange', cueChangeHandlerRef.current); } catch (_) {}
       }
