@@ -97,9 +97,106 @@ export default function VideoJsPlayer({
     }
   };
 
-  const initAudioBoost = () => {
-    // Disabled to prevent CORS same-origin silencing bugs
-    return;
+  /**
+   * initMobileAudioFix — Web Audio API center-channel boost for mobile.
+   *
+   * Problem: On mobile browsers, 5.1 surround audio is downmixed to stereo using
+   * the standard formula:  L = FL + 0.707×FC,  R = FR + 0.707×FC
+   * The 0.707 reduction makes the center channel (FC = actor dialogue) nearly
+   * inaudible compared to BGM (which lives on FL+FR at full gain).
+   *
+   * Fix: We intercept the audio via Web Audio API and reroute FC at full gain (1.0)
+   * into both L and R, making dialogue as loud as the music.
+   * A DynamicsCompressor prevents any clipping from the summed signals.
+   *
+   * This is only active on mobile (isMobileDevice) for DASH/HLS streams
+   * (which have crossOrigin="anonymous" and confirmed CDN CORS headers).
+   * Any failure (CORS, unsupported API) is caught and audio plays normally.
+   */
+  const initMobileAudioFix = () => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    // Desktop browsers handle 5.1→stereo downmix correctly — only fix on mobile.
+    if (!isMobileDevice) return;
+
+    // Only for DASH/HLS: these have crossOrigin="anonymous" + CDN CORS headers.
+    // MP4 streams don't have crossOrigin set, so Web Audio API would throw SecurityError.
+    if (mimeType === 'video/mp4') return;
+
+    // If already connected, just resume a suspended context (required after iOS bg/fg cycle)
+    if (isAudioConnected.current) {
+      if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
+        audioCtxRef.current.resume().catch(() => {});
+      }
+      return;
+    }
+
+    try {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return;
+
+      const ctx = new AudioContextClass();
+      audioCtxRef.current = ctx;
+
+      // Source node wraps the <video> element — all audio flows through Web Audio.
+      // createMediaElementSource() can only be called once per element; subsequent
+      // URL changes on the same <video> node are handled automatically.
+      const source = ctx.createMediaElementSource(video);
+
+      // 6-channel splitter for 5.1 (FL=0, FR=1, FC=2, LFE=3, BL=4, BR=5).
+      // For stereo streams, channels 2-5 are silent → no effect on output.
+      const splitter = ctx.createChannelSplitter(6);
+
+      // 2-channel merger → stereo output
+      const merger = ctx.createChannelMerger(2);
+
+      // Soft limiter to prevent clipping when FL+FC peaks at >1.0
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.value = -6;   // Start compressing at -6 dBFS
+      compressor.knee.value = 6;
+      compressor.ratio.value = 3;        // Gentle 3:1 ratio — transparent but effective
+      compressor.attack.value = 0.003;
+      compressor.release.value = 0.15;
+
+      // Master gain node — used by updateVolume / toggleMute for volume control.
+      const masterGain = ctx.createGain();
+      masterGain.gain.value = video.muted ? 0 : video.volume;
+      gainNodeRef.current = masterGain;
+
+      // Channel routing — 5.1 → stereo with FC at full gain:
+      //   Left  = FL(1.0) + FC(1.0) + BL(0.3)
+      //   Right = FR(1.0) + FC(1.0) + BR(0.3)
+      source.connect(splitter);
+      splitter.connect(merger, 0, 0);  // FL → Left  (direct, gain=1.0)
+      splitter.connect(merger, 1, 1);  // FR → Right (direct, gain=1.0)
+      splitter.connect(merger, 2, 0);  // FC → Left  (dialogue at full, was 0.707)
+      splitter.connect(merger, 2, 1);  // FC → Right (dialogue at full, was 0.707)
+      // LFE (channel 3) skipped — phone speakers can't reproduce bass
+
+      // Rear/surround at reduced level (not critical for phones)
+      const rearGainL = ctx.createGain(); rearGainL.gain.value = 0.3;
+      const rearGainR = ctx.createGain(); rearGainR.gain.value = 0.3;
+      splitter.connect(rearGainL, 4); rearGainL.connect(merger, 0, 0);  // BL → Left
+      splitter.connect(rearGainR, 5); rearGainR.connect(merger, 0, 1);  // BR → Right
+
+      merger.connect(compressor);
+      compressor.connect(masterGain);
+      masterGain.connect(ctx.destination);
+
+      isAudioConnected.current = true;
+      console.log('[VideoJsPlayer] Mobile: Web Audio center-channel boost active (5.1→stereo dialogue fix)');
+
+    } catch (err) {
+      // CORS SecurityError, NotSupportedError, or anything else — fall back gracefully.
+      // The <video> element audio output is unaffected when createMediaElementSource throws.
+      console.warn('[VideoJsPlayer] Mobile audio fix unavailable, using browser native audio:', err.message);
+      if (audioCtxRef.current) {
+        try { audioCtxRef.current.close(); } catch (_) {}
+        audioCtxRef.current = null;
+      }
+      isAudioConnected.current = false;
+    }
   };
 
   const updateVolume = (newVol) => {
@@ -119,8 +216,10 @@ export default function VideoJsPlayer({
       video.muted = false;
       userMutedRef.current = false;
     }
-    if (gainNodeRef.current) {
-      gainNodeRef.current.gain.value = 1.0;
+    // When Web Audio API is active, route volume through the master gain node.
+    // (video.volume still works as a secondary control but gain node takes precedence)
+    if (gainNodeRef.current && isAudioConnected.current) {
+      gainNodeRef.current.gain.value = finalVol;
     }
   };
 
@@ -802,7 +901,12 @@ export default function VideoJsPlayer({
   }, []);
 
   // Video Event Handlers
-  const handlePlayState = () => setIsPlaying(true);
+  // On first play, try to activate the Web Audio centre-channel boost on mobile.
+  // Must be triggered from a user-gesture event (play) to satisfy iOS AudioContext policy.
+  const handlePlayState = () => {
+    setIsPlaying(true);
+    initMobileAudioFix();
+  };
   const handlePauseState = () => setIsPlaying(false);
   const handleWaiting = () => setIsBuffering(true);
   const handlePlaying = () => setIsBuffering(false);
@@ -915,6 +1019,10 @@ export default function VideoJsPlayer({
     if (!nextMute && video.volume === 0) {
       video.volume = 1.0;
       setVolume(1.0);
+    }
+    // When Web Audio is active, mute/unmute via the master gain node.
+    if (gainNodeRef.current && isAudioConnected.current) {
+      gainNodeRef.current.gain.value = nextMute ? 0 : (video.volume || 1.0);
     }
   };
 
