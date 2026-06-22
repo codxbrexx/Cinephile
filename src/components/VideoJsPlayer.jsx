@@ -42,6 +42,7 @@ export default function VideoJsPlayer({
   const displayedQualities = dynamicQualities.length > 0 ? dynamicQualities : qualities;
   
   const [availableTracks, setAvailableTracks] = useState([]);
+  const [loadedTracks, setLoadedTracks] = useState([]);
   const hasAutoSelectedRef = useRef(false);
   
   // UI Display State
@@ -604,6 +605,53 @@ export default function VideoJsPlayer({
     };
   }, [currentUrl, mimeType, fallbackUrl, isBlocked]);
 
+  // Fetch and manage local blob URLs for subtitles to solve CORS issues
+  useEffect(() => {
+    let active = true;
+    const blobUrls = [];
+
+    // Reset loaded tracks while fetching
+    setLoadedTracks([]);
+
+    const fetchTracks = async () => {
+      const list = [];
+      for (let index = 0; index < subtitles.length; index++) {
+        const sub = subtitles[index];
+        try {
+          const res = await fetch(sub.url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const vttText = await res.text();
+          
+          if (!active) return;
+          
+          const blob = new Blob([vttText], { type: 'text/vtt' });
+          const blobUrl = URL.createObjectURL(blob);
+          blobUrls.push(blobUrl);
+          
+          list.push({
+            id: `${sub.lan || 'en'}-${sub.name || sub.lan || 'Unknown'}-${index}`,
+            label: sub.name || sub.lan || 'Unknown',
+            srclang: sub.lan || 'en',
+            src: blobUrl
+          });
+        } catch (err) {
+          console.error(`[VideoJsPlayer] Failed to fetch subtitle:`, err);
+        }
+      }
+      if (active) {
+        setLoadedTracks(list);
+      }
+    };
+
+    fetchTracks();
+
+    return () => {
+      active = false;
+      // Revoke all blob URLs to free memory
+      blobUrls.forEach(url => URL.revokeObjectURL(url));
+    };
+  }, [subtitles, currentUrl]);
+
   // Sync subtitle tracks manually when activeSubtitle changes
   useEffect(() => {
     const video = videoRef.current;
@@ -622,7 +670,7 @@ export default function VideoJsPlayer({
         }
       }
     }
-  }, [activeSubtitle]);
+  }, [activeSubtitle, subtitles, currentUrl]);
 
   // Sync controls timer when state changes
   useEffect(() => {
@@ -969,20 +1017,17 @@ export default function VideoJsPlayer({
           }
         }}
       >
-        {subtitles.map((sub, index) => {
-          const trackId = `${sub.lan || 'en'}-${sub.name || sub.lan || 'Unknown'}-${index}`;
-          return (
-            <track
-              key={sub.url}
-              id={trackId}
-              kind="captions"
-              label={sub.name || sub.lan || 'Unknown'}
-              srcLang={sub.lan || 'en'}
-              src={sub.url}
-              default={activeSubtitle === trackId}
-            />
-          );
-        })}
+        {loadedTracks.map((track) => (
+          <track
+            key={track.src}
+            id={track.id}
+            kind="subtitles"
+            label={track.label}
+            srcLang={track.srclang}
+            src={track.src}
+            default={activeSubtitle === track.id}
+          />
+        ))}
       </video>
 
       {/* ── Buffering Spinner ── */}

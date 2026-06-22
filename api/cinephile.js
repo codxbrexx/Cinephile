@@ -1234,8 +1234,9 @@ async function handleSubtitleProxy(subtitleUrl, res) {
   try {
     const parsed = new URL(subtitleUrl);
     // Allowlist only the known subtitle CDN domains for security
-    const allowed = ['cacdn.hakunaymatata.com', 'pacdn.aoneroom.com'];
-    if (!allowed.some(d => parsed.hostname.endsWith(d))) {
+    const allowed = ['hakunaymatata.com', 'aoneroom.com'];
+    const isAllowed = allowed.some(d => parsed.hostname === d || parsed.hostname.endsWith('.' + d));
+    if (!isAllowed) {
       res.status(403).json({ ok: false, error: 'Domain not allowed for subtitle proxy.' });
       return;
     }
@@ -1255,15 +1256,21 @@ async function handleSubtitleProxy(subtitleUrl, res) {
     }
 
     const text = await upstream.text();
-    const isVtt = subtitleUrl.includes('.vtt') || text.trim().startsWith('WEBVTT');
+    // Strip UTF-8 BOM if present
+    const cleanedText = text.replace(/^\ufeff/, '');
+    const isVtt = subtitleUrl.includes('.vtt') || cleanedText.trim().startsWith('WEBVTT');
 
     // Convert SRT → WebVTT if needed
-    let vtt = text;
+    let vtt = cleanedText;
     if (!isVtt) {
-      vtt = 'WEBVTT\n\n' + text
-        .replace(/\r\n/g, '\n')
-        .replace(/\r/g, '\n')
-        .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
+      const lines = cleanedText.split(/\r?\n/);
+      const convertedLines = lines.map(line => {
+        if (line.includes('-->')) {
+          return line.replace(/,/g, '.');
+        }
+        return line;
+      });
+      vtt = 'WEBVTT\n\n' + convertedLines.join('\n');
     }
 
     res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
