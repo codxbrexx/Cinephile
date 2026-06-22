@@ -77,6 +77,9 @@ export default function VideoJsPlayer({
   const audioCtxRef = useRef(null);
   const gainNodeRef = useRef(null);
   const isAudioConnected = useRef(false);
+  // Tracks whether the user intentionally muted via the UI button.
+  // Used to distinguish user-mute from browser-forced mute (e.g. hardware volume keys on Android).
+  const userMutedRef = useRef(false);
   // Throttle timeupdate to max ~4 updates/sec instead of 60fps
   const lastTimeUpdateRef = useRef(0);
   const bufferedPercentRef = useRef(0);
@@ -103,13 +106,19 @@ export default function VideoJsPlayer({
     const video = videoRef.current;
     if (!video) return;
 
-    // Clamp volume: limit to 1.0 on all platforms to prevent Web Audio CORS same-origin silencing bugs
+    // Clamp volume: limit to 1.0 on all platforms
     const maxLimit = 1.0;
     const finalVol = Math.max(0, Math.min(maxLimit, newVol));
     setVolume(finalVol);
     setIsMuted(finalVol === 0);
 
     video.volume = finalVol;
+    // If the user adjusts volume to a positive level (via gesture or slider),
+    // always un-mute so audio actually comes back — even if browser had muted it.
+    if (finalVol > 0 && video.muted) {
+      video.muted = false;
+      userMutedRef.current = false;
+    }
     if (gainNodeRef.current) {
       gainNodeRef.current.gain.value = 1.0;
     }
@@ -208,12 +217,14 @@ export default function VideoJsPlayer({
         tapTimeout.current = null;
       }, 300);
 
-      // Save initial value for drag gestures
+      // Save initial value for drag gestures.
+      // Read volume directly from the video element instead of React state to avoid
+      // stale-closure bugs (state lags behind actual volume when hardware keys change it).
       const isLeftHalf = x < rect.width / 2;
       if (isLeftHalf) {
-        initialVal.current = brightness; // Left side is Brightness
+        initialVal.current = brightness; // Left side = Brightness
       } else {
-        initialVal.current = volume; // Right side is Volume
+        initialVal.current = videoRef.current ? videoRef.current.volume : volume; // Right side = Volume
       }
     }
   };
@@ -742,19 +753,24 @@ export default function VideoJsPlayer({
   const handlePlaying = () => setIsBuffering(false);
 
   // Sync volume/mute state when hardware volume keys (or browser) change it externally.
-  // Without this, pressing the phone's volume buttons causes audio to silently disappear
-  // because video.muted or video.volume changes without React knowing.
+  // On Android, pressing hardware volume buttons can change video.volume AND set video.muted=true.
+  // If the user didn't intentionally mute (via the mute button), we force-unmute so audio returns.
   const handleVolumeChangeEvent = () => {
     const video = videoRef.current;
     if (!video) return;
-    const realVol = video.muted ? 0 : video.volume;
-    setVolume(realVol);
-    setIsMuted(video.muted || video.volume === 0);
-    // If the browser externally muted the video (e.g. hardware vol to 0 on Android),
-    // un-mute it and restore the last known volume so audio comes back.
-    if (video.muted && video.volume > 0) {
-      // Keep muted state in sync — don't force unmute here, just reflect reality
+
+    // If browser forced muted=true (e.g. hardware vol hit 0) but user didn't intentionally mute,
+    // AND the volume value itself is now positive again (user pressed vol up) → un-mute.
+    if (video.muted && video.volume > 0 && !userMutedRef.current) {
+      video.muted = false;
+      setVolume(video.volume);
+      setIsMuted(false);
+      return;
     }
+
+    // Normal sync: reflect real video element state into React
+    setVolume(video.muted ? 0 : video.volume);
+    setIsMuted(video.muted || video.volume === 0);
   };
 
   const handleTimeUpdate = () => {
@@ -835,10 +851,12 @@ export default function VideoJsPlayer({
     const video = videoRef.current;
     if (!video) return;
     const nextMute = !isMuted;
+    // Track intentional mute so handleVolumeChangeEvent doesn't auto-unmute
+    userMutedRef.current = nextMute;
     setIsMuted(nextMute);
     video.muted = nextMute;
-    // If unmuting but volume is 0 (e.g. hardware volume keys drove it to minimum),
-    // restore to full volume so audio actually returns instead of staying silent.
+    // If unmuting but volume is 0 (e.g. hardware volume keys drove it to 0),
+    // restore to full volume so audio actually returns.
     if (!nextMute && video.volume === 0) {
       video.volume = 1.0;
       setVolume(1.0);
@@ -1047,6 +1065,7 @@ export default function VideoJsPlayer({
       <video
         ref={videoRef}
         autoPlay
+        playsInline
         onClick={handleVideoClick}
         onTimeUpdate={handleTimeUpdate}
         onDurationChange={handleLoadedMetadata}
