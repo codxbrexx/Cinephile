@@ -284,7 +284,12 @@ function parsePlayInfoResult(playData, hevcSupported) {
   // We will demote HEVC from being the default (primary) stream if it's not supported by the browser.
   const filteredStreams = streams;
 
-  // Prefer DASH > HLS > MP4, and prefer highest resolution within the same format.
+  // Detect mobile device
+  const isMobile = typeof navigator !== 'undefined' && 
+    (/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 0));
+
+  // Prefer HLS > DASH > MP4 on mobile (to avoid 5.1 surround sound dialogue issues),
+  // and DASH > HLS > MP4 on desktop. Prefer highest resolution within the same format.
   // If HEVC is not supported, we sort H.264 streams to the top.
   const ranked = [...filteredStreams].sort((a, b) => {
     if (!hevcSupported) {
@@ -296,8 +301,11 @@ function parsePlayInfoResult(playData, hevcSupported) {
     }
     const fmtA = a.format?.toUpperCase();
     const fmtB = b.format?.toUpperCase();
-    const rankA = { DASH: 0, HLS: 1, MP4: 2 }[fmtA] ?? 3;
-    const rankB = { DASH: 0, HLS: 1, MP4: 2 }[fmtB] ?? 3;
+    const rankMap = isMobile
+      ? { HLS: 0, DASH: 1, MP4: 2 }
+      : { DASH: 0, HLS: 1, MP4: 2 };
+    const rankA = rankMap[fmtA] ?? 3;
+    const rankB = rankMap[fmtB] ?? 3;
     if (rankA !== rankB) return rankA - rankB;
     const resA = parseInt(a.resolutions, 10) || 0;
     const resB = parseInt(b.resolutions, 10) || 0;
