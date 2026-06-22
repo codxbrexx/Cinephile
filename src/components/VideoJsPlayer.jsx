@@ -43,6 +43,9 @@ export default function VideoJsPlayer({
   
   const [loadedTracks, setLoadedTracks] = useState([]);
   const hasAutoSelectedRef = useRef(false);
+  const [currentCue, setCurrentCue] = useState(''); // custom subtitle overlay text
+  const cueChangeHandlerRef = useRef(null);
+  const cueChangeTrackRef = useRef(null);
   
   // UI Display State
   const [showControls, setShowControls] = useState(true);
@@ -598,25 +601,68 @@ export default function VideoJsPlayer({
     };
   }, [subtitles, currentUrl]);
 
-  // Sync subtitle tracks manually when activeSubtitle changes or tracks load
+  // Sync subtitle tracks — use mode='hidden' so browser never renders natively.
+  // Read cues via cuechange and render in our own React overlay.
+  // Also listen to addtrack so DASH/HLS stream-embedded tracks are suppressed immediately.
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
 
-    const tracks = video.textTracks;
-    for (let i = 0; i < tracks.length; i++) {
-      if (activeSubtitle === 'off') {
-        tracks[i].mode = 'disabled';
-      } else {
-        // We only enable our custom-rendered track that matches the activeSubtitle ID exactly.
-        // All other tracks (including native/embedded duplicate tracks) are disabled.
-        if (tracks[i].id === activeSubtitle) {
-          tracks[i].mode = 'showing';
+    // Clean up previous cuechange listener before re-syncing
+    if (cueChangeTrackRef.current && cueChangeHandlerRef.current) {
+      try { cueChangeTrackRef.current.removeEventListener('cuechange', cueChangeHandlerRef.current); } catch (_) {}
+      cueChangeTrackRef.current = null;
+      cueChangeHandlerRef.current = null;
+    }
+    setCurrentCue('');
+
+    const syncAllTracks = () => {
+      const tracks = video.textTracks;
+      for (let i = 0; i < tracks.length; i++) {
+        if (activeSubtitle === 'off') {
+          tracks[i].mode = 'disabled';
+        } else if (tracks[i].id === activeSubtitle) {
+          // 'hidden' = cues active + cuechange fires, but browser NEVER renders natively.
+          // This is the key fix: no native rendering = no double subtitle layer.
+          tracks[i].mode = 'hidden';
+
+          // Attach cuechange only once per active track
+          if (!cueChangeHandlerRef.current) {
+            const track = tracks[i];
+            const handleCueChange = () => {
+              const activeCues = track.activeCues;
+              if (activeCues && activeCues.length > 0) {
+                const raw = Array.from(activeCues).map(c => c.text).join('\n');
+                // Strip VTT inline tags (<i>, <b>, <c.color>, timestamp tags, etc.)
+                setCurrentCue(raw.replace(/<[^>]*>/g, ''));
+              } else {
+                setCurrentCue('');
+              }
+            };
+            track.addEventListener('cuechange', handleCueChange);
+            cueChangeTrackRef.current = track;
+            cueChangeHandlerRef.current = handleCueChange;
+          }
         } else {
+          // Disable ALL other tracks — including any stream-embedded ones from DASH/HLS
           tracks[i].mode = 'disabled';
         }
       }
-    }
+    };
+
+    syncAllTracks();
+
+    // Catch tracks added AFTER this effect runs (e.g., by dash.js / hls.js stream player)
+    // and immediately suppress them so they can't produce a second subtitle layer.
+    const trackList = video.textTracks;
+    trackList.addEventListener('addtrack', syncAllTracks);
+
+    return () => {
+      trackList.removeEventListener('addtrack', syncAllTracks);
+      if (cueChangeTrackRef.current && cueChangeHandlerRef.current) {
+        try { cueChangeTrackRef.current.removeEventListener('cuechange', cueChangeHandlerRef.current); } catch (_) {}
+      }
+    };
   }, [activeSubtitle, subtitles, currentUrl, loadedTracks]);
 
   // Sync controls timer when state changes
@@ -980,6 +1026,31 @@ export default function VideoJsPlayer({
       {(isBuffering || isLoading) && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/35 pointer-events-none z-10">
           <div className="w-12 h-12 rounded-full border-4 border-red-600/30 border-t-red-600 animate-spin" />
+        </div>
+      )}
+
+      {/* ── Custom Subtitle Overlay ──
+           Renders cue text ourselves instead of relying on native browser subtitle rendering.
+           This is the ONLY subtitle display mechanism — native tracks stay in 'hidden' mode. */}
+      {currentCue !== '' && activeSubtitle !== 'off' && (
+        <div
+          className="absolute left-0 right-0 flex justify-center pointer-events-none px-6"
+          style={{ bottom: showControls ? '90px' : '20px', zIndex: 19, transition: 'bottom 0.3s' }}
+        >
+          <div
+            className="text-white text-[15px] md:text-base font-semibold text-center leading-snug rounded px-3 py-1 max-w-[88%]"
+            style={{
+              backgroundColor: 'rgba(0,0,0,0.75)',
+              textShadow: '0 1px 3px rgba(0,0,0,0.9)',
+            }}
+          >
+            {currentCue.split('\n').map((line, idx) => (
+              <React.Fragment key={idx}>
+                {idx > 0 && <br />}
+                {line}
+              </React.Fragment>
+            ))}
+          </div>
         </div>
       )}
 
