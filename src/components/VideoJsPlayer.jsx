@@ -608,8 +608,9 @@ export default function VideoJsPlayer({
       if (activeSubtitle === 'off') {
         tracks[i].mode = 'disabled';
       } else {
-        const trackId = tracks[i].id || `${tracks[i].language}-${tracks[i].label}-${i}`;
-        if (activeSubtitle === trackId || activeSubtitle === String(i)) {
+        // We only enable our custom-rendered track that matches the activeSubtitle ID exactly.
+        // All other tracks (including native/embedded duplicate tracks) are disabled.
+        if (tracks[i].id === activeSubtitle) {
           tracks[i].mode = 'showing';
         } else {
           tracks[i].mode = 'disabled';
