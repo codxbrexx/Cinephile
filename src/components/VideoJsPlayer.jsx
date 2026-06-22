@@ -798,7 +798,8 @@ export default function VideoJsPlayer({
   const skip = (seconds) => {
     const video = videoRef.current;
     if (!video) return;
-    video.currentTime = Math.max(0, Math.min(video.currentTime + seconds, duration));
+    const targetDuration = video.duration || duration || 0;
+    video.currentTime = Math.max(0, Math.min(video.currentTime + seconds, targetDuration));
   };
 
   const handleScrub = (e) => {
@@ -881,6 +882,7 @@ export default function VideoJsPlayer({
     if (!document.fullscreenElement) {
       container.requestFullscreen().then(() => {
         setIsFullscreen(true);
+        container.focus();
       }).catch((err) => {
         console.error('Error entering fullscreen:', err);
       });
@@ -924,14 +926,17 @@ export default function VideoJsPlayer({
 
       // Ignore if user is typing in a text field or form input
       const activeEl = document.activeElement;
-      if (
-        activeEl && 
-        (activeEl.tagName === 'INPUT' || 
-         activeEl.tagName === 'TEXTAREA' || 
-         activeEl.tagName === 'SELECT' ||
-         activeEl.isContentEditable)
-      ) {
-        return;
+      if (activeEl) {
+        const tagName = activeEl.tagName.toUpperCase();
+        const isTextInput = 
+          (tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'submit'].includes(activeEl.type.toLowerCase())) ||
+          tagName === 'TEXTAREA' ||
+          tagName === 'SELECT' ||
+          activeEl.isContentEditable;
+
+        if (isTextInput) {
+          return;
+        }
       }
 
       switch (e.key.toLowerCase()) {
@@ -947,14 +952,6 @@ export default function VideoJsPlayer({
           e.preventDefault();
           skip(10);
           break;
-        case 'arrowup':
-          e.preventDefault();
-          updateVolume(video.volume + 0.05);
-          break;
-        case 'arrowdown':
-          e.preventDefault();
-          updateVolume(video.volume - 0.05);
-          break;
         case 'f':
           e.preventDefault();
           toggleFullscreen();
@@ -968,7 +965,7 @@ export default function VideoJsPlayer({
     return () => {
       window.removeEventListener('keydown', handleGlobalKeyDown);
     };
-  }, [currentUrl, isBlocked]);
+  }, [currentUrl, isBlocked, duration]);
 
   const handleMouseMove = () => {
     if (!showControls) {
