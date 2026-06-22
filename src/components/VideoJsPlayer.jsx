@@ -598,7 +598,7 @@ export default function VideoJsPlayer({
     };
   }, [subtitles, currentUrl]);
 
-  // Sync subtitle tracks manually when activeSubtitle changes
+  // Sync subtitle tracks manually when activeSubtitle changes or tracks load
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -616,7 +616,7 @@ export default function VideoJsPlayer({
         }
       }
     }
-  }, [activeSubtitle, subtitles, currentUrl]);
+  }, [activeSubtitle, subtitles, currentUrl, loadedTracks]);
 
   // Sync controls timer when state changes
   useEffect(() => {
