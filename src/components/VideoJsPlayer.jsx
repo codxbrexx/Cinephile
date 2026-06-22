@@ -436,7 +436,7 @@ export default function VideoJsPlayer({
     if (isDash) {
       import('dashjs').then(({ MediaPlayer }) => {
         const player = MediaPlayer().create();
-        
+
         player.on(MediaPlayer.events.ERROR, (e) => {
           console.error('dash.js error event:', e);
           handleFallback('DASH playback error');
@@ -466,6 +466,30 @@ export default function VideoJsPlayer({
             }
           } catch (err) {
             console.warn('[VideoJsPlayer] failed to parse DASH bitrate info:', err);
+          }
+
+          // On mobile: switch to the stereo (2-channel) audio track to fix the
+          // 5.1 surround → stereo downmix problem where the center channel (dialogue)
+          // is mixed in at ~70% and becomes nearly inaudible on phone speakers vs BGM.
+          if (isMobileDevice) {
+            try {
+              const audioTracks = player.getTracksFor('audio');
+              if (audioTracks && audioTracks.length > 1) {
+                // Sort tracks by channel count ascending — stereo (2-ch) first
+                const sorted = [...audioTracks].sort((a, b) => {
+                  const chA = (a.bitrateList && a.bitrateList[0] && parseInt(a.bitrateList[0].audioChannelConfiguration)) || 99;
+                  const chB = (b.bitrateList && b.bitrateList[0] && parseInt(b.bitrateList[0].audioChannelConfiguration)) || 99;
+                  return chA - chB;
+                });
+                const stereoTrack = sorted[0];
+                if (stereoTrack) {
+                  player.setCurrentTrack(stereoTrack);
+                  console.log('[VideoJsPlayer] Mobile: switched DASH to stereo audio track:', stereoTrack);
+                }
+              }
+            } catch (err) {
+              console.warn('[VideoJsPlayer] Could not switch DASH to stereo audio track:', err);
+            }
           }
         });
 
@@ -512,6 +536,37 @@ export default function VideoJsPlayer({
               }
             } catch (err) {
               console.warn('[VideoJsPlayer] failed to parse HLS levels info:', err);
+            }
+
+            // On mobile: switch to stereo (2-channel) audio track to fix the
+            // 5.1 surround → stereo downmix problem where dialogue (center channel)
+            // is nearly inaudible on phone speakers compared to BGM (L+R channels).
+            if (isMobileDevice) {
+              try {
+                const audioTracks = hls.audioTracks;
+                if (audioTracks && audioTracks.length > 1) {
+                  // Prefer tracks explicitly named stereo or with 2 channels
+                  let bestIdx = -1;
+                  let bestCh = 99;
+                  audioTracks.forEach((t, i) => {
+                    const ch = parseInt(t.channels) || 99;
+                    const nameMatch = t.name && /stereo|2ch|2\.0/i.test(t.name);
+                    if (nameMatch && bestIdx === -1) {
+                      bestIdx = i;
+                      bestCh = ch;
+                    } else if (ch < bestCh) {
+                      bestCh = ch;
+                      bestIdx = i;
+                    }
+                  });
+                  if (bestIdx !== -1 && bestIdx !== hls.audioTrack) {
+                    hls.audioTrack = bestIdx;
+                    console.log('[VideoJsPlayer] Mobile: switched HLS to stereo audio track index:', bestIdx);
+                  }
+                }
+              } catch (err) {
+                console.warn('[VideoJsPlayer] Could not switch HLS stereo audio track:', err);
+              }
             }
           });
 
