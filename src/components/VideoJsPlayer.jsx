@@ -1063,7 +1063,7 @@ export default function VideoJsPlayer({
       {currentCue !== '' && activeSubtitle !== 'off' && (
         <div
           className="absolute left-0 right-0 flex justify-center pointer-events-none px-6"
-          style={{ bottom: '45px', zIndex: 19 }}
+          style={{ bottom: 'clamp(45px, 9.5%, 110px)', zIndex: 19 }}
         >
           <div
             className="text-white text-[16px] sm:text-[18px] md:text-[21px] font-bold text-center leading-snug max-w-[88%]"
