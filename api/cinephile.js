@@ -398,8 +398,8 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
     if (page1 && page1.list) {
       allItems.push(...page1.list);
 
-      // Only fetch more pages if ep === 0 and totalCount > 20
-      if (ep === 0 && page1.pager && page1.pager.totalCount > 20) {
+      // Fetch more pages if totalCount > 20 (backend ignores se/ep, returning all episodes)
+      if (page1.pager && page1.pager.totalCount > 20) {
         const totalCount = page1.pager.totalCount;
         const totalPages = Math.ceil(totalCount / 20);
 
@@ -429,7 +429,7 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
             }
           }
         }
-      } else if (ep === 0 && (!page1.pager || page1.pager.totalCount === undefined) && page1.pager?.hasMore) {
+      } else if ((!page1.pager || page1.pager.totalCount === undefined) && page1.pager?.hasMore) {
         // Fallback in case totalCount is missing but hasMore is true
         let currentPage = 2;
         while (currentPage <= 30) { // Keep safe fallback limit higher now (up to 30 pages)
@@ -451,6 +451,14 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
     }
   } catch (err) {
     console.error('[handleResources] error:', err);
+  }
+
+  // Filter by season/episode if it is a TV show (ep > 0)
+  if (ep > 0) {
+    allItems = allItems.filter(r =>
+      Number(r.se) === se &&
+      (Number(r.ep) === ep || Number(r.episode) === ep)
+    );
   }
 
   // Fallback to subject-api/get details (which contains resourceDetectors) if RESOURCE_PATH returns nothing for a movie

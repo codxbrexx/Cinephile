@@ -150,47 +150,6 @@ async function fetchAOneRoomPlayInfo(subjectId, se, ep) {
   return postJson.data;
 }
 
-async function fetchAOneRoomResources(subjectId, se, ep) {
-  const params = { subjectId, se, ep, page: 1, perPage: 20 };
-  const qs = new URLSearchParams(params).toString();
-  
-  // 1. Ask backend to sign the headers
-  const signUrl = `${API_BASE}?action=sign_headers&path=${encodeURIComponent('/wefeed-mobile-bff/subject-api/resource')}&qs=${encodeURIComponent(qs)}`;
-  const signRes = await fetch(signUrl);
-  if (!signRes.ok) throw new Error(`Signing failed: HTTP ${signRes.status}`);
-  const signJson = await signRes.json();
-  if (!signJson.ok) throw new Error(signJson.error || 'Header signing failed');
-  
-  const { url, headers } = signJson.data;
-
-  // 2. POST signed headers + URL to proxy to bypass CORS/geo-block.
-  //    Sending headers in body avoids browser polluting the HMAC-signed headers.
-  const proxyUrl = `${API_BASE}?action=proxy_client`;
-  const apiRes = await fetch(proxyUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url, headers }),
-  });
-  if (!apiRes.ok) throw new Error(`AOneRoom API returned HTTP ${apiRes.status}`);
-  const apiJson = await apiRes.json();
-  if (apiJson.code !== 0 && apiJson.code !== undefined) {
-    throw new Error(`AOneRoom API error: ${apiJson.message}`);
-  }
-
-  // 3. Post the raw response back to backend to sign/proxy the stream URLs
-  const rawData = apiJson.data ?? apiJson;
-  const postUrl = `${API_BASE}?action=sign_resources`;
-  const postRes = await fetch(postUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ raw: rawData })
-  });
-  if (!postRes.ok) throw new Error(`Resources URL signing failed: HTTP ${postRes.status}`);
-  const postJson = await postRes.json();
-  if (!postJson.ok) throw new Error(postJson.error || 'Resources URL signing failed');
-
-  return postJson.data;
-}
 
 /**
  * Levenshtein distance – used to pick the closest title match.
@@ -674,7 +633,7 @@ export function useCinephileStream({
           : Promise.resolve(null);
         
         const playinfoPromise = fetchAOneRoomPlayInfo(resolvedSubjectId, se, ep);
-        const resourcesPromise = fetchAOneRoomResources(resolvedSubjectId, se, ep);
+        const resourcesPromise = mbFetch({ action: 'resources', id: resolvedSubjectId, se, ep });
 
         const [detailRes, playinfoRes] = await Promise.allSettled([
           detailPromise,
@@ -733,7 +692,7 @@ export function useCinephileStream({
           ]);
           if (!alive.current) return;
           finalPlayinfoRes = correctedPlayinfo;
-          finalResourcesPromise = fetchAOneRoomResources(subjectId, se, ep);
+          finalResourcesPromise = mbFetch({ action: 'resources', id: subjectId, se, ep });
         }
 
         // ── Step 4: Parse stream results ──────────────────────────────────────
