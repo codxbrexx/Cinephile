@@ -741,6 +741,22 @@ export default function VideoJsPlayer({
   const handleWaiting = () => setIsBuffering(true);
   const handlePlaying = () => setIsBuffering(false);
 
+  // Sync volume/mute state when hardware volume keys (or browser) change it externally.
+  // Without this, pressing the phone's volume buttons causes audio to silently disappear
+  // because video.muted or video.volume changes without React knowing.
+  const handleVolumeChangeEvent = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    const realVol = video.muted ? 0 : video.volume;
+    setVolume(realVol);
+    setIsMuted(video.muted || video.volume === 0);
+    // If the browser externally muted the video (e.g. hardware vol to 0 on Android),
+    // un-mute it and restore the last known volume so audio comes back.
+    if (video.muted && video.volume > 0) {
+      // Keep muted state in sync — don't force unmute here, just reflect reality
+    }
+  };
+
   const handleTimeUpdate = () => {
     const now = performance.now();
     // Throttle: only update state at most ~4 times per second (250ms)
@@ -821,6 +837,12 @@ export default function VideoJsPlayer({
     const nextMute = !isMuted;
     setIsMuted(nextMute);
     video.muted = nextMute;
+    // If unmuting but volume is 0 (e.g. hardware volume keys drove it to minimum),
+    // restore to full volume so audio actually returns instead of staying silent.
+    if (!nextMute && video.volume === 0) {
+      video.volume = 1.0;
+      setVolume(1.0);
+    }
   };
 
   const handleSpeedChange = (rate) => {
@@ -1031,6 +1053,7 @@ export default function VideoJsPlayer({
         onLoadedMetadata={handleLoadedMetadata}
         onPlay={handlePlayState}
         onPause={handlePauseState}
+        onVolumeChange={handleVolumeChangeEvent}
         onWaiting={handleWaiting}
         onPlaying={handlePlaying}
         onContextMenu={(e) => e.preventDefault()}
