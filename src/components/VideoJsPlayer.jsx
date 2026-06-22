@@ -41,7 +41,6 @@ export default function VideoJsPlayer({
   const [activeQualityLabel, setActiveQualityLabel] = useState('Auto');
   const displayedQualities = dynamicQualities.length > 1 ? dynamicQualities : qualities;
   
-  const [availableTracks, setAvailableTracks] = useState([]);
   const [loadedTracks, setLoadedTracks] = useState([]);
   const hasAutoSelectedRef = useRef(false);
   
@@ -303,73 +302,20 @@ export default function VideoJsPlayer({
     hasAutoSelectedRef.current = false;
   }, [currentUrl]);
 
-  // Dynamic update of available text tracks (both internal & external)
+  // Sync default subtitle selection when subtitles prop is available
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    const tracksList = video.textTracks;
-
-    const updateAvailableTracks = () => {
-      const list = [];
-      if (tracksList.length > 0) {
-        console.log(`[VideoJsPlayer] discovered textTracks count: ${tracksList.length}`, Array.from(tracksList).map(t => ({ kind: t.kind, label: t.label, language: t.language, mode: t.mode })));
-      }
-      for (let i = 0; i < tracksList.length; i++) {
-        const track = tracksList[i];
-        if (track.kind === 'subtitles' || track.kind === 'captions') {
-          list.push({
-            id: track.id || `${track.language}-${track.label}-${i}`,
-            label: track.label || track.language || `Track ${i + 1}`,
-            language: track.language || '',
-            index: i,
-            mode: track.mode
-          });
-        }
-      }
-
-      setAvailableTracks(prev => {
-        const isSame = prev.length === list.length && prev.every((t, idx) => 
-          t.id === list[idx].id && t.label === list[idx].label && t.language === list[idx].language && t.index === list[idx].index
-        );
-        return isSame ? prev : list;
-      });
-    };
-
-    // Initial update
-    updateAvailableTracks();
-
-    tracksList.addEventListener('addtrack', updateAvailableTracks);
-    tracksList.addEventListener('removetrack', updateAvailableTracks);
-    tracksList.addEventListener('change', updateAvailableTracks);
-
-    const interval = setInterval(updateAvailableTracks, 1000);
-
-    return () => {
-      tracksList.removeEventListener('addtrack', updateAvailableTracks);
-      tracksList.removeEventListener('removetrack', updateAvailableTracks);
-      tracksList.removeEventListener('change', updateAvailableTracks);
-      clearInterval(interval);
-    };
-  }, [currentUrl, subtitles]);
-
-  // Sync default subtitle selection when availableTracks populated
-  useEffect(() => {
-    if (availableTracks && availableTracks.length > 0) {
+    if (subtitles && subtitles.length > 0) {
       if (!hasAutoSelectedRef.current) {
-        const defaultTrack = availableTracks.find(t => t.mode === 'showing') || availableTracks[0];
-        setActiveSubtitle(defaultTrack.id);
+        // Try to find English subtitle, otherwise default to first available
+        const englishIndex = subtitles.findIndex(s => s.lan === 'en' || (s.name || '').toLowerCase().includes('english'));
+        const defaultIdx = englishIndex !== -1 ? englishIndex : 0;
+        setActiveSubtitle(String(defaultIdx));
         hasAutoSelectedRef.current = true;
-      } else {
-        const isValid = activeSubtitle === 'off' || availableTracks.some(t => t.id === activeSubtitle);
-        if (!isValid) {
-          setActiveSubtitle('off');
-        }
       }
     } else {
       setActiveSubtitle('off');
     }
-  }, [availableTracks, activeSubtitle]);
+  }, [subtitles]);
 
   // Handle DevTools Detection to lock player
   useEffect(() => {
@@ -629,7 +575,7 @@ export default function VideoJsPlayer({
           blobUrls.push(blobUrl);
           
           list.push({
-            id: `${sub.lan || 'en'}-${sub.name || sub.lan || 'Unknown'}-${index}`,
+            id: String(index),
             label: sub.name || sub.lan || 'Unknown',
             srclang: sub.lan || 'en',
             src: blobUrl
@@ -1168,7 +1114,7 @@ export default function VideoJsPlayer({
             <div className="flex items-center gap-1.5 sm:gap-3">
 
               {/* Subtitles Option */}
-              {availableTracks && availableTracks.length > 0 && (
+              {subtitles && subtitles.length > 0 && (
                 <div className="relative">
                   <button
                     onClick={() => {
@@ -1196,19 +1142,20 @@ export default function VideoJsPlayer({
                         >
                           Off
                         </button>
-                        {availableTracks.map((track) => {
-                          const isSelected = activeSubtitle === track.id;
+                        {subtitles.map((sub, index) => {
+                          const trackId = String(index);
+                          const isSelected = activeSubtitle === trackId;
                           return (
                             <button
-                              key={track.id}
-                              onClick={() => { setActiveSubtitle(track.id); setShowSubtitleMenu(false); }}
-                              className={`w-full text-left px-2 py-1 rounded-lg text-xs font-semibold transition-all ${
+                              key={trackId}
+                              onClick={() => { setActiveSubtitle(trackId); setShowSubtitleMenu(false); }}
+                              className={`w-full text-left px-2 py-1 rounded-lg text-xs font-semibold truncate transition-all ${
                                 isSelected
                                   ? 'bg-red-600 text-white shadow-md'
                                   : 'text-gray-300 hover:bg-white/5 hover:text-white'
                               }`}
                             >
-                              {track.label}
+                              {sub.name || sub.lan || 'Unknown'}
                             </button>
                           );
                         })}
