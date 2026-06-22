@@ -1066,10 +1066,10 @@ export default function VideoJsPlayer({
           style={{ bottom: showControls ? '90px' : '20px', zIndex: 19, transition: 'bottom 0.3s' }}
         >
           <div
-            className="text-white text-[15px] md:text-base font-semibold text-center leading-snug rounded px-3 py-1 max-w-[88%]"
+            className="text-white text-[16px] sm:text-[18px] md:text-[21px] font-bold text-center leading-snug rounded-lg px-4 py-1.5 max-w-[88%]"
             style={{
-              backgroundColor: 'rgba(0,0,0,0.75)',
-              textShadow: '0 1px 3px rgba(0,0,0,0.9)',
+              backgroundColor: 'rgba(0,0,0,0.45)',
+              textShadow: '0 2px 4px rgba(0,0,0,0.9), 0 0 2px rgba(0,0,0,0.9)',
             }}
           >
             {currentCue.split('\n').map((line, idx) => (
