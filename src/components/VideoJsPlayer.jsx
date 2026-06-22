@@ -30,8 +30,20 @@ export default function VideoJsPlayer({
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(1);
-  const [isMuted, setIsMuted] = useState(false);
+  const [volume, setVolume] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const savedVol = localStorage.getItem('cinephile_volume');
+      return savedVol !== null ? parseFloat(savedVol) : 1.0;
+    }
+    return 1.0;
+  });
+  const [isMuted, setIsMuted] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const savedVol = localStorage.getItem('cinephile_volume');
+      return savedVol !== null ? parseFloat(savedVol) === 0 : false;
+    }
+    return false;
+  });
   const [playbackRate, setPlaybackRate] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
@@ -59,7 +71,13 @@ export default function VideoJsPlayer({
   const [centerAnim, setCenterAnim] = useState(null); // 'play' | 'pause'
 
   // Screen Touch Gestures state
-  const [brightness, setBrightness] = useState(1.0); // 0.0 to 1.0
+  const [brightness, setBrightness] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const savedBright = localStorage.getItem('cinephile_brightness');
+      return savedBright !== null ? parseFloat(savedBright) : 1.0;
+    }
+    return 1.0;
+  }); // 0.0 to 1.0
   const [hudState, setHudState] = useState({ show: false, type: 'volume', value: 0 });
   const [seekOverlay, setSeekOverlay] = useState({ show: false, direction: 'left' });
 
@@ -74,6 +92,8 @@ export default function VideoJsPlayer({
   const controlsTimeoutRef = useRef(null);
   const controlsWereVisible = useRef(false);
   const hudTimeoutRef = useRef(null);
+  const sliderActiveTimeoutRef = useRef(null);
+  const isAdjustingVolumeRef = useRef(false);
   const audioCtxRef = useRef(null);
   const gainNodeRef = useRef(null);
   const isAudioConnected = useRef(false);
@@ -108,10 +128,40 @@ export default function VideoJsPlayer({
     const finalVol = Math.max(0, Math.min(maxLimit, newVol));
     setVolume(finalVol);
     setIsMuted(finalVol === 0);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('cinephile_volume', String(finalVol));
+    }
 
     video.volume = finalVol;
     if (gainNodeRef.current) {
       gainNodeRef.current.gain.value = 1.0;
+    }
+  };
+
+  const handleNativeVolumeChange = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    
+    const newVol = video.volume;
+    const newMuted = video.muted;
+    
+    setVolume(newVol);
+    setIsMuted(newMuted || newVol === 0);
+    
+    if (typeof window !== 'undefined' && !newMuted) {
+      localStorage.setItem('cinephile_volume', String(newVol));
+    }
+
+    // Only show the HUD if the change didn't come from the bottom controls slider/mute button
+    if (!isAdjustingVolumeRef.current) {
+      setHudState({ show: true, type: 'volume', value: newMuted ? 0 : newVol });
+      if (hudTimeoutRef.current) {
+        clearTimeout(hudTimeoutRef.current);
+      }
+      hudTimeoutRef.current = setTimeout(() => {
+        setHudState(prev => ({ ...prev, show: false }));
+        hudTimeoutRef.current = null;
+      }, 1000);
     }
   };
 
@@ -121,6 +171,7 @@ export default function VideoJsPlayer({
       if (tapTimeout.current) clearTimeout(tapTimeout.current);
       if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
       if (hudTimeoutRef.current) clearTimeout(hudTimeoutRef.current);
+      if (sliderActiveTimeoutRef.current) clearTimeout(sliderActiveTimeoutRef.current);
       if (audioCtxRef.current) {
         audioCtxRef.current.close().catch(() => {});
       }
@@ -271,6 +322,9 @@ export default function VideoJsPlayer({
         setHudState({ show: true, type: 'volume', value: newVal });
       } else if (gestureType.current === 'brightness') {
         setBrightness(newVal);
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('cinephile_brightness', String(newVal));
+        }
         setHudState({ show: true, type: 'brightness', value: newVal });
       }
 
@@ -300,6 +354,60 @@ export default function VideoJsPlayer({
     setDynamicQualities([]);
     setActiveQualityLabel('Auto');
   }, [url]);
+
+  // Sync initial volume on source change
+  useEffect(() => {
+    isAdjustingVolumeRef.current = true;
+    if (sliderActiveTimeoutRef.current) {
+      clearTimeout(sliderActiveTimeoutRef.current);
+    }
+    sliderActiveTimeoutRef.current = setTimeout(() => {
+      isAdjustingVolumeRef.current = false;
+    }, 500);
+
+    const video = videoRef.current;
+    if (video) {
+      video.volume = volume;
+      video.muted = isMuted;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUrl]);
+
+  // Screen Wake Lock API to prevent screen from dimming/sleeping
+  useEffect(() => {
+    let wakeLock = null;
+    const requestWakeLock = async () => {
+      if (typeof navigator !== 'undefined' && 'wakeLock' in navigator) {
+        try {
+          wakeLock = await navigator.wakeLock.request('screen');
+        } catch (err) {
+          console.warn('[VideoJsPlayer] Wake Lock request failed:', err);
+        }
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (wakeLock !== null && document.visibilityState === 'visible') {
+        requestWakeLock();
+      }
+    };
+
+    if (isPlaying) {
+      requestWakeLock();
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    return () => {
+      if (wakeLock) {
+        try {
+          wakeLock.release().then(() => {
+            wakeLock = null;
+          }).catch(() => {});
+        } catch (e) {}
+      }
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [isPlaying]);
 
   // Reset auto-selected ref when currentUrl changes
   useEffect(() => {
@@ -811,6 +919,14 @@ export default function VideoJsPlayer({
   };
 
   const handleVolumeChange = (e) => {
+    isAdjustingVolumeRef.current = true;
+    if (sliderActiveTimeoutRef.current) {
+      clearTimeout(sliderActiveTimeoutRef.current);
+    }
+    sliderActiveTimeoutRef.current = setTimeout(() => {
+      isAdjustingVolumeRef.current = false;
+    }, 500);
+
     const newVol = parseFloat(e.target.value);
     updateVolume(newVol);
   };
@@ -818,6 +934,15 @@ export default function VideoJsPlayer({
   const toggleMute = () => {
     const video = videoRef.current;
     if (!video) return;
+
+    isAdjustingVolumeRef.current = true;
+    if (sliderActiveTimeoutRef.current) {
+      clearTimeout(sliderActiveTimeoutRef.current);
+    }
+    sliderActiveTimeoutRef.current = setTimeout(() => {
+      isAdjustingVolumeRef.current = false;
+    }, 500);
+
     const nextMute = !isMuted;
     setIsMuted(nextMute);
     video.muted = nextMute;
@@ -1033,6 +1158,7 @@ export default function VideoJsPlayer({
         onPause={handlePauseState}
         onWaiting={handleWaiting}
         onPlaying={handlePlaying}
+        onVolumeChange={handleNativeVolumeChange}
         onContextMenu={(e) => e.preventDefault()}
         controlsList="nodownload"
         disablePictureInPicture
