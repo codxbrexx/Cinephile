@@ -111,8 +111,16 @@ export function WatchlistProvider({ children }) {
     }
   }, [user, watchlistIds]);
 
+  const value = React.useMemo(() => ({
+    watchlistIds,
+    watchlistItems,
+    toggleWatchlist,
+    ready,
+    user
+  }), [watchlistIds, watchlistItems, toggleWatchlist, ready, user]);
+
   return (
-    <WatchlistContext.Provider value={{ watchlistIds, watchlistItems, toggleWatchlist, ready, user }}>
+    <WatchlistContext.Provider value={value}>
       {children}
     </WatchlistContext.Provider>
   );

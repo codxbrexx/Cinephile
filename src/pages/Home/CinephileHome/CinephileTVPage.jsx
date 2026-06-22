@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCinephileTab } from '../../../hooks/useCinephileTab';
 import CinephileSectionRow from './CinephileSectionRow';
@@ -15,26 +15,28 @@ const SECTION_TITLE_MAP = {
   'Anime': 'Trending Anime Shows',
 };
 
+const filterMovies = (moviesList) => {
+  return (moviesList ?? []).filter(m => {
+    const nameLower = (m.name ?? '').toLowerCase();
+    const badgeLower = (m.badge ?? '').toLowerCase();
+    const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
+    const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
+    const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
+    return !isMarathi && !isDeoolBand && !isWorldCup;
+  });
+};
+
 export default function CinephileTVPage() {
   const { data, loading, error } = useCinephileTab('5'); // tabId=5 = TV Series
   const navigate = useNavigate();
 
-  const filterMovies = (moviesList) => {
-    return (moviesList ?? []).filter(m => {
-      const nameLower = (m.name ?? '').toLowerCase();
-      const badgeLower = (m.badge ?? '').toLowerCase();
-      const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
-      const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
-      const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
-      return !isMarathi && !isDeoolBand && !isWorldCup;
-    });
-  };
-
-  const sections = (data?.sections?.filter(s => s.type !== 'BANNER' && s.section !== '🔥Hot Short TV' && s.section !== 'Hot Short TV') ?? [])
-    .map(sec => ({
-      ...sec,
-      movies: filterMovies(sec.movies)
-    }));
+  const sections = useMemo(() => {
+    return (data?.sections?.filter(s => s.type !== 'BANNER' && s.section !== '🔥Hot Short TV' && s.section !== 'Hot Short TV') ?? [])
+      .map(sec => ({
+        ...sec,
+        movies: filterMovies(sec.movies)
+      }));
+  }, [data]);
 
   const handleMovieClick = useCallback((movie) => {
     if (movie.slug) {

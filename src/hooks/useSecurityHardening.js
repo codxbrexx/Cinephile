@@ -192,8 +192,18 @@ export function useSecurityHardening() {
       }
     };
 
-    // Debounced listener
-    window.addEventListener('resize', detectDevTools);
+    // Throttled resize listener to prevent layout thrashing
+    let resizeTimeout = null;
+    const handleResize = () => {
+      if (resizeTimeout === null) {
+        resizeTimeout = setTimeout(() => {
+          resizeTimeout = null;
+          detectDevTools();
+        }, 150);
+      }
+    };
+
+    window.addEventListener('resize', handleResize);
     detectDevTools();
 
     // Debugger Statement Loop
@@ -211,7 +221,10 @@ export function useSecurityHardening() {
       document.removeEventListener('contextmenu', handleContextMenu);
       document.removeEventListener('dragstart', handleDragStart);
       document.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('resize', detectDevTools);
+      window.removeEventListener('resize', handleResize);
+      if (resizeTimeout !== null) {
+        clearTimeout(resizeTimeout);
+      }
       clearInterval(trapIntervalId);
       const overlay = document.getElementById(overlayId);
       if (overlay) overlay.remove();

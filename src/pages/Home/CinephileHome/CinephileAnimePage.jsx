@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCinephileTab } from '../../../hooks/useCinephileTab';
 import CinephileSectionRow from './CinephileSectionRow';
@@ -24,25 +24,27 @@ const SECTION_TITLE_MAP = {
   'Animated Film🎞️': 'Anime Movies',
 };
 
+const filterMovies = (moviesList) => {
+  return (moviesList ?? []).filter(m => {
+    const nameLower = (m.name ?? '').toLowerCase();
+    const badgeLower = (m.badge ?? '').toLowerCase();
+    const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
+    const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
+    const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
+    return !isMarathi && !isDeoolBand && !isWorldCup;
+  });
+};
+
 export default function CinephileAnimePage() {
   const { data, loading, error } = useCinephileTab('8'); // tabId=8 = Anime
   const navigate = useNavigate();
 
-  const filterMovies = (moviesList) => {
-    return (moviesList ?? []).filter(m => {
-      const nameLower = (m.name ?? '').toLowerCase();
-      const badgeLower = (m.badge ?? '').toLowerCase();
-      const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
-      const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
-      const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
-      return !isMarathi && !isDeoolBand && !isWorldCup;
-    });
-  };
-
-  const sections = (data?.sections?.filter(s => s.type !== 'BANNER') ?? []).map(sec => ({
-    ...sec,
-    movies: filterMovies(sec.movies)
-  }));
+  const sections = useMemo(() => {
+    return (data?.sections?.filter(s => s.type !== 'BANNER') ?? []).map(sec => ({
+      ...sec,
+      movies: filterMovies(sec.movies)
+    }));
+  }, [data]);
 
   const handleMovieClick = useCallback((movie) => {
     if (movie.slug) {

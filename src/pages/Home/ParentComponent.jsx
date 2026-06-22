@@ -9,11 +9,38 @@ import { onAuthStateChanged, signOut } from "firebase/auth";
 import { auth } from "../../firebase";
 import AuthModal from "../../components/AuthModal";
 
+function ScrollToTopButton() {
+  const [show, setShow] = useState(false);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      const isScrolled = window.scrollY > 300;
+      setShow(prev => {
+        if (prev !== isScrolled) return isScrolled;
+        return prev;
+      });
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  if (!show) return null;
+
+  return (
+    <button
+      onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+      className="hidden md:block fixed bottom-4 right-4 z-50 text-white p-3 rounded-full bg-white/10 hover:bg-white/20 shadow-lg hover:scale-110 transition-all duration-300"
+      aria-label="Scroll to Top"
+    >
+      <BiUpArrowAlt className="text-2xl" />
+    </button>
+  );
+}
+
 function ParentComponent() {
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const [scrollPosition, setScrollPosition] = useState(0);
   const [user, setUser] = useState(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -56,13 +83,7 @@ function ParentComponent() {
     : location.pathname.startsWith('/cinephile/')    ? 'home'
     : 'home';
 
-  const handleScroll = useCallback(() => {
-    setScrollPosition(window.scrollY);
-  }, []);
-  useEffect(() => {
-    window.addEventListener('scroll', handleScroll);
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, [handleScroll]);
+
 
   // Hide bottom nav when the virtual keyboard is open (mobile)
   useEffect(() => {
@@ -141,15 +162,7 @@ function ParentComponent() {
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
       />
 
-      {scrollPosition > 300 && (
-        <button
-          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          className="hidden md:block fixed bottom-4 right-4 z-50 text-white p-3 rounded-full bg-white/10 hover:bg-white/20 shadow-lg hover:scale-110 transition-all duration-300"
-          aria-label="Scroll to Top"
-        >
-          <BiUpArrowAlt className="text-2xl" />
-        </button>
-      )}
+      <ScrollToTopButton />
 
       {/* Page content */}
       <div className="transition-all duration-300 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0 pt-0">

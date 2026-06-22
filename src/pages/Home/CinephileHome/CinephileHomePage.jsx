@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiTrendingUp, FiFilm, FiTv } from 'react-icons/fi';
 import { BiStar } from 'react-icons/bi';
@@ -39,62 +39,66 @@ const SECTION_TITLE_MAP = {
   'Upcoming Calendar in Hindi Dub': 'Upcoming in Hindi Dub',
 };
 
+const filterMovies = (moviesList) => {
+  return (moviesList ?? []).filter(m => {
+    const nameLower = (m.name ?? '').toLowerCase();
+    const badgeLower = (m.badge ?? '').toLowerCase();
+    const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
+    const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
+    const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
+    return !isMarathi && !isDeoolBand && !isWorldCup;
+  });
+};
+
 export default function CinephileHomePage() {
   const { data, loading, error } = useCinephileHome();
   const navigate = useNavigate();
 
-  const sections = data?.sections ?? [];
+  const { bannerMovies, contentSections } = useMemo(() => {
+    const sections = data?.sections ?? [];
+    const bannerSection = sections.find(s => s.type === 'BANNER');
+    const bMovies = bannerSection ? filterMovies(bannerSection.movies) : [];
 
-  const filterMovies = (moviesList) => {
-    return (moviesList ?? []).filter(m => {
-      const nameLower = (m.name ?? '').toLowerCase();
-      const badgeLower = (m.badge ?? '').toLowerCase();
-      const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
-      const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
-      const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
-      return !isMarathi && !isDeoolBand && !isWorldCup;
-    });
-  };
+    // Filter out banners and "Popular Mini Series"
+    const filteredSections = sections
+      .filter(s => s.type !== 'BANNER' && s.section !== '🔥Hot Short TV' && s.section !== 'Hot Short TV')
+      .map(sec => ({
+        ...sec,
+        movies: filterMovies(sec.movies)
+      }));
 
-  const bannerSection = sections.find(s => s.type === 'BANNER');
-  const bannerMovies = bannerSection ? filterMovies(bannerSection.movies) : [];
-
-  // Filter out banners and "Popular Mini Series"
-  const filteredSections = sections
-    .filter(s => s.type !== 'BANNER' && s.section !== '🔥Hot Short TV' && s.section !== 'Hot Short TV')
-    .map(sec => ({
-      ...sec,
-      movies: filterMovies(sec.movies)
-    }));
-
-  // Backfill Trending section to exactly 20 items if filtering dropped the count below 20
-  const trendingIdx = filteredSections.findIndex(s => s.section === '🔥Trending Now' || s.section === 'Trending Now');
-  if (trendingIdx !== -1) {
-    const trendingSection = filteredSections[trendingIdx];
-    const trendingMovies = trendingSection.movies ?? [];
-    if (trendingMovies.length < 20) {
-      const trendingIds = new Set(trendingMovies.map(m => m.subjectId).filter(Boolean));
-      const candidates = [];
-      for (const sec of filteredSections) {
-        if (sec.section === '🔥Trending Now' || sec.section === 'Trending Now') continue;
-        for (const m of (sec.movies ?? [])) {
-          const nameLower = (m.name ?? '').toLowerCase();
-          const badgeLower = (m.badge ?? '').toLowerCase();
-          const isHindi = nameLower.includes('hindi') || badgeLower.includes('hindi');
-          if (isHindi && m.subjectId && !trendingIds.has(m.subjectId)) {
-            candidates.push(m);
-            trendingIds.add(m.subjectId);
+    // Backfill Trending section to exactly 20 items if filtering dropped the count below 20
+    const trendingIdx = filteredSections.findIndex(s => s.section === '🔥Trending Now' || s.section === 'Trending Now');
+    if (trendingIdx !== -1) {
+      const trendingSection = filteredSections[trendingIdx];
+      const trendingMovies = trendingSection.movies ?? [];
+      if (trendingMovies.length < 20) {
+        const trendingIds = new Set(trendingMovies.map(m => m.subjectId).filter(Boolean));
+        const candidates = [];
+        for (const sec of filteredSections) {
+          if (sec.section === '🔥Trending Now' || sec.section === 'Trending Now') continue;
+          for (const m of (sec.movies ?? [])) {
+            const nameLower = (m.name ?? '').toLowerCase();
+            const badgeLower = (m.badge ?? '').toLowerCase();
+            const isHindi = nameLower.includes('hindi') || badgeLower.includes('hindi');
+            if (isHindi && m.subjectId && !trendingIds.has(m.subjectId)) {
+              candidates.push(m);
+              trendingIds.add(m.subjectId);
+            }
           }
         }
-      }
-      const needed = 20 - trendingMovies.length;
-      if (needed > 0 && candidates.length > 0) {
-        trendingSection.movies = [...trendingMovies, ...candidates.slice(0, needed)];
+        const needed = 20 - trendingMovies.length;
+        if (needed > 0 && candidates.length > 0) {
+          trendingSection.movies = [...trendingMovies, ...candidates.slice(0, needed)];
+        }
       }
     }
-  }
 
-  const contentSections = filteredSections;
+    return {
+      bannerMovies: bMovies,
+      contentSections: filteredSections
+    };
+  }, [data]);
 
   const handleWatch = useCallback((movie) => {
     if (movie.slug) {

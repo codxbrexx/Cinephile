@@ -252,10 +252,12 @@ export default function CinephileDetail() {
     dubs: detail?.dubs || null,
   });
 
-  const languages = filteredDubs.map(d => ({
-    code: d.langCode,
-    label: d.langName
-  }));
+  const languages = React.useMemo(() => {
+    return filteredDubs.map(d => ({
+      code: d.langCode,
+      label: d.langName
+    }));
+  }, [filteredDubs]);
 
   const activeLang = filteredDubs.find(d => String(d.subjectId) === String(activeSubjectId || detail?.subjectId))?.langCode || selectedLang;
 
