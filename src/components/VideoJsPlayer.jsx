@@ -972,7 +972,6 @@ export default function VideoJsPlayer({
             label={track.label}
             srcLang={track.srclang}
             src={track.src}
-            default={activeSubtitle === track.id}
           />
         ))}
       </video>
