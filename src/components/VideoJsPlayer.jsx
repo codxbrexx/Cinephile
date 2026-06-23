@@ -39,7 +39,25 @@ export default function VideoJsPlayer({
 
   const [dynamicQualities, setDynamicQualities] = useState([]);
   const [activeQualityLabel, setActiveQualityLabel] = useState('Auto');
-  const displayedQualities = dynamicQualities.length > 1 ? dynamicQualities : qualities;
+  const displayedQualities = (() => {
+    if (dynamicQualities.length > 1) {
+      const combined = [...dynamicQualities];
+      qualities.forEach(q => {
+        const alreadyHas = dynamicQualities.some(dq => dq.label.toLowerCase() === q.label.toLowerCase());
+        if (!alreadyHas) {
+          combined.push(q);
+        }
+      });
+      return combined.sort((a, b) => {
+        if (a.label === 'Auto') return -1;
+        if (b.label === 'Auto') return 1;
+        const resA = parseInt(a.label, 10) || 0;
+        const resB = parseInt(b.label, 10) || 0;
+        return resA - resB;
+      });
+    }
+    return qualities;
+  })();
   
   const [loadedTracks, setLoadedTracks] = useState([]);
   const hasAutoSelectedRef = useRef(false);
