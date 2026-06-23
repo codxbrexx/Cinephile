@@ -283,7 +283,7 @@ function buildSignedHeaders(method, url, accept = 'application/json', contentTyp
 
 // ─── Host-pool HTTP helper ────────────────────────────────────────────────────
 
-async function apiRequest(path, { method = 'GET', params = {}, json = null, includePlayMode = false, timeout = 3000 } = {}) {
+async function apiRequest(path, { method = 'GET', params = {}, json = null, includePlayMode = false, timeout = 8000 } = {}) {
   const qs = new URLSearchParams(params).toString();
   const pathAndQuery = qs ? `${path}?${qs}` : path;
   const body = json != null ? JSON.stringify(json) : null;
