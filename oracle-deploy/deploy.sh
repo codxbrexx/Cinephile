@@ -28,7 +28,7 @@ cd "$APP_DIR"
 
 # ── 2. Start / Restart with PM2 ─────────────────────────────
 echo "⚡ Starting server with PM2..."
-pm2 describe cinephile-api > /dev/null 2>&1 && pm2 restart cinephile-api || \
+pm2 describe cinephile-api > /dev/null 2>&1 && pm2 restart cinephile-api --update-env || \
   pm2 start dev-api-server.mjs \
     --name cinephile-api \
     --env production \
