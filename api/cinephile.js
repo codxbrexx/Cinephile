@@ -86,7 +86,18 @@ const HOST_POOL = [
 let activeHostIndex = 0;
 
 // Outgoing request proxies (for bypassing Cloud VM IP blocking on TV/Anime content)
-const CF_PROXY = process.env.CF_PROXY;
+const CF_PROXIES = process.env.CF_PROXIES
+  ? process.env.CF_PROXIES.split(',').map(p => p.trim()).filter(Boolean)
+  : (process.env.CF_PROXY ? [process.env.CF_PROXY.trim()] : []);
+
+let currentProxyIndex = 0;
+function getNextProxy() {
+  if (CF_PROXIES.length === 0) return null;
+  const proxy = CF_PROXIES[currentProxyIndex];
+  currentProxyIndex = (currentProxyIndex + 1) % CF_PROXIES.length;
+  return proxy;
+}
+
 const PROXY_URL = process.env.PROXY_URL;
 let proxyDispatcher = undefined;
 
@@ -99,8 +110,8 @@ if (PROXY_URL) {
     console.error(`[Cinephile Backend] Failed to initialize ProxyAgent: ${err.message}`);
   }
 }
-if (CF_PROXY) {
-  console.log(`[Cinephile Backend] Configured Cloudflare Worker API proxy: ${CF_PROXY}`);
+if (CF_PROXIES.length > 0) {
+  console.log(`[Cinephile Backend] Configured ${CF_PROXIES.length} Cloudflare/Vercel Worker API proxies:`, CF_PROXIES);
 }
 
 
@@ -287,9 +298,10 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
   for (const base of orderedHosts) {
     const hostIdx = HOST_POOL.indexOf(base);
     const originalUrl = `${base}${pathAndQuery}`;
-    const requestUrl = CF_PROXY ? `${CF_PROXY.replace(/\/$/, '')}${pathAndQuery}` : originalUrl;
+    const activeProxy = getNextProxy();
+    const requestUrl = activeProxy ? `${activeProxy.replace(/\/$/, '')}${pathAndQuery}` : originalUrl;
     const headers = buildSignedHeaders(method, originalUrl, 'application/json', contentType, body, includePlayMode);
-    if (CF_PROXY) {
+    if (activeProxy) {
       headers['X-Target-Host'] = base;
     }
 
@@ -303,7 +315,7 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
         body: body ?? undefined,
         signal: controller.signal,
       };
-      if (proxyDispatcher && !CF_PROXY) {
+      if (proxyDispatcher && !activeProxy) {
         fetchOpts.dispatcher = proxyDispatcher;
       }
 
@@ -849,7 +861,8 @@ async function handleTabContent(tabId = '0') {
   let lastErr = null;
   for (const base of HOST_POOL) {
     const originalUrl = `${base}${pathAndQuery}`;
-    const requestUrl = CF_PROXY ? `${CF_PROXY.replace(/\/$/, '')}${pathAndQuery}` : originalUrl;
+    const activeProxy = getNextProxy();
+    const requestUrl = activeProxy ? `${activeProxy.replace(/\/$/, '')}${pathAndQuery}` : originalUrl;
     const ts = Date.now();
     const { userAgent, clientInfo } = generateMobileClientInfo();
     const headers = {
@@ -862,12 +875,12 @@ async function handleTabContent(tabId = '0') {
       'X-Client-Info': clientInfo,
       'X-Client-Status': '0',
     };
-    if (CF_PROXY) {
+    if (activeProxy) {
       headers['X-Target-Host'] = base;
     }
     try {
       const fetchOpts = { method: 'GET', headers };
-      if (proxyDispatcher && !CF_PROXY) {
+      if (proxyDispatcher && !activeProxy) {
         fetchOpts.dispatcher = proxyDispatcher;
       }
       const res = await fetch(requestUrl, fetchOpts);
@@ -1567,9 +1580,10 @@ async function handleProxyClient(req, res) {
     cleanHeaders['Accept-Encoding'] = 'gzip, deflate, br';
 
     let requestUrl = targetUrl;
-    if (CF_PROXY) {
+    const activeProxy = getNextProxy();
+    if (activeProxy) {
       const u = new URL(targetUrl);
-      requestUrl = `${CF_PROXY.replace(/\/$/, '')}${u.pathname}${u.search}`;
+      requestUrl = `${activeProxy.replace(/\/$/, '')}${u.pathname}${u.search}`;
       cleanHeaders['X-Target-Host'] = u.origin;
     }
 
@@ -1578,7 +1592,7 @@ async function handleProxyClient(req, res) {
       headers: cleanHeaders,
       redirect: 'manual',
     };
-    if (proxyDispatcher && !CF_PROXY) {
+    if (proxyDispatcher && !activeProxy) {
       fetchOpts.dispatcher = proxyDispatcher;
     }
 
