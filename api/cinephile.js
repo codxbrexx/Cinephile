@@ -431,6 +431,12 @@ async function handleSearch(q, type) {
 }
 
 async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
+  const cacheKey = `${subjectId}_${se}_${ep}`;
+  const now = Date.now();
+  if (serverCache.resources[cacheKey] && (now - serverCache.resources[cacheKey].time < 60 * 60 * 1000)) {
+    return serverCache.resources[cacheKey].data;
+  }
+
   let allItems = [];
 
   try {
@@ -571,6 +577,7 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
     };
   });
 
+  serverCache.resources[cacheKey] = { data: list, time: now };
   return list;
 }
 
@@ -652,6 +659,12 @@ function shapeResources(list, baseUrl) {
 }
 
 async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0) {
+  const cacheKey = `${subjectId}_${se}_${ep}`;
+  const now = Date.now();
+  if (serverCache.playinfo[cacheKey] && (now - serverCache.playinfo[cacheKey].time < 60 * 60 * 1000)) {
+    return serverCache.playinfo[cacheKey].data;
+  }
+
   const data = await apiRequest(PLAY_INFO_PATH, {
     params: { subjectId, se, ep },
     includePlayMode: true,
@@ -689,7 +702,9 @@ async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0) {
     };
   });
 
-  return { streams, captions, title: data.title };
+  const result = { streams, captions, title: data.title };
+  serverCache.playinfo[cacheKey] = { data: result, time: now };
+  return result;
 }
 
 async function handleCaptions(baseUrl, subjectId, resourceId) {
@@ -807,6 +822,8 @@ const serverCache = {
   tabs: {},
   details: {},
   searches: {},
+  playinfo: {},
+  resources: {},
 };
 const CACHE_TTL_HOME = 60 * 60 * 1000;     // 60 minutes (was 15)
 const CACHE_TTL_TAB = 60 * 60 * 1000;      // 60 minutes (was 15)
