@@ -9,8 +9,13 @@
  *      to avoid blank screens and decoder errors on unsupported platforms (like Linux Chrome/Firefox).
  *   2. Identify all language versions (Hindi, English, Tamil, etc.) available for
  *      a given title and expose them as a list so the UI can render a language switcher.
+ *
+ * Performance Optimizations (request reduction):
+ *   - Uses single action=playinfo endpoint instead of 3-step sign_headers+proxy_client+sign_playinfo
+ *   - Caches stream results in sessionStorage (4h TTL)
+ *   - Stabilizes dubs dependency with JSON serialization to prevent re-render loops
  */
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { fetchWithCache, getApiBase } from '../utils/cinephileCache';
 
 const API_BASE = getApiBase();
@@ -103,53 +108,11 @@ function resolveSubtitleUrl(url) {
 async function mbFetch(params) {
   const qs  = new URLSearchParams(params).toString();
   const url = `${API_BASE}?${qs}`;
-  const json = await fetchWithCache(url, 'session', 10 * 60 * 1000);
+  // 60 minutes client cache for search/detail (matches server-side CACHE_TTL_SEARCH)
+  const json = await fetchWithCache(url, 'session', 60 * 60 * 1000);
   if (!json.ok) throw new Error(json.error ?? 'API error');
   return json.data;
 }
-
-async function fetchAOneRoomPlayInfo(subjectId, se, ep) {
-  const params = { subjectId, se, ep };
-  const qs = new URLSearchParams(params).toString();
-  
-  // 1. Ask backend to sign the headers
-  const signUrl = `${API_BASE}?action=sign_headers&path=${encodeURIComponent('/wefeed-mobile-bff/subject-api/play-info')}&qs=${encodeURIComponent(qs)}&includePlayMode=true`;
-  const signRes = await fetch(signUrl);
-  if (!signRes.ok) throw new Error(`Signing failed: HTTP ${signRes.status}`);
-  const signJson = await signRes.json();
-  if (!signJson.ok) throw new Error(signJson.error || 'Header signing failed');
-  
-  const { url, headers } = signJson.data;
-
-  // 2. POST signed headers + URL to proxy to bypass CORS/geo-block.
-  //    Sending headers in body avoids browser polluting the HMAC-signed headers.
-  const proxyUrl = `${API_BASE}?action=proxy_client`;
-  const apiRes = await fetch(proxyUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url, headers }),
-  });
-  if (!apiRes.ok) throw new Error(`AOneRoom API returned HTTP ${apiRes.status}`);
-  const apiJson = await apiRes.json();
-  if (apiJson.code !== 0 && apiJson.code !== undefined) {
-    throw new Error(`AOneRoom API error: ${apiJson.message}`);
-  }
-
-  // 3. Post the raw response back to backend to sign/proxy the stream URLs
-  const rawData = apiJson.data ?? apiJson;
-  const postUrl = `${API_BASE}?action=sign_playinfo`;
-  const postRes = await fetch(postUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ raw: rawData })
-  });
-  if (!postRes.ok) throw new Error(`Stream URL signing failed: HTTP ${postRes.status}`);
-  const postJson = await postRes.json();
-  if (!postJson.ok) throw new Error(postJson.error || 'Stream URL signing failed');
-
-  return postJson.data;
-}
-
 
 /**
  * Levenshtein distance – used to pick the closest title match.
@@ -502,6 +465,19 @@ export function useCinephileStream({
     ? localStorage.getItem('cinephile_pref_lang') || targetLang
     : targetLang;
 
+  // ── FIX: Stabilize dubs with JSON serialization to avoid re-render loops ──
+  // If dubs is an inline array [], every render creates a new reference → effect re-fires.
+  // Memoize it by serializing to JSON so it's stable across renders.
+  const dubsKey = useMemo(() => {
+    if (!dubs || !Array.isArray(dubs)) return null;
+    return JSON.stringify(dubs);
+  }, [dubs]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const stableDubs = useMemo(() => {
+    if (!dubsKey) return null;
+    try { return JSON.parse(dubsKey); } catch { return null; }
+  }, [dubsKey]);
+
   const cacheKey = enabled && (title || subjectIdProp)
     ? getStreamCacheKey(subjectIdProp, title, type === 'tv' ? season : 0, type === 'tv' ? episode : 0, prefLang)
     : null;
@@ -625,12 +601,10 @@ export function useCinephileStream({
         const ep = type === 'tv' ? Number(episode) : 0;
 
         // ── Step 2: Fire detail + playinfo + resources IN PARALLEL ────────────
-        // Prefetch streams with current resolvedSubjectId while simultaneously
-        // fetching dubs from detail. Common case (subjectId unchanged after dub
-        // matching) saves ~600ms. If dub requires different ID, we re-fetch
-        // using fetchWithCache which deduplicates in-flight requests.
-        let searchDubs = dubs && Array.isArray(dubs)
-          ? dubs.filter(d => !d.langName.toLowerCase().includes('sub'))
+        // KEY OPTIMIZATION: Use single action=playinfo endpoint (1 request) instead of
+        // the old 3-step sign_headers+proxy_client+sign_playinfo flow (3 requests).
+        let searchDubs = stableDubs && Array.isArray(stableDubs)
+          ? stableDubs.filter(d => !d.langName.toLowerCase().includes('sub'))
           : null; // null = need to fetch from detail API
 
         const prefetchSubjectId = resolvedSubjectId;
@@ -640,7 +614,8 @@ export function useCinephileStream({
           ? mbFetch({ action: 'detail', subjectId: resolvedSubjectId })
           : Promise.resolve(null);
         
-        const playinfoPromise = fetchAOneRoomPlayInfo(resolvedSubjectId, se, ep);
+        // ── OPTIMIZATION: Single playinfo request (was 3 separate requests) ──
+        const playinfoPromise = mbFetch({ action: 'playinfo', id: resolvedSubjectId, se, ep });
         const resourcesPromise = mbFetch({ action: 'resources', id: resolvedSubjectId, se, ep });
 
         const [detailRes, playinfoRes] = await Promise.allSettled([
@@ -695,8 +670,9 @@ export function useCinephileStream({
         let finalResourcesPromise = resourcesPromise;
 
         if (String(subjectId) !== String(prefetchSubjectId)) {
+          // Re-fetch with correct subjectId using single playinfo endpoint
           const [correctedPlayinfo] = await Promise.allSettled([
-            fetchAOneRoomPlayInfo(subjectId, se, ep)
+            mbFetch({ action: 'playinfo', id: subjectId, se, ep })
           ]);
           if (!alive.current) return;
           finalPlayinfoRes = correctedPlayinfo;
@@ -706,7 +682,7 @@ export function useCinephileStream({
         // ── Step 4: Parse stream results ──────────────────────────────────────
         let primaryParsed = null;
 
-        // Parse playinfo (DASH/HLS)
+        // Parse playinfo (DASH/HLS) — result is already shaped by the backend
         if (finalPlayinfoRes.status === 'fulfilled' && finalPlayinfoRes.value?.streams?.length) {
           primaryParsed = parsePlayInfoResult(finalPlayinfoRes.value, hevcSupported);
         }
@@ -855,7 +831,7 @@ export function useCinephileStream({
 
     return () => { alive.current = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [title, year, type, season, episode, targetLang, enabled, subjectIdProp, dubs]);
+  }, [title, year, type, season, episode, targetLang, enabled, subjectIdProp, dubsKey]);
 
   return state;
 }

@@ -1,4 +1,4 @@
-import React, { useState, memo, useCallback } from 'react';
+import React, { useState, memo, useCallback, useRef } from 'react';
 import { FaPlay, FaStar } from 'react-icons/fa';
 import { BiTv, BiMovie } from 'react-icons/bi';
 import { prefetchCinephileSearch, prefetchCinephileDetail } from '../../../utils/cinephileCache';
@@ -24,17 +24,27 @@ const CinephileCard = memo(({ movie, onClick }) => {
   const badgeText = badge || (isTV ? null : null);
   const genreText = genres.slice(0, 2).join(' · ');
 
+  const prefetchTimerRef = useRef(null);
+
   const handleMouseEnter = useCallback(() => {
-    // Prefetch search on hover so stream resolves instantly on click
-    if (name) prefetchCinephileSearch(name, isTV ? 'tv' : 'movie');
-    if (slug) prefetchCinephileDetail(slug, subjectId);
+    // Debounced prefetch — only fires if hover lasts > 350ms (prevents rapid scroll-past)
+    if (prefetchTimerRef.current) clearTimeout(prefetchTimerRef.current);
+    prefetchTimerRef.current = setTimeout(() => {
+      if (name) prefetchCinephileSearch(name, isTV ? 'tv' : 'movie');
+      if (slug) prefetchCinephileDetail(slug, subjectId);
+    }, 350);
   }, [name, isTV, slug, subjectId]);
+
+  const handleMouseLeave = useCallback(() => {
+    if (prefetchTimerRef.current) clearTimeout(prefetchTimerRef.current);
+  }, []);
 
   return (
     <div
       className="group relative w-full cursor-pointer rounded-xl overflow-hidden ring-1 ring-white/5 hover:ring-white/25 shadow-md hover:shadow-2xl hover:shadow-black/60 bg-[#0d1117] transition-all duration-300 ease-out hover:scale-[1.04] hover:-translate-y-1 active:scale-[0.97]"
       onClick={onClick}
       onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
       role="button"
       tabIndex={0}
       onKeyPress={(e) => { if (e.key === 'Enter' || e.key === ' ') onClick?.(); }}

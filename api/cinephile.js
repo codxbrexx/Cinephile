@@ -796,10 +796,10 @@ const serverCache = {
   details: {},
   searches: {},
 };
-const CACHE_TTL_HOME = 15 * 60 * 1000;    // 15 minutes
-const CACHE_TTL_TAB = 15 * 60 * 1000;     // 15 minutes
-const CACHE_TTL_DETAIL = 24 * 60 * 60 * 1000; // 24 hours
-const CACHE_TTL_SEARCH = 15 * 60 * 1000;  // 15 minutes
+const CACHE_TTL_HOME = 60 * 60 * 1000;     // 60 minutes (was 15)
+const CACHE_TTL_TAB = 60 * 60 * 1000;      // 60 minutes (was 15)
+const CACHE_TTL_DETAIL = 48 * 60 * 60 * 1000; // 48 hours (was 24)
+const CACHE_TTL_SEARCH = 60 * 60 * 1000;   // 60 minutes (was 15)
 
 async function handleHome() {
   const now = Date.now();
@@ -1834,11 +1834,13 @@ export default async function handler(req, res) {
         break;
 
       case 'resources':
+        res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=7200');
         if (!id) return res.status(400).json({ error: 'Missing id' });
         result = await handleResources(baseUrl, id, Number(se ?? 0), Number(ep ?? 0));
         break;
 
       case 'playinfo':
+        res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=7200');
         if (!id) return res.status(400).json({ error: 'Missing id' });
         result = await handlePlayInfo(baseUrl, id, Number(se ?? 0), Number(ep ?? 0));
         break;

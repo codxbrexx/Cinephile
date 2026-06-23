@@ -1,4 +1,4 @@
-import React, { useState, memo, useCallback, useEffect, useRef } from 'react';
+import React, { useState, memo, useCallback, useEffect, useRef, useMemo } from 'react';
 import PropTypes from 'prop-types';
 import { FaPlay, FaStar, FaPlus, FaCheck, FaTrash, FaVolumeMute, FaVolumeUp } from 'react-icons/fa';
 import { useWatchlist } from '../../context/WatchlistContext';
@@ -78,6 +78,7 @@ const ContentCard = memo(({
   const [iframeReady, setIframeReady] = useState(false);
   
   const hoverTimerRef = useRef(null);
+  const prefetchTimerRef = useRef(null);
   const iframeRef = useRef(null);
 
   const toggleMute = useCallback((e) => {
@@ -96,14 +97,17 @@ const ContentCard = memo(({
   }, [isMuted]);
 
   const handleMouseEnter = useCallback((e) => {
-    // ── Hover Prefetch: instantly fire search + TMDB detail so click is instant ──
-    if (title && mediaType) {
-      prefetchCinephileSearch(title, mediaType === 'tv' ? 'tv' : 'movie');
-    }
-    if (mediaId && mediaType) {
-      if (mediaType === 'tv') fetchSeriesDetails(mediaId).catch(() => {});
-      else if (mediaType === 'movie') fetchMovieDetails(mediaId).catch(() => {});
-    }
+    // ── Hover Prefetch: debounced 400ms so rapid scroll-past doesn't fire API calls ──
+    if (prefetchTimerRef.current) clearTimeout(prefetchTimerRef.current);
+    prefetchTimerRef.current = setTimeout(() => {
+      if (title && mediaType) {
+        prefetchCinephileSearch(title, mediaType === 'tv' ? 'tv' : 'movie');
+      }
+      if (mediaId && mediaType) {
+        if (mediaType === 'tv') fetchSeriesDetails(mediaId).catch(() => {});
+        else if (mediaType === 'movie') fetchMovieDetails(mediaId).catch(() => {});
+      }
+    }, 400);
 
     if (!mediaId || !mediaType) return;
     if (window.matchMedia('(hover: none)').matches) return;
@@ -123,6 +127,7 @@ const ContentCard = memo(({
 
   const handleMouseLeave = useCallback(() => {
     if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    if (prefetchTimerRef.current) clearTimeout(prefetchTimerRef.current);
     setShowTrailer(false);
     setIsMuted(true);
     setIframeReady(false);

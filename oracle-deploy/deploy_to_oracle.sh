@@ -23,30 +23,46 @@ scp -i "$SSH_KEY" -o StrictHostKeyChecking=no -r \
   oracle-deploy \
   "$USER@$VM_IP:~/"
 
-# ── 2. Run Setup on VM ───────────────────────────────────────
-echo "⚙️ Running Setup script on VM (This may take a minute)..."
-ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no "$USER@$VM_IP" "bash ~/oracle-deploy/setup.sh"
-
-# ── 3. Configure Production .env on VM ────────────────────────
-echo "📝 Configuring production environment variables on VM..."
+# ── 2. Copy files to app directory on VM ─────────────────────
+echo "📁 Setting up files on VM..."
 ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no "$USER@$VM_IP" "
   sudo mkdir -p /opt/cinephile-api
+  sudo cp ~/dev-api-server.mjs /opt/cinephile-api/
+  sudo cp -r ~/api /opt/cinephile-api/
   sudo cp ~/oracle-deploy/.env.production /opt/cinephile-api/.env
-  sudo chown -R \$USER:\$USER /opt/cinephile-api
+  sudo chown -R ubuntu:ubuntu /opt/cinephile-api
 "
 
-# ── 4. Deploy and start backend on VM ────────────────────────
-echo "🚀 Starting backend server on VM..."
-ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no "$USER@$VM_IP" "bash ~/oracle-deploy/deploy.sh"
+# ── 3. Setup Nginx cache directory ───────────────────────────
+echo "🔧 Setting up Nginx cache directory..."
+ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no "$USER@$VM_IP" "
+  sudo mkdir -p /var/cache/nginx/cinephile
+  sudo chown -R www-data:www-data /var/cache/nginx/cinephile 2>/dev/null || sudo chown -R nginx:nginx /var/cache/nginx/cinephile 2>/dev/null || true
+"
 
-# ── 5. Configure Nginx on VM ────────────────────────────────
-echo "🌐 Configuring Nginx reverse proxy on VM..."
+# ── 4. Update Nginx config with caching ──────────────────────
+echo "🌐 Configuring Nginx with caching..."
 ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no "$USER@$VM_IP" "
   sudo cp ~/oracle-deploy/nginx.conf /etc/nginx/sites-available/cinephile-api
-  sudo rm -f /etc/nginx/sites-enabled/default
-  sudo ln -sf /etc/nginx/sites-available/cinephile-api /etc/nginx/sites-enabled/
-  sudo nginx -t
-  sudo systemctl restart nginx
+  sudo rm -f /etc/nginx/sites-enabled/default 2>/dev/null || true
+  sudo ln -sf /etc/nginx/sites-available/cinephile-api /etc/nginx/sites-enabled/cinephile-api 2>/dev/null || true
+  sudo nginx -t && sudo systemctl reload nginx && echo '✅ Nginx reloaded with caching' || echo '⚠️  Nginx config error!'
+"
+
+# ── 5. Restart PM2 in fork mode ──────────────────────────────
+echo "⚡ Restarting backend with PM2 (fork mode)..."
+ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no "$USER@$VM_IP" "
+  cd /opt/cinephile-api
+  # Install deps if needed
+  npm install --omit=dev 2>/dev/null || true
+  # Restart PM2 in fork mode (--instances 1 = single process = shared cache)
+  pm2 describe cinephile-api > /dev/null 2>&1 && pm2 restart cinephile-api --update-env || \
+    pm2 start dev-api-server.mjs \
+      --name cinephile-api \
+      --instances 1 \
+      --max-memory-restart 600M \
+      --restart-delay 3000
+  pm2 save
 "
 
 echo "===================================================="
