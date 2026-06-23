@@ -85,6 +85,25 @@ const HOST_POOL = [
 
 let activeHostIndex = 0;
 
+// Outgoing request proxies (for bypassing Cloud VM IP blocking on TV/Anime content)
+const CF_PROXY = process.env.CF_PROXY;
+const PROXY_URL = process.env.PROXY_URL;
+let proxyDispatcher = undefined;
+
+if (PROXY_URL) {
+  try {
+    const { ProxyAgent } = await import('undici');
+    proxyDispatcher = new ProxyAgent(PROXY_URL);
+    console.log(`[Cinephile Backend] Configured outgoing HTTP proxy agent: ${PROXY_URL}`);
+  } catch (err) {
+    console.error(`[Cinephile Backend] Failed to initialize ProxyAgent: ${err.message}`);
+  }
+}
+if (CF_PROXY) {
+  console.log(`[Cinephile Backend] Configured Cloudflare Worker API proxy: ${CF_PROXY}`);
+}
+
+
 // Base64-encoded HMAC-MD5 secret keys (from library source)
 const SECRET_KEY_DEFAULT = '76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O';
 const SECRET_KEY_ALT = 'Xqn2nnO41/L92o1iuXhSLHTbXvY4Z5ZZ62m8mSLA';
@@ -267,19 +286,28 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
   let lastErr = null;
   for (const base of orderedHosts) {
     const hostIdx = HOST_POOL.indexOf(base);
-    const url = `${base}${pathAndQuery}`;
-    const headers = buildSignedHeaders(method, url, 'application/json', contentType, body, includePlayMode);
+    const originalUrl = `${base}${pathAndQuery}`;
+    const requestUrl = CF_PROXY ? `${CF_PROXY.replace(/\/$/, '')}${pathAndQuery}` : originalUrl;
+    const headers = buildSignedHeaders(method, originalUrl, 'application/json', contentType, body, includePlayMode);
+    if (CF_PROXY) {
+      headers['X-Target-Host'] = base;
+    }
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeout);
 
     try {
-      const res = await fetch(url, {
+      const fetchOpts = {
         method,
         headers,
         body: body ?? undefined,
         signal: controller.signal,
-      });
+      };
+      if (proxyDispatcher && !CF_PROXY) {
+        fetchOpts.dispatcher = proxyDispatcher;
+      }
+
+      const res = await fetch(requestUrl, fetchOpts);
       clearTimeout(timeoutId);
 
       if (!RETRY_STATUS_CODES.has(res.status)) {
@@ -820,7 +848,8 @@ async function handleTabContent(tabId = '0') {
 
   let lastErr = null;
   for (const base of HOST_POOL) {
-    const url = `${base}${pathAndQuery}`;
+    const originalUrl = `${base}${pathAndQuery}`;
+    const requestUrl = CF_PROXY ? `${CF_PROXY.replace(/\/$/, '')}${pathAndQuery}` : originalUrl;
     const ts = Date.now();
     const { userAgent, clientInfo } = generateMobileClientInfo();
     const headers = {
@@ -829,12 +858,19 @@ async function handleTabContent(tabId = '0') {
       'Content-Type': contentType,
       'Connection': 'keep-alive',
       'X-Client-Token': generateXClientToken(ts),
-      'x-tr-signature': generateXTrSignature('GET', accept, contentType, url, body, false, ts),
+      'x-tr-signature': generateXTrSignature('GET', accept, contentType, originalUrl, body, false, ts),
       'X-Client-Info': clientInfo,
       'X-Client-Status': '0',
     };
+    if (CF_PROXY) {
+      headers['X-Target-Host'] = base;
+    }
     try {
-      const res = await fetch(url, { method: 'GET', headers });
+      const fetchOpts = { method: 'GET', headers };
+      if (proxyDispatcher && !CF_PROXY) {
+        fetchOpts.dispatcher = proxyDispatcher;
+      }
+      const res = await fetch(requestUrl, fetchOpts);
       if (!RETRY_STATUS_CODES.has(res.status)) {
         const json = await res.json();
         if (json.code !== 0 && json.code !== undefined) throw new Error(`Tab API code ${json.code}: ${json.message}`);
