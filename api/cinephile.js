@@ -1566,11 +1566,23 @@ async function handleProxyClient(req, res) {
     const cleanHeaders = { ...signedHeaders };
     cleanHeaders['Accept-Encoding'] = 'gzip, deflate, br';
 
-    const response = await fetch(targetUrl, {
+    let requestUrl = targetUrl;
+    if (CF_PROXY) {
+      const u = new URL(targetUrl);
+      requestUrl = `${CF_PROXY.replace(/\/$/, '')}${u.pathname}${u.search}`;
+      cleanHeaders['X-Target-Host'] = u.origin;
+    }
+
+    const fetchOpts = {
       method: 'GET',
       headers: cleanHeaders,
       redirect: 'manual',
-    });
+    };
+    if (proxyDispatcher && !CF_PROXY) {
+      fetchOpts.dispatcher = proxyDispatcher;
+    }
+
+    const response = await fetch(requestUrl, fetchOpts);
 
     // Pass through redirect status codes
     if (response.status === 301 || response.status === 302 || response.status === 307 || response.status === 308) {
