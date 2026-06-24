@@ -42,9 +42,16 @@ const getRelevanceScore = (title, query) => {
   // Exact match after cleaning special characters
   if (cleanT === cleanQ && cleanT) return 95;
 
+  const superCleanT = cleanT.replace(/\s+/g, '');
+  const superCleanQ = cleanQ.replace(/\s+/g, '');
+
+  // Exact match modulo spaces/hyphens
+  if (superCleanT === superCleanQ && superCleanT) return 94;
+
   // Starts with query
   if (t.startsWith(q)) return 90;
   if (cleanT.startsWith(cleanQ) && cleanQ) return 85;
+  if (superCleanT.startsWith(superCleanQ) && superCleanQ) return 84;
 
   if (cleanQ) {
     // Query matches a word boundary (contains as a distinct word/phrase)
@@ -59,6 +66,12 @@ const getRelevanceScore = (title, query) => {
     if (cleanT.includes(cleanQ)) {
       const index = cleanT.indexOf(cleanQ);
       return Math.max(10, 50 - index);
+    }
+
+    // Substring match modulo spaces/hyphens
+    if (superCleanT.includes(superCleanQ)) {
+      const index = superCleanT.indexOf(superCleanQ);
+      return Math.max(10, 45 - index);
     }
   }
 
@@ -132,7 +145,7 @@ export default function SearchPage() {
 
   // Perform Cinephile Search API calls
   useEffect(() => {
-    const q = debouncedQuery.trim();
+    const q = debouncedQuery.replace(/\s+/g, ' ').trim();
     if (!q) {
       setResults([]);
       setLoading(false);
@@ -163,8 +176,14 @@ export default function SearchPage() {
         let items = [];
         if (mediaType === 'all') {
           const [movies, tvShows] = await Promise.all([
-            fetchFromMB('movie', q),
-            fetchFromMB('tv', q)
+            fetchFromMB('movie', q).catch(err => {
+              console.error('Movie search failed:', err);
+              return [];
+            }),
+            fetchFromMB('tv', q).catch(err => {
+              console.error('TV search failed:', err);
+              return [];
+            })
           ]);
           // Interleave results or merge them
           const movieItems = movies.map(item => ({ ...item, subjectType: 1 }));
@@ -189,7 +208,7 @@ export default function SearchPage() {
         // Map backend search fields to Cinephile Card shape, filtering to only playable content and excluding Marathi/World Cup
         const normalized = items
           .filter(item => {
-            if (!item.hasResource) return false;
+            if (!item.hasResource && !item.directUrl && !item.resourceId) return false;
             const nameLower = (item.title ?? '').toLowerCase();
             const isMarathi = nameLower.includes('marathi');
             const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');

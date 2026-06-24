@@ -383,26 +383,33 @@ async function handleSearch(q, type) {
     queries.push(dottedWords.join(' '));
   }
 
-  // Fetch all in parallel and catch errors to avoid failing the whole search
-  const results = await Promise.all(
-    queries.map(queryText =>
-      apiRequest(SEARCH_PATH, {
-        method: 'POST',
-        json: { keyword: queryText, page: 1, perPage: 20, subjectType },
-      }).catch(err => {
-        console.error(`[handleSearch] API request failed for query "${queryText}":`, err);
-        return null;
-      })
-    )
-  );
+  // Fetch page 1 and page 2 in parallel for all query variations and catch errors
+  const apiPromises = [];
+  for (const queryText of queries) {
+    for (const p of [1, 2]) {
+      apiPromises.push(
+        apiRequest(SEARCH_PATH, {
+          method: 'POST',
+          json: { keyword: queryText, page: p, perPage: 20, subjectType },
+        })
+        .then(res => res?.items ?? [])
+        .catch(err => {
+          console.error(`[handleSearch] API request failed for query "${queryText}" page ${p}:`, err);
+          return [];
+        })
+      );
+    }
+  }
+
+  const results = await Promise.all(apiPromises);
 
   // Merge and de-duplicate by subjectId
   const seenIds = new Set();
   const mergedItems = [];
 
-  for (const data of results) {
-    if (!data || !data.items) continue;
-    for (const item of data.items) {
+  for (const items of results) {
+    if (!items) continue;
+    for (const item of items) {
       if (item && item.subjectId && !seenIds.has(item.subjectId)) {
         const titleLower = (item.title ?? '').toLowerCase();
         const isMarathi = titleLower.includes('marathi');
