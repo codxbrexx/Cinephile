@@ -338,7 +338,13 @@ const TvDetails = ({ tvId: tvIdProp }) => {
     })();
 
     return () => { cancelled = true; };
-  }, [allSeasons, location.search, loading, tv, numericTvId, tvId, episodesCache, viewingSeason, playingSeason, playingEpisode]);
+  // BUG #5 FIX: Removed viewingSeason, playingSeason, playingEpisode from deps.
+  // These 3 state variables were BOTH in the dependency array AND mutated inside
+  // the effect body — causing the effect to re-trigger up to 3 extra times per
+  // episode change. Each re-trigger remounts the MemoizedVideoPlayer (due to its
+  // key={tvId-playingSeason-playingEpisode}) which fires useCinephileStream fresh.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allSeasons, location.search, loading, tv, numericTvId, tvId, episodesCache]);
 
   useEffect(() => {
     if (!allSeasons.length || playingSeason === null || playingEpisode === null) return;

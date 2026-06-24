@@ -875,10 +875,14 @@ async function handleTabContent(tabId = '0') {
   const contentType = 'application/json';
   const accept = 'application/json';
 
+  // BUG #2 FIX: Call getNextProxy() ONCE for the entire request, not once per host.
+  // Previously getNextProxy() was called inside the for-loop, consuming 1 proxy slot
+  // per host (up to 6 slots per request). Now all host fallbacks share the same proxy.
+  const activeProxy = getNextProxy();
+
   let lastErr = null;
   for (const base of HOST_POOL) {
     const originalUrl = `${base}${pathAndQuery}`;
-    const activeProxy = getNextProxy();
     const requestUrl = activeProxy ? `${activeProxy.replace(/\/$/, '')}${pathAndQuery}` : originalUrl;
     const ts = Date.now();
     const { userAgent, clientInfo } = generateMobileClientInfo();
@@ -1219,13 +1223,26 @@ async function handleDetail(slug, subjectIdParam) {
     await Promise.all(detailPromises);
   }
 
-  // Consolidate dubs from search results as well to ensure all languages are present
-  if (!rawDetail.dubs || rawDetail.dubs.length === 0) {
-    await consolidateSubjectDubs(rawDetail);
-  }
-
+  // BUG #1 FIX: Cache and return the partial result IMMEDIATELY without waiting for
+  // dub consolidation. Previously `await consolidateSubjectDubs(rawDetail)` would fire
+  // an extra handleSearch() call (1-2 upstream requests) on every cold detail load,
+  // turning 1 detail request into 3-4 upstream hits on the first proxy.
+  // Now we fire consolidation as a non-blocking background task. The cache gets updated
+  // once it completes. Subsequent requests within the 48h TTL will already see warm cache.
   const result = shapeSubjectDetail(slug, rawDetail);
   serverCache.details[cacheKey] = { data: result, time: now };
+
+  if (!rawDetail.dubs || rawDetail.dubs.length === 0) {
+    // Fire-and-forget: consolidate dubs in the background without blocking the response
+    consolidateSubjectDubs(rawDetail).then(() => {
+      const updatedResult = shapeSubjectDetail(slug, rawDetail);
+      serverCache.details[cacheKey] = { data: updatedResult, time: now };
+      console.log(`[handleDetail] Background dub consolidation complete for '${slug}'`);
+    }).catch(err => {
+      console.warn(`[handleDetail] Background dub consolidation failed for '${slug}':`, err.message);
+    });
+  }
+
   return result;
 }
 

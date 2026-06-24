@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useCallback, useEffect, useRef, lazy, Suspense } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { FaPlay, FaStar, FaChevronLeft, FaSpinner } from 'react-icons/fa';
 import { BiCalendar, BiTime, BiGlobe } from 'react-icons/bi';
@@ -71,6 +71,13 @@ export default function CinephileDetail() {
     }
     return 'en';
   });
+
+  // BUG #4 FIX: Ref guard to break the circular URL sync loop.
+  // Effect 1 (state→URL) and Effect 2 (URL→state) were triggering each other:
+  // state changes → navigate updates searchParams → Effect 2 reads new searchParams
+  // → setSeason/setEpisode → Effect 1 fires again. This ref prevents Effect 2 from
+  // reacting to URL changes that Effect 1 itself just wrote.
+  const isSyncingUrlRef = useRef(false);
 
   // Optimistically retrieve movie details from navigation state
   const stateMovie = location.state?.movie;
@@ -210,16 +217,23 @@ export default function CinephileDetail() {
     const urlSe = Number(searchParams.get('se') || searchParams.get('season'));
     const urlEp = Number(searchParams.get('ep') || searchParams.get('episode'));
     if (urlSe !== season || urlEp !== episode) {
+      // Mark that we are about to update the URL so Effect 2 doesn't react to our own write
+      isSyncingUrlRef.current = true;
       const params = new URLSearchParams(window.location.search);
       params.set('se', String(season));
       params.set('ep', String(episode));
       navigate({ search: `?${params.toString()}` }, { replace: true });
+      // Clear the guard after React flushes the navigation
+      setTimeout(() => { isSyncingUrlRef.current = false; }, 0);
     }
   }, [season, episode, isTV, searchParams, navigate]);
 
   // Sync URL params back to state when URL changes (handles browser Back/Forward navigation)
   useEffect(() => {
     if (!isTV) return;
+    // BUG #4 FIX: Skip if Effect 1 (state→URL) just wrote this URL change.
+    // Without this guard the two effects triggered each other in a loop.
+    if (isSyncingUrlRef.current) return;
     const urlSe = Number(searchParams.get('se') || searchParams.get('season')) || 1;
     const urlEp = Number(searchParams.get('ep') || searchParams.get('episode')) || 1;
     if (urlSe !== season) {
