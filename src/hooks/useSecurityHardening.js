@@ -133,37 +133,44 @@ export function useSecurityHardening() {
       }
     };
 
+    const isLocalHost = (host) => {
+      return (
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === '::1' ||
+        host.startsWith('192.168.') ||
+        host.startsWith('10.') ||
+        host.startsWith('172.16.') ||
+        host.startsWith('172.17.') ||
+        host.startsWith('172.18.') ||
+        host.startsWith('172.19.') ||
+        host.startsWith('172.20.') ||
+        host.startsWith('172.21.') ||
+        host.startsWith('172.22.') ||
+        host.startsWith('172.23.') ||
+        host.startsWith('172.24.') ||
+        host.startsWith('172.25.') ||
+        host.startsWith('172.26.') ||
+        host.startsWith('172.27.') ||
+        host.startsWith('172.28.') ||
+        host.startsWith('172.29.') ||
+        host.startsWith('172.30.') ||
+        host.startsWith('172.31.')
+      );
+    };
+
+    const isLocal = import.meta.env.DEV || isLocalHost(window.location.hostname);
+
     const detectDevTools = () => {
-      // 1. Skip completely in development mode so Muntazir can develop and inspect
-      const isLocalHost = (host) => {
-        return (
-          host === 'localhost' ||
-          host === '127.0.0.1' ||
-          host === '::1' ||
-          host.startsWith('192.168.') ||
-          host.startsWith('10.') ||
-          host.startsWith('172.16.') ||
-          host.startsWith('172.17.') ||
-          host.startsWith('172.18.') ||
-          host.startsWith('172.19.') ||
-          host.startsWith('172.20.') ||
-          host.startsWith('172.21.') ||
-          host.startsWith('172.22.') ||
-          host.startsWith('172.23.') ||
-          host.startsWith('172.24.') ||
-          host.startsWith('172.25.') ||
-          host.startsWith('172.26.') ||
-          host.startsWith('172.27.') ||
-          host.startsWith('172.28.') ||
-          host.startsWith('172.29.') ||
-          host.startsWith('172.30.') ||
-          host.startsWith('172.31.')
-        );
-      };
-      if (
-        import.meta.env.DEV || 
-        isLocalHost(window.location.hostname)
-      ) {
+      if (isLocal) return;
+
+      // Check for standard headless properties
+      const isHeadless = navigator.webdriver || 
+                         !navigator.languages || 
+                         navigator.languages.length === 0;
+
+      if (isHeadless) {
+        toggleOverlay(true);
         return;
       }
 
@@ -206,16 +213,15 @@ export function useSecurityHardening() {
     window.addEventListener('resize', handleResize);
     detectDevTools();
 
-    // Debugger Statement Loop
+    // Debugger Statement Loop (runs unconditionally in production, freezes execution if devtools is open)
     const runDebuggerTrap = () => {
-      if (isDevToolsOpen) {
-        try {
-          (function() {}).constructor('debugger')();
-        } catch (e) {}
-      }
+      if (isLocal) return;
+      try {
+        (function() {}).constructor('debugger')();
+      } catch (e) {}
     };
 
-    trapIntervalId = setInterval(runDebuggerTrap, 5000); // 5s is plenty — only fires when devtools is open
+    trapIntervalId = setInterval(runDebuggerTrap, 2000);
 
     return () => {
       document.removeEventListener('contextmenu', handleContextMenu);

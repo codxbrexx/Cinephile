@@ -474,6 +474,7 @@ export default function VideoJsPlayer({
 
   // Load HLS, DASH, or MP4 streams dynamically
   useEffect(() => {
+    let isMounted = true;
     const video = videoRef.current;
     if (!video) return;
 
@@ -552,6 +553,7 @@ export default function VideoJsPlayer({
 
     if (isDash) {
       import('dashjs').then(({ MediaPlayer }) => {
+        if (!isMounted) return;
         const player = MediaPlayer().create();
 
         player.on(MediaPlayer.events.ERROR, (e) => {
@@ -618,6 +620,7 @@ export default function VideoJsPlayer({
       });
     } else if (isHls) {
       import('hls.js').then(({ default: Hls }) => {
+        if (!isMounted) return;
         if (Hls.isSupported()) {
           const hls = new Hls({
             enableWorker: true,
@@ -729,6 +732,7 @@ export default function VideoJsPlayer({
     }
 
     return () => {
+      isMounted = false;
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;

@@ -737,6 +737,7 @@ async function h5Get(path, params = {}) {
       'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
       'Accept': 'application/json',
     },
+    signal: AbortSignal.timeout(8000),
   });
   if (!res.ok) throw new Error(`H5 API error ${res.status} for ${path}`);
   const json = await res.json();
@@ -754,6 +755,7 @@ async function h5Post(path, body) {
       'Accept': 'application/json',
     },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(8000),
   });
   if (!res.ok) throw new Error(`H5 API error ${res.status} for ${path}`);
   const json = await res.json();
@@ -900,7 +902,11 @@ async function handleTabContent(tabId = '0') {
       headers['X-Target-Host'] = base;
     }
     try {
-      const fetchOpts = { method: 'GET', headers };
+      const fetchOpts = {
+        method: 'GET',
+        headers,
+        signal: AbortSignal.timeout(8000)
+      };
       if (proxyDispatcher && !activeProxy) {
         fetchOpts.dispatcher = proxyDispatcher;
       }
@@ -1339,6 +1345,7 @@ async function handleSubtitleProxy(subtitleUrl, res) {
         'Accept': '*/*',
         'Origin': 'https://movie-box.co',
       },
+      signal: AbortSignal.timeout(8000),
     });
 
     if (!upstream.ok) {
@@ -1425,6 +1432,7 @@ async function handleMpdProxy(mpdUrl, signCookie, exp, token, res) {
         'Accept': '*/*',
         'Origin': 'https://movie-box.co',
       },
+      signal: AbortSignal.timeout(8000),
     });
 
     console.log('[MPD Proxy] Upstream status:', upstream.status);
@@ -1503,6 +1511,7 @@ async function handleHlsProxy(baseUrl, hlsUrl, signCookie, exp, token, res) {
         'Accept': '*/*',
         'Origin': 'https://movie-box.co',
       },
+      signal: AbortSignal.timeout(8000),
     });
 
     if (!upstream.ok) {
@@ -1625,6 +1634,7 @@ async function handleProxyClient(req, res) {
       method: 'GET',
       headers: cleanHeaders,
       redirect: 'manual',
+      signal: AbortSignal.timeout(8000),
     };
     if (proxyDispatcher && !activeProxy) {
       fetchOpts.dispatcher = proxyDispatcher;
@@ -1719,7 +1729,16 @@ export default async function handler(req, res) {
   }
 
   // IP-based Rate Limiting
-  const ip = req.headers['x-forwarded-for'] || (req.socket && req.socket.remoteAddress) || (req.connection && req.connection.remoteAddress) || 'unknown';
+  const getClientIp = (r) => {
+    if (r.headers['cf-connecting-ip']) return r.headers['cf-connecting-ip'];
+    const forwardedFor = r.headers['x-forwarded-for'];
+    if (forwardedFor) {
+      const ips = forwardedFor.split(',').map(ipStr => ipStr.trim());
+      if (ips[0]) return ips[0];
+    }
+    return r.socket?.remoteAddress || r.connection?.remoteAddress || 'unknown';
+  };
+  const ip = getClientIp(req);
   if (isRateLimited(ip)) {
     console.warn(`[Security] Rate limit exceeded for IP: ${ip}`);
     return res.status(429).json({ error: 'Too many requests. Please try again later.' });

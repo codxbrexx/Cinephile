@@ -145,6 +145,6 @@ createServer(async (req, res) => {
     res.writeHead(500, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: false, error: e.message }));
   }
-}).listen(PORT, '0.0.0.0', () => {
+}).listen(PORT, '127.0.0.1', () => {
   console.log(`🎬 Cinephile dev API server running on port ${PORT}`);
 });
