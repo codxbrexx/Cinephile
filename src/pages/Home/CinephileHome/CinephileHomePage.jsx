@@ -59,9 +59,9 @@ export default function CinephileHomePage() {
     const bannerSection = sections.find(s => s.type === 'BANNER');
     const bMovies = bannerSection ? filterMovies(bannerSection.movies) : [];
 
-    // Filter out banners and "Popular Mini Series"
+    // Filter out banners, "Popular Mini Series", and "Upcoming Calendar in Hindi Dub"
     const filteredSections = sections
-      .filter(s => s.type !== 'BANNER' && s.section !== '🔥Hot Short TV' && s.section !== 'Hot Short TV')
+      .filter(s => s.type !== 'BANNER' && s.section !== '🔥Hot Short TV' && s.section !== 'Hot Short TV' && s.section !== 'Upcoming Calendar in Hindi Dub')
       .map(sec => ({
         ...sec,
         movies: filterMovies(sec.movies)
