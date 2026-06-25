@@ -105,13 +105,27 @@ export default function CinephileDetail() {
 
   // Sync selectedLang with the active dub language when details load
   useEffect(() => {
-    if (filteredDubs.length > 0 && activeSubjectId) {
-      const activeDub = filteredDubs.find(d => String(d.subjectId) === String(activeSubjectId));
-      if (activeDub && activeDub.langCode && activeDub.langCode !== selectedLang) {
-        setSelectedLang(activeDub.langCode);
+    if (filteredDubs.length > 0) {
+      const hasExplicitSid = searchParams.has('sid');
+      if (hasExplicitSid && activeSubjectId) {
+        const activeDub = filteredDubs.find(d => String(d.subjectId) === String(activeSubjectId));
+        if (activeDub && activeDub.langCode && activeDub.langCode !== selectedLang) {
+          setSelectedLang(activeDub.langCode);
+        }
+      } else {
+        // No explicit sid in URL: auto-select user's preferred language if available
+        const prefLang = localStorage.getItem('cinephile_pref_lang') || 'en';
+        const prefDub = filteredDubs.find(d => d.langCode === prefLang);
+        if (prefDub && prefDub.subjectId) {
+          if (String(activeSubjectId) !== String(prefDub.subjectId)) {
+            const params = new URLSearchParams(window.location.search);
+            params.set('sid', prefDub.subjectId);
+            navigate({ search: `?${params.toString()}` }, { replace: true });
+          }
+        }
       }
     }
-  }, [filteredDubs, activeSubjectId, selectedLang]);
+  }, [filteredDubs, activeSubjectId, selectedLang, searchParams, navigate]);
 
   const isTV = detail?.subjectType === 2;
   // Derive real season count: prefer seasons array length, then API season_count, then 1

@@ -145,6 +145,52 @@ const cleanTitle = (s) => {
     .replace(/[^a-z0-9]/g, ''); // Remove all special chars including spaces
 };
 
+function titlesMatch(target, candidate) {
+  const cleanTarget = cleanTitle(target);
+  const cleanCandidate = cleanTitle(candidate);
+  if (cleanTarget === cleanCandidate) return true;
+
+  const dubKeywords = ['hindi', 'dubbed', 'dub', 'multi', 'audio', 'org', 'original', 'english', 'eng', 'hin', 'tam', 'tel', 'tamil', 'telugu'];
+
+  // If candidate starts with target, check if the suffix is only dub/language keywords
+  if (cleanCandidate.startsWith(cleanTarget)) {
+    const suffix = cleanCandidate.substring(cleanTarget.length);
+    let remaining = suffix;
+    let progress = true;
+    while (remaining && progress) {
+      progress = false;
+      for (const kw of dubKeywords) {
+        if (remaining.startsWith(kw)) {
+          remaining = remaining.substring(kw.length);
+          progress = true;
+          break;
+        }
+      }
+    }
+    if (!remaining) return true;
+  }
+
+  // If target starts with candidate, check if the suffix is only dub/language keywords
+  if (cleanTarget.startsWith(cleanCandidate)) {
+    const suffix = cleanTarget.substring(cleanCandidate.length);
+    let remaining = suffix;
+    let progress = true;
+    while (remaining && progress) {
+      progress = false;
+      for (const kw of dubKeywords) {
+        if (remaining.startsWith(kw)) {
+          remaining = remaining.substring(kw.length);
+          progress = true;
+          break;
+        }
+      }
+    }
+    if (!remaining) return true;
+  }
+
+  return false;
+}
+
 const LANG_MAP = [
   { keywords: ['hindi', '[hi]', '(hi)', 'hin'], code: 'hi', label: 'Hindi' },
   { keywords: ['tamil', '[ta]', '(ta)', 'tam'], code: 'ta', label: 'Tamil' },
@@ -169,7 +215,6 @@ const LANG_MAP = [
  * Find all language versions of the title within the search results.
  */
 function findLanguageCandidates(items, title, year) {
-  const cleanTarget = cleanTitle(title);
   const candidates = [];
   const seenLangs = new Set();
 
@@ -178,17 +223,14 @@ function findLanguageCandidates(items, title, year) {
 
   for (const item of sortedItems) {
     const rawTitle = (item.title || '').toLowerCase();
-    const cleanItem = cleanTitle(item.title);
 
-    const titleMatch = cleanTarget === cleanItem;
-
-    // Year penalty check (allow up to 6 years difference to handle late dub releases or season differences)
+    // Check year penalty check (allow up to 6 years difference to handle late dub releases or season differences)
     const itemYear = Number(item.year);
     const targetYear = Number(year);
     const yearDiff = (!targetYear || !itemYear) ? 0 : Math.abs(itemYear - targetYear);
 
     // Filter items matching title closely and year correctly
-    if (titleMatch && yearDiff <= 6) {
+    if (titlesMatch(title, item.title) && yearDiff <= 6) {
       let code = 'en';
       let label = 'English';
 

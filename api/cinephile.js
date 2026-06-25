@@ -1093,6 +1093,52 @@ function cleanTitle(s) {
     .replace(/[^a-z0-9]/g, '');
 }
 
+function titlesMatch(target, candidate) {
+  const cleanTarget = cleanTitle(target);
+  const cleanCandidate = cleanTitle(candidate);
+  if (cleanTarget === cleanCandidate) return true;
+
+  const dubKeywords = ['hindi', 'dubbed', 'dub', 'multi', 'audio', 'org', 'original', 'english', 'eng', 'hin', 'tam', 'tel', 'tamil', 'telugu'];
+
+  // If candidate starts with target, check if the suffix is only dub/language keywords
+  if (cleanCandidate.startsWith(cleanTarget)) {
+    const suffix = cleanCandidate.substring(cleanTarget.length);
+    let remaining = suffix;
+    let progress = true;
+    while (remaining && progress) {
+      progress = false;
+      for (const kw of dubKeywords) {
+        if (remaining.startsWith(kw)) {
+          remaining = remaining.substring(kw.length);
+          progress = true;
+          break;
+        }
+      }
+    }
+    if (!remaining) return true;
+  }
+
+  // If target starts with candidate, check if the suffix is only dub/language keywords
+  if (cleanTarget.startsWith(cleanCandidate)) {
+    const suffix = cleanTarget.substring(cleanCandidate.length);
+    let remaining = suffix;
+    let progress = true;
+    while (remaining && progress) {
+      progress = false;
+      for (const kw of dubKeywords) {
+        if (remaining.startsWith(kw)) {
+          remaining = remaining.substring(kw.length);
+          progress = true;
+          break;
+        }
+      }
+    }
+    if (!remaining) return true;
+  }
+
+  return false;
+}
+
 async function consolidateSubjectDubs(rawDetail) {
   const title = rawDetail.title;
   if (!title) return;
@@ -1100,7 +1146,6 @@ async function consolidateSubjectDubs(rawDetail) {
   const subjectType = rawDetail.subjectType === 2 ? 'tv' : 'movie';
   const year = rawDetail.releaseDate ? rawDetail.releaseDate.slice(0, 4) : '';
 
-  const cleanTarget = cleanTitle(title);
   const titlePart = title
     .replace(/\[.*?\]/g, '')
     .replace(/\(.*?\)/g, '')
@@ -1119,12 +1164,13 @@ async function consolidateSubjectDubs(rawDetail) {
 
       for (const item of searchItems) {
         if (!item.subjectId) continue;
-        const cleanItem = cleanTitle(item.title);
-        if (cleanItem !== cleanTarget) continue;
+        if (!titlesMatch(title, item.title)) continue;
 
-        // Check year similarity (±1 year)
+        // Check year similarity (±3 years)
         const itemYear = item.year;
-        if (year && itemYear && itemYear !== year) {
+        const targetYear = year;
+        const yearDiff = (!targetYear || !itemYear) ? 0 : Math.abs(Number(itemYear) - Number(targetYear));
+        if (yearDiff > 3) {
           continue;
         }
 
@@ -1245,9 +1291,10 @@ async function handleDetail(slug, subjectIdParam) {
   const result = shapeSubjectDetail(slug, rawDetail);
   serverCache.details[cacheKey] = { data: result, time: now };
 
-  if (!rawDetail.dubs || rawDetail.dubs.length === 0) {
+  if (!result.dubsConsolidated) {
     // Fire-and-forget: consolidate dubs in the background without blocking the response
     consolidateSubjectDubs(rawDetail).then(() => {
+      rawDetail.dubsConsolidated = true;
       const updatedResult = shapeSubjectDetail(slug, rawDetail);
       serverCache.details[cacheKey] = { data: updatedResult, time: now };
       console.log(`[handleDetail] Background dub consolidation complete for '${slug}'`);
@@ -1275,6 +1322,7 @@ function shapeSubjectDetail(slug, data) {
     country: data.countryName ?? null,
     imdb: data.imdbRatingValue ?? null,
     badge: data.corner ?? null,
+    dubsConsolidated: data.dubsConsolidated ?? false,
     dubs: (() => {
       const mapped = (data.dubs ?? []).map(d => {
         const code = d.lanCode || d.langCode || 'en';
