@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
 import { useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import { BiSearch, BiBookmark, BiX } from 'react-icons/bi';
-import { FaSignOutAlt, FaTelegramPlane } from 'react-icons/fa';
+import { FaSignOutAlt } from 'react-icons/fa';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth } from '../../firebase';
 
@@ -168,18 +168,6 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
               </button>
             );
           })}
-
-          {/* Telegram Link (Desktop only) */}
-          <a
-            href="https://t.me/cinephiledev"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-1.5 py-1 text-sm font-semibold text-gray-400 hover:text-white transition-colors duration-200 focus:outline-none"
-            title="Join Telegram"
-          >
-            <FaTelegramPlane className="text-base" />
-            <span>Telegram</span>
-          </a>
         </nav>
       </div>
 
@@ -205,18 +193,6 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
             </button>
           )}
         </div>
-
-        {/* Telegram icon (Mobile only) */}
-        <a
-          href="https://t.me/cinephiledev"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="md:hidden text-gray-400 hover:text-white p-2 rounded-xl transition-all hover:scale-105 active:scale-95 focus:outline-none"
-          aria-label="Join Telegram"
-          title="Join Telegram"
-        >
-          <FaTelegramPlane className="text-xl" />
-        </a>
 
         {/* Mobile Search Icon */}
         <button
