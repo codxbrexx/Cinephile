@@ -263,9 +263,9 @@ const SUBTITLE_USER_AGENT = 'com.community.oneroom/50020045 (Linux; U; Android 1
 
 // ─── Signed header builder ────────────────────────────────────────────────────
 
-function buildSignedHeaders(method, url, accept = 'application/json', contentType = 'application/json', body = null, includePlayMode = false, authToken = null) {
+function buildSignedHeaders(method, url, accept = 'application/json', contentType = 'application/json', body = null, includePlayMode = false, authToken = null, isMobile = false) {
   const ts = Date.now();
-  const { userAgent, clientInfo } = generateClientInfo();
+  const { userAgent, clientInfo } = isMobile ? generateMobileClientInfo() : generateClientInfo();
   const headers = {
     'User-Agent': userAgent,
     'Accept': accept,
@@ -284,69 +284,115 @@ function buildSignedHeaders(method, url, accept = 'application/json', contentTyp
 // ─── Host-pool HTTP helper ────────────────────────────────────────────────────
 
 async function apiRequest(path, { method = 'GET', params = {}, json = null, includePlayMode = false, timeout = 8000 } = {}) {
-  const qs = new URLSearchParams(params).toString();
-  const pathAndQuery = qs ? `${path}?${qs}` : path;
-  const body = json != null ? JSON.stringify(json) : null;
-  const contentType = json != null ? 'application/json; charset=utf-8' : 'application/json';
+  const makeRequest = async (token) => {
+    const qs = new URLSearchParams(params).toString();
+    const pathAndQuery = qs ? `${path}?${qs}` : path;
+    const body = json != null ? JSON.stringify(json) : null;
+    const contentType = json != null ? 'application/json; charset=utf-8' : 'application/json';
 
-  const orderedHosts = [
-    HOST_POOL[activeHostIndex],
-    ...HOST_POOL.filter((_, i) => i !== activeHostIndex)
-  ];
+    const orderedHosts = [
+      HOST_POOL[activeHostIndex],
+      ...HOST_POOL.filter((_, i) => i !== activeHostIndex)
+    ];
 
-  let lastErr = null;
-  for (const base of orderedHosts) {
-    const hostIdx = HOST_POOL.indexOf(base);
-    const originalUrl = `${base}${pathAndQuery}`;
-    const activeProxy = getNextProxy();
-    const requestUrl = activeProxy ? `${activeProxy.replace(/\/$/, '')}${pathAndQuery}` : originalUrl;
-    const headers = buildSignedHeaders(method, originalUrl, 'application/json', contentType, body, includePlayMode);
-    if (activeProxy) {
-      headers['X-Target-Host'] = base;
-    }
+    let lastErr = null;
+    for (const base of orderedHosts) {
+      const hostIdx = HOST_POOL.indexOf(base);
+      const originalUrl = `${base}${pathAndQuery}`;
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeout);
+      const tryFetch = async (useProxy = false) => {
+        const activeProxy = useProxy ? getNextProxy() : null;
+        const requestUrl = activeProxy ? `${activeProxy.replace(/\/$/, '')}${pathAndQuery}` : originalUrl;
+        const headers = buildSignedHeaders(method, originalUrl, 'application/json', contentType, body, includePlayMode, token, true);
+        if (activeProxy) {
+          headers['X-Target-Host'] = base;
+        }
 
-    try {
-      const fetchOpts = {
-        method,
-        headers,
-        body: body ?? undefined,
-        signal: controller.signal,
-      };
-      if (proxyDispatcher && !activeProxy) {
-        fetchOpts.dispatcher = proxyDispatcher;
-      }
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), timeout);
 
-      const res = await fetch(requestUrl, fetchOpts);
-      clearTimeout(timeoutId);
-
-      if (!RETRY_STATUS_CODES.has(res.status)) {
-        const text = await res.text();
-        let data;
         try {
-          data = JSON.parse(text);
-        } catch (jsonErr) {
-          throw new Error(`HTTP ${res.status} JSON parse failed: ${jsonErr.message}. Content: ${text.slice(0, 500)}`);
+          const fetchOpts = {
+            method,
+            headers,
+            body: body ?? undefined,
+            signal: controller.signal,
+          };
+          if (proxyDispatcher && !activeProxy) {
+            fetchOpts.dispatcher = proxyDispatcher;
+          }
+
+          const res = await fetch(requestUrl, fetchOpts);
+          clearTimeout(timeoutId);
+
+          if (!RETRY_STATUS_CODES.has(res.status)) {
+            const text = await res.text();
+            let data;
+            try {
+              data = JSON.parse(text);
+            } catch (jsonErr) {
+              throw new Error(`HTTP ${res.status} JSON parse failed: ${jsonErr.message}. Content: ${text.slice(0, 500)}`);
+            }
+            if (data.code === 440 || data.code === 406 || data.code === 403) {
+              throw new Error(`API block code ${data.code}: ${data.message}`);
+            }
+            if (data.code === 441) {
+              throw new Error('MOBILE_TOKEN_EXPIRED');
+            }
+            if (data.code !== 0 && data.code !== undefined) {
+              throw new Error(`API error code ${data.code}: ${data.message}`);
+            }
+            if (hostIdx !== -1) {
+              activeHostIndex = hostIdx;
+            }
+            return data.data ?? data;
+          }
+          const errText = await res.text().catch(() => '');
+          throw new Error(`HTTP ${res.status} from ${base}. Content: ${errText.slice(0, 200)}`);
+        } catch (e) {
+          clearTimeout(timeoutId);
+          throw e;
         }
-        if (data.code !== 0 && data.code !== undefined) {
-          throw new Error(`API error code ${data.code}: ${data.message}`);
+      };
+
+      try {
+        // First try direct request
+        return await tryFetch(false);
+      } catch (directErr) {
+        if (directErr.message === 'MOBILE_TOKEN_EXPIRED') {
+          throw directErr;
         }
-        if (hostIdx !== -1) {
-          activeHostIndex = hostIdx;
+        console.warn(`[apiRequest] Direct request to ${base} failed: ${directErr.message}. Trying via proxy...`);
+        if (CF_PROXIES.length > 0) {
+          try {
+            return await tryFetch(true);
+          } catch (proxyErr) {
+            if (proxyErr.message === 'MOBILE_TOKEN_EXPIRED') {
+              throw proxyErr;
+            }
+            lastErr = proxyErr;
+            console.warn(`[apiRequest] Proxy request to ${base} failed: ${proxyErr.message}`);
+          }
+        } else {
+          lastErr = directErr;
         }
-        return data.data ?? data;
       }
-      const errText = await res.text().catch(() => '');
-      lastErr = new Error(`HTTP ${res.status} from ${base}. Content: ${errText.slice(0, 200)}`);
-    } catch (e) {
-      clearTimeout(timeoutId);
-      lastErr = e;
-      console.warn(`[apiRequest] Host ${base} failed or timed out: ${e.message}`);
     }
+    throw lastErr ?? new Error('All hosts exhausted');
+  };
+
+  const token = await getOrFetchMobileToken();
+  try {
+    return await makeRequest(token);
+  } catch (err) {
+    if (err.message === 'MOBILE_TOKEN_EXPIRED') {
+      console.warn('[apiRequest] Mobile token expired/invalid, refetching...');
+      reportMobileTokenFailure(token);
+      const newToken = await getOrFetchMobileToken();
+      return await makeRequest(newToken);
+    }
+    throw err;
   }
-  throw lastErr ?? new Error('All hosts exhausted');
 }
 
 // ─── Action handlers ──────────────────────────────────────────────────────────
@@ -422,6 +468,151 @@ async function h5Fetch(path, options = {}) {
 const TOKEN_POOL_SIZE = 5;
 const tokenPool = []; // Array of { token, createdAt }
 let tokenFetchPromise = null;
+
+const MOBILE_TOKEN_POOL_SIZE = 5;
+const mobileTokenPool = []; // Array of { token, createdAt }
+let mobileTokenFetchPromise = null;
+
+async function getOrFetchMobileToken() {
+  const now = Date.now();
+
+  // Clean up expired tokens (older than 20 minutes)
+  for (let i = mobileTokenPool.length - 1; i >= 0; i--) {
+    if (now - mobileTokenPool[i].createdAt > 20 * 60 * 1000) {
+      mobileTokenPool.splice(i, 1);
+    }
+  }
+
+  // If we have a token, return a random one
+  if (mobileTokenPool.length >= MOBILE_TOKEN_POOL_SIZE) {
+    const luckyObj = mobileTokenPool[Math.floor(Math.random() * mobileTokenPool.length)];
+    return luckyObj.token;
+  }
+
+  // If a fetch is already in progress, handle appropriately
+  if (mobileTokenFetchPromise) {
+    if (mobileTokenPool.length > 0) {
+      return mobileTokenPool[0].token;
+    }
+    return mobileTokenFetchPromise;
+  }
+
+  mobileTokenFetchPromise = (async () => {
+    try {
+      const pathAndQuery = '/wefeed-mobile-bff/tab-operating?page=1&tabId=0&version=';
+      const orderedHosts = [
+        HOST_POOL[activeHostIndex],
+        ...HOST_POOL.filter((_, i) => i !== activeHostIndex)
+      ];
+
+      let lastErr = null;
+      for (const base of orderedHosts) {
+        const hostIdx = HOST_POOL.indexOf(base);
+        const originalUrl = `${base}${pathAndQuery}`;
+        
+        const tryFetch = async (useProxy = false) => {
+          const activeProxy = useProxy ? getNextProxy() : null;
+          const requestUrl = activeProxy ? `${activeProxy.replace(/\/$/, '')}${pathAndQuery}` : originalUrl;
+          const ts = Date.now();
+          const { userAgent, clientInfo } = generateMobileClientInfo();
+          
+          const headers = {
+            'User-Agent': userAgent,
+            'Accept': 'application/json',
+            'Content-Type': 'application/json',
+            'Connection': 'keep-alive',
+            'X-Client-Token': generateXClientToken(ts),
+            'x-tr-signature': generateXTrSignature('GET', 'application/json', 'application/json', originalUrl, null, false, ts),
+            'X-Client-Info': clientInfo,
+            'X-Client-Status': '0',
+            'X-Play-Mode': '2'
+          };
+          
+          if (activeProxy) {
+            headers['X-Target-Host'] = base;
+          }
+
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 8000);
+
+          try {
+            const fetchOpts = {
+              method: 'GET',
+              headers,
+              signal: controller.signal,
+            };
+            if (proxyDispatcher && !activeProxy) {
+              fetchOpts.dispatcher = proxyDispatcher;
+            }
+
+            const res = await fetch(requestUrl, fetchOpts);
+            clearTimeout(timeoutId);
+
+            if (!RETRY_STATUS_CODES.has(res.status)) {
+              const userHeader = res.headers.get('x-user');
+              if (!userHeader) {
+                throw new Error('x-user header missing');
+              }
+              const userData = JSON.parse(userHeader);
+              if (!userData || !userData.token) {
+                throw new Error('Token missing in x-user header');
+              }
+              if (hostIdx !== -1) {
+                activeHostIndex = hostIdx;
+              }
+              return userData.token;
+            }
+            throw new Error(`HTTP ${res.status}`);
+          } catch (e) {
+            clearTimeout(timeoutId);
+            throw e;
+          }
+        };
+
+        try {
+          return await tryFetch(false);
+        } catch (directErr) {
+          console.warn(`[getOrFetchMobileToken] Direct request to ${base} failed: ${directErr.message}. Trying via proxy...`);
+          if (CF_PROXIES.length > 0) {
+            try {
+              return await tryFetch(true);
+            } catch (proxyErr) {
+              lastErr = proxyErr;
+            }
+          } else {
+            lastErr = directErr;
+          }
+        }
+      }
+      throw lastErr ?? new Error('All hosts exhausted');
+    } catch (err) {
+      console.error('[Cinephile API] Error fetching mobile guest token:', err.message);
+      throw err;
+    } finally {
+      mobileTokenFetchPromise = null;
+    }
+  })();
+
+  if (mobileTokenPool.length > 0) {
+    mobileTokenFetchPromise.catch(() => {});
+    return mobileTokenPool[0].token;
+  }
+
+  const token = await mobileTokenFetchPromise;
+  if (token && !mobileTokenPool.some(t => t.token === token)) {
+    mobileTokenPool.push({ token, createdAt: Date.now() });
+    console.log(`[Cinephile API] Successfully fetched and added mobile guest token to pool. Size: ${mobileTokenPool.length}`);
+  }
+  return token;
+}
+
+function reportMobileTokenFailure(token) {
+  const idx = mobileTokenPool.findIndex(t => t.token === token);
+  if (idx !== -1) {
+    console.warn(`[Cinephile API] Removing failed mobile token from pool: ${token.slice(0, 15)}...`);
+    mobileTokenPool.splice(idx, 1);
+  }
+}
 
 async function getOrFetchH5Token() {
   const now = Date.now();
@@ -611,15 +802,19 @@ async function handleSearch(q, type) {
       }
       console.warn(`[handleSearch] Vercel search proxy returned status ${res.status}. Falling back to H5 search...`);
     } catch (err) {
-      console.error(`[handleSearch] Vercel search proxy failed: ${err.message}. Falling back to H5 search...`);
+      console.error(`[handleSearch] Vercel search proxy failed:`, err, err.cause);
     }
   }
 
   // type: 'movie' → subjectType 1, 'tv' → 2
   const subjectType = type === 'tv' ? 2 : 1;
 
-  // Generate alternative query if there are acronyms
+  // Generate alternative query if there are acronyms or bracketed metadata
   const queries = [q];
+  const cleanQ = q.replace(/\[[^\]]*\]/g, '').replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+  if (cleanQ && cleanQ.toLowerCase() !== q.toLowerCase()) {
+    queries.push(cleanQ);
+  }
   const KNOWN_ACRONYMS = new Set(['swat', 'ai', 'et', 'gi', 'og', 'cia', 'fbi', 'usa', 'mcu']);
 
   const words = q.trim().split(/\s+/);
