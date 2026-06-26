@@ -90,7 +90,7 @@ const CF_PROXIES = process.env.CF_PROXIES
   ? process.env.CF_PROXIES.split(',').map(p => p.trim()).filter(Boolean)
   : (process.env.CF_PROXY ? [process.env.CF_PROXY.trim()] : []);
 
-let currentProxyIndex = 0;
+let currentProxyIndex = CF_PROXIES.length > 0 ? Math.floor(Math.random() * CF_PROXIES.length) : 0;
 function getNextProxy() {
   if (CF_PROXIES.length === 0) return null;
   const proxy = CF_PROXIES[currentProxyIndex];
@@ -352,74 +352,168 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
 // ─── Action handlers ──────────────────────────────────────────────────────────
 
 // Helper for proxy-aware H5 requests
+// Helper for proxy-aware H5 requests
 async function h5Fetch(path, options = {}) {
-  const activeProxy = getNextProxy();
   const originalUrl = `${H5_BASE}${path}`;
-  const requestUrl = activeProxy ? `${activeProxy.replace(/\/$/, '')}${path}` : originalUrl;
+  const forceProxy = options.forceProxy ?? false;
 
-  const headers = { ...(options.headers || {}) };
-  if (activeProxy) {
-    headers['X-Target-Host'] = H5_BASE;
+  const authHeader = options.headers?.['Authorization'] || options.headers?.['authorization'];
+  const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.substring(7) : null;
+
+  // Try direct request first unless forceProxy is true
+  if (!forceProxy) {
+    try {
+      const fetchOpts = { ...options };
+      if (proxyDispatcher) {
+        fetchOpts.dispatcher = proxyDispatcher;
+      }
+      const res = await fetch(originalUrl, fetchOpts);
+      // HTTP 406 is returned by Aoneroom H5 API when it blocks search requests on VM IPs
+      if (res.ok && res.status !== 406) {
+        return res;
+      }
+      if (res.status === 429 && token) {
+        reportTokenFailure(token);
+      }
+      console.warn(`[h5Fetch] Direct request to ${originalUrl} returned status ${res.status}. Falling back to proxy...`);
+    } catch (err) {
+      console.warn(`[h5Fetch] Direct request to ${originalUrl} failed: ${err.message}. Falling back to proxy...`);
+    }
   }
 
-  const fetchOpts = {
-    ...options,
-    headers,
-  };
-  if (proxyDispatcher && !activeProxy) {
-    fetchOpts.dispatcher = proxyDispatcher;
+  // Fallback to proxy rotation with retries (tries up to 3 proxies)
+  if (CF_PROXIES.length > 0) {
+    const maxTries = Math.min(3, CF_PROXIES.length);
+    for (let attempt = 0; attempt < maxTries; attempt++) {
+      const activeProxy = getNextProxy();
+      if (!activeProxy) break;
+
+      const requestUrl = `${activeProxy.replace(/\/$/, '')}${path}`;
+      const headers = { ...(options.headers || {}) };
+      headers['X-Target-Host'] = H5_BASE;
+
+      const fetchOpts = {
+        ...options,
+        headers,
+      };
+      delete fetchOpts.forceProxy;
+
+      try {
+        const res = await fetch(requestUrl, fetchOpts);
+        if (res.ok && res.status !== 406 && res.status !== 429) {
+          return res;
+        }
+        if (res.status === 429 && token) {
+          reportTokenFailure(token);
+        }
+        console.warn(`[h5Fetch] Proxy ${activeProxy} returned status ${res.status}. Retrying with next proxy...`);
+      } catch (err) {
+        console.warn(`[h5Fetch] Proxy ${activeProxy} failed: ${err.message}. Retrying with next proxy...`);
+      }
+    }
   }
 
-  return fetch(requestUrl, fetchOpts);
+  // Final fallback to direct if all proxies fail
+  const finalOpts = { ...options };
+  delete finalOpts.forceProxy;
+  return fetch(originalUrl, finalOpts);
 }
 
-let cachedH5Token = null;
+const TOKEN_POOL_SIZE = 5;
+const tokenPool = []; // Array of { token, createdAt }
+let tokenFetchPromise = null;
 
 async function getOrFetchH5Token() {
-  if (cachedH5Token) {
-    return cachedH5Token;
+  const now = Date.now();
+
+  // Clean up expired tokens (older than 20 minutes)
+  for (let i = tokenPool.length - 1; i >= 0; i--) {
+    if (now - tokenPool[i].createdAt > 20 * 60 * 1000) {
+      tokenPool.splice(i, 1);
+    }
   }
 
-  try {
-    const res = await h5Fetch(H5_SUGGEST_PATH, {
-      method: 'POST',
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      },
-      body: JSON.stringify({ keyword: 'a', perPage: 1 }),
-      signal: AbortSignal.timeout(5000),
-    });
+  // If we have a full pool, return a random one
+  if (tokenPool.length >= TOKEN_POOL_SIZE) {
+    const luckyObj = tokenPool[Math.floor(Math.random() * tokenPool.length)];
+    return luckyObj.token;
+  }
 
-    if (!res.ok) {
-      throw new Error(`Failed to fetch H5 token: HTTP ${res.status}`);
+  // If a fetch is already in progress, handle appropriately
+  if (tokenFetchPromise) {
+    if (tokenPool.length > 0) {
+      return tokenPool[0].token;
     }
+    return tokenFetchPromise;
+  }
 
-    const userHeader = res.headers.get('x-user');
-    if (userHeader) {
-      const userData = JSON.parse(userHeader);
-      if (userData && userData.token) {
-        cachedH5Token = userData.token;
-        console.log('[Cinephile API] Successfully fetched and cached new H5 guest token.');
-        return cachedH5Token;
+  tokenFetchPromise = (async () => {
+    try {
+      const url = `${H5_BASE}${H5_SUGGEST_PATH}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: JSON.stringify({ keyword: 'a', perPage: 1 }),
+        signal: AbortSignal.timeout(5000),
+      });
+
+      if (!res.ok) {
+        throw new Error(`Failed to fetch H5 token: HTTP ${res.status}`);
       }
-    }
 
-    const cookieHeader = res.headers.get('set-cookie');
-    if (cookieHeader) {
-      const match = cookieHeader.match(/token=([^;]+)/);
-      if (match && match[1]) {
-        cachedH5Token = match[1];
-        console.log('[Cinephile API] Successfully fetched and cached new H5 guest token from cookie.');
-        return cachedH5Token;
+      let token = null;
+      const userHeader = res.headers.get('x-user');
+      if (userHeader) {
+        const userData = JSON.parse(userHeader);
+        if (userData && userData.token) {
+          token = userData.token;
+        }
       }
-    }
 
-    throw new Error('Token not found in response headers');
-  } catch (err) {
-    console.error('[Cinephile API] Error fetching H5 guest token:', err.message);
-    throw err;
+      if (!token) {
+        const cookieHeader = res.headers.get('set-cookie');
+        if (cookieHeader) {
+          const match = cookieHeader.match(/token=([^;]+)/);
+          if (match && match[1]) {
+            token = match[1];
+          }
+        }
+      }
+
+      if (!token) {
+        throw new Error('Token not found in response headers');
+      }
+
+      if (!tokenPool.some(t => t.token === token)) {
+        tokenPool.push({ token, createdAt: Date.now() });
+        console.log(`[Cinephile API] Successfully fetched and added guest token to pool. Size: ${tokenPool.length}`);
+      }
+      return token;
+    } catch (err) {
+      console.error('[Cinephile API] Error fetching H5 guest token:', err.message);
+      throw err;
+    } finally {
+      tokenFetchPromise = null;
+    }
+  })();
+
+  if (tokenPool.length > 0) {
+    tokenFetchPromise.catch(() => {});
+    return tokenPool[0].token;
+  }
+
+  return tokenFetchPromise;
+}
+
+function reportTokenFailure(token) {
+  const idx = tokenPool.findIndex(t => t.token === token);
+  if (idx !== -1) {
+    console.warn(`[Cinephile API] Removing failed token from pool: ${token.slice(0, 15)}...`);
+    tokenPool.splice(idx, 1);
   }
 }
 
@@ -441,7 +535,13 @@ async function h5Search(q, page, perPage, subjectType) {
       headers,
       body: JSON.stringify(bodyObj),
       signal: AbortSignal.timeout(8000),
+      forceProxy: true, // Always force proxy for search to bypass 406 block on VM IP
     });
+
+    if (res.status === 429 || res.status === 406) {
+      reportTokenFailure(token);
+      throw new Error('H5_TOKEN_EXPIRED');
+    }
 
     if (res.status === 400 || res.status === 401) {
       const text = await res.text();
@@ -453,6 +553,7 @@ async function h5Search(q, page, perPage, subjectType) {
         }
       } catch {}
       if (isTokenErr) {
+        reportTokenFailure(token);
         throw new Error('H5_TOKEN_EXPIRED');
       }
       throw new Error(`H5 Search HTTP ${res.status}: ${text}`);
@@ -474,8 +575,7 @@ async function h5Search(q, page, perPage, subjectType) {
     return await makeRequest();
   } catch (err) {
     if (err.message === 'H5_TOKEN_EXPIRED') {
-      console.warn('[Cinephile API] H5 token expired/invalid, refetching...');
-      cachedH5Token = null;
+      console.warn('[Cinephile API] H5 token expired/invalid/rate-limited, refetching...');
       const newToken = await getOrFetchH5Token();
       headers['Authorization'] = `Bearer ${newToken}`;
       return await makeRequest();
@@ -489,6 +589,30 @@ async function handleSearch(q, type) {
   const now = Date.now();
   if (serverCache.searches[cacheKey] && (now - serverCache.searches[cacheKey].time < CACHE_TTL_SEARCH)) {
     return serverCache.searches[cacheKey].data;
+  }
+
+  // Route search through Vercel proxy if configured (bypasses VM 406 block and CF Workers 429 rate limit)
+  if (process.env.VERCEL_SEARCH_PROXY && !process.env.VERCEL) {
+    try {
+      console.log(`[handleSearch] Routing search query "${q}" via Vercel proxy: ${process.env.VERCEL_SEARCH_PROXY}`);
+      const proxyUrl = `${process.env.VERCEL_SEARCH_PROXY}?action=search&q=${encodeURIComponent(q)}&type=${encodeURIComponent(type)}`;
+      const res = await fetch(proxyUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.ok && json.data) {
+          serverCache.searches[cacheKey] = { data: json.data, time: now };
+          return json.data;
+        }
+      }
+      console.warn(`[handleSearch] Vercel search proxy returned status ${res.status}. Falling back to H5 search...`);
+    } catch (err) {
+      console.error(`[handleSearch] Vercel search proxy failed: ${err.message}. Falling back to H5 search...`);
+    }
   }
 
   // type: 'movie' → subjectType 1, 'tv' → 2
@@ -516,21 +640,16 @@ async function handleSearch(q, type) {
     queries.push(dottedWords.join(' '));
   }
 
-  // Fetch page 1 and page 2 in parallel for all query variations and catch errors
-  const apiPromises = [];
+  // Fetch page 1 sequentially for all query variations and catch errors to avoid rate limiting
+  const results = [];
   for (const queryText of queries) {
-    for (const p of [1, 2]) {
-      apiPromises.push(
-        h5Search(queryText, p, 20, subjectType)
-        .catch(err => {
-          console.error(`[handleSearch] H5 search failed for query "${queryText}" page ${p}:`, err);
-          return [];
-        })
-      );
+    try {
+      const items = await h5Search(queryText, 1, 20, subjectType);
+      results.push(items);
+    } catch (err) {
+      console.error(`[handleSearch] H5 search failed for query "${queryText}" page 1:`, err);
     }
   }
-
-  const results = await Promise.all(apiPromises);
 
   // Merge and de-duplicate by subjectId
   const seenIds = new Set();
