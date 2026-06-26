@@ -363,6 +363,56 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
           throw directErr;
         }
         console.warn(`[apiRequest] Direct request to ${base} failed: ${directErr.message}. Trying via proxy...`);
+
+        // Strategy 1: Vercel Proxy Fallback (High Quality, bypassing VM geo-blocks)
+        if (!process.env.VERCEL && process.env.VERCEL_SEARCH_PROXY) {
+          try {
+            const requestHeaders = buildSignedHeaders(method, originalUrl, 'application/json', contentType, body, includePlayMode, token, true);
+            const res = await fetch(`${process.env.VERCEL_SEARCH_PROXY}?action=proxy_client`, {
+              method: 'POST',
+              headers: { 
+                'Content-Type': 'application/json',
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+              },
+              body: JSON.stringify({
+                url: originalUrl,
+                headers: requestHeaders
+              }),
+              signal: AbortSignal.timeout(timeout)
+            });
+            if (res.ok) {
+              const text = await res.text();
+              let data;
+              try {
+                data = JSON.parse(text);
+              } catch (jsonErr) {
+                throw new Error(`Vercel Proxy HTTP ${res.status} JSON parse failed: ${jsonErr.message}`);
+              }
+              if (data.code === 440 || data.code === 406 || data.code === 403) {
+                throw new Error(`API block code ${data.code}: ${data.message}`);
+              }
+              if (data.code === 441) {
+                throw new Error('MOBILE_TOKEN_EXPIRED');
+              }
+              if (data.code !== 0 && data.code !== undefined) {
+                throw new Error(`API error code ${data.code}: ${data.message}`);
+              }
+              if (hostIdx !== -1) {
+                activeHostIndex = hostIdx;
+              }
+              return data.data ?? data;
+            }
+            throw new Error(`Vercel Proxy returned HTTP ${res.status}`);
+          } catch (proxyErr) {
+            if (proxyErr.message === 'MOBILE_TOKEN_EXPIRED') {
+              throw proxyErr;
+            }
+            lastErr = proxyErr;
+            console.warn(`[apiRequest] Vercel proxy request to ${base} failed: ${proxyErr.message}`);
+          }
+        }
+
+        // Strategy 2: Fallback to Cloudflare Worker proxies (if configured and Vercel proxy failed/not set)
         if (CF_PROXIES.length > 0) {
           try {
             return await tryFetch(true);
@@ -371,10 +421,10 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
               throw proxyErr;
             }
             lastErr = proxyErr;
-            console.warn(`[apiRequest] Proxy request to ${base} failed: ${proxyErr.message}`);
+            console.warn(`[apiRequest] CF Proxy request to ${base} failed: ${proxyErr.message}`);
           }
         } else {
-          lastErr = directErr;
+          lastErr = lastErr ?? directErr;
         }
       }
     }
@@ -572,7 +622,44 @@ async function getOrFetchMobileToken() {
         try {
           return await tryFetch(false);
         } catch (directErr) {
-          console.warn(`[getOrFetchMobileToken] Direct request to ${base} failed: ${directErr.message}. Trying via proxy...`);
+          console.warn(`[getOrFetchMobileToken] Direct request to ${base} failed: ${directErr.message}. Trying via Vercel proxy...`);
+
+          // Strategy 1: Vercel Proxy Fallback
+          if (!process.env.VERCEL && process.env.VERCEL_SEARCH_PROXY) {
+            try {
+              const requestHeaders = buildSignedHeaders('GET', originalUrl, 'application/json', 'application/json', null, true, null, true);
+              const res = await fetch(`${process.env.VERCEL_SEARCH_PROXY}?action=proxy_client`, {
+                method: 'POST',
+                headers: { 
+                  'Content-Type': 'application/json',
+                  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+                },
+                body: JSON.stringify({
+                  url: originalUrl,
+                  headers: requestHeaders
+                }),
+                signal: AbortSignal.timeout(8000)
+              });
+              if (res.ok) {
+                const userHeader = res.headers.get('x-user');
+                if (userHeader) {
+                  const userData = JSON.parse(userHeader);
+                  if (userData && userData.token) {
+                    if (hostIdx !== -1) {
+                      activeHostIndex = hostIdx;
+                    }
+                    return userData.token;
+                  }
+                }
+              }
+              throw new Error(`Vercel Proxy returned HTTP ${res.status}`);
+            } catch (vercelErr) {
+              lastErr = vercelErr;
+              console.warn(`[getOrFetchMobileToken] Vercel proxy token fetch failed: ${vercelErr.message}`);
+            }
+          }
+
+          // Strategy 2: CF Proxy Fallback
           if (CF_PROXIES.length > 0) {
             try {
               return await tryFetch(true);
@@ -580,7 +667,7 @@ async function getOrFetchMobileToken() {
               lastErr = proxyErr;
             }
           } else {
-            lastErr = directErr;
+            lastErr = lastErr ?? directErr;
           }
         }
       }
@@ -2120,7 +2207,9 @@ async function handleProxyClient(req, res) {
     cleanHeaders['Accept-Encoding'] = 'gzip, deflate, br';
 
     let requestUrl = targetUrl;
-    const activeProxy = getNextProxy();
+    // Only use CF_PROXIES/Cloudflare Workers for video segments and streams, NOT for API endpoints
+    const isApi = targetUrl.includes('/wefeed-');
+    const activeProxy = isApi ? null : getNextProxy();
     if (activeProxy) {
       const u = new URL(targetUrl);
       requestUrl = `${activeProxy.replace(/\/$/, '')}${u.pathname}${u.search}`;

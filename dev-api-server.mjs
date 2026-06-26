@@ -119,10 +119,26 @@ createServer(async (req, res) => {
     },
   };
 
+  // Read request body for POST/PUT requests
+  let body = '';
+  if (req.method === 'POST' || req.method === 'PUT') {
+    for await (const chunk of req) {
+      body += chunk;
+    }
+  }
+
+  let jsonBody = {};
+  if (body) {
+    try {
+      jsonBody = JSON.parse(body);
+    } catch {}
+  }
+
   const mockReq = {
     method: req.method,
     query,
     headers: req.headers,
+    body: jsonBody,
     on(event, handler) {
       return req.on(event, handler);
     },
