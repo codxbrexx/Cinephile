@@ -351,6 +351,118 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
 
 // ─── Action handlers ──────────────────────────────────────────────────────────
 
+let cachedH5Token = null;
+
+async function getOrFetchH5Token() {
+  if (cachedH5Token) {
+    return cachedH5Token;
+  }
+
+  try {
+    const url = `${H5_BASE}${H5_SUGGEST_PATH}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify({ keyword: 'a', perPage: 1 }),
+      signal: AbortSignal.timeout(5000),
+    });
+
+    if (!res.ok) {
+      throw new Error(`Failed to fetch H5 token: HTTP ${res.status}`);
+    }
+
+    const userHeader = res.headers.get('x-user');
+    if (userHeader) {
+      const userData = JSON.parse(userHeader);
+      if (userData && userData.token) {
+        cachedH5Token = userData.token;
+        console.log('[Cinephile API] Successfully fetched and cached new H5 guest token.');
+        return cachedH5Token;
+      }
+    }
+
+    const cookieHeader = res.headers.get('set-cookie');
+    if (cookieHeader) {
+      const match = cookieHeader.match(/token=([^;]+)/);
+      if (match && match[1]) {
+        cachedH5Token = match[1];
+        console.log('[Cinephile API] Successfully fetched and cached new H5 guest token from cookie.');
+        return cachedH5Token;
+      }
+    }
+
+    throw new Error('Token not found in response headers');
+  } catch (err) {
+    console.error('[Cinephile API] Error fetching H5 guest token:', err.message);
+    throw err;
+  }
+}
+
+async function h5Search(q, page, perPage, subjectType) {
+  const token = await getOrFetchH5Token();
+  const url = `${H5_BASE}/wefeed-h5api-bff/subject/search`;
+  const bodyObj = { keyword: q, page, perPage, subjectType };
+
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+    'Authorization': `Bearer ${token}`,
+  };
+
+  const makeRequest = async () => {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(bodyObj),
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (res.status === 400 || res.status === 401) {
+      const text = await res.text();
+      let isTokenErr = false;
+      try {
+        const json = JSON.parse(text);
+        if (json.message === 'invalid token' || json.reason === 'PARAMS_ERROR') {
+          isTokenErr = true;
+        }
+      } catch {}
+      if (isTokenErr) {
+        throw new Error('H5_TOKEN_EXPIRED');
+      }
+      throw new Error(`H5 Search HTTP ${res.status}: ${text}`);
+    }
+
+    if (!res.ok) {
+      throw new Error(`H5 Search HTTP ${res.status}`);
+    }
+
+    const json = await res.json();
+    if (json.code !== 0) {
+      throw new Error(`H5 Search API code ${json.code}: ${json.message}`);
+    }
+
+    return json.data?.items ?? [];
+  };
+
+  try {
+    return await makeRequest();
+  } catch (err) {
+    if (err.message === 'H5_TOKEN_EXPIRED') {
+      console.warn('[Cinephile API] H5 token expired/invalid, refetching...');
+      cachedH5Token = null;
+      const newToken = await getOrFetchH5Token();
+      headers['Authorization'] = `Bearer ${newToken}`;
+      return await makeRequest();
+    }
+    throw err;
+  }
+}
+
 async function handleSearch(q, type) {
   const cacheKey = `${q}_${type}`;
   const now = Date.now();
@@ -388,13 +500,9 @@ async function handleSearch(q, type) {
   for (const queryText of queries) {
     for (const p of [1, 2]) {
       apiPromises.push(
-        apiRequest(SEARCH_PATH, {
-          method: 'POST',
-          json: { keyword: queryText, page: p, perPage: 20, subjectType },
-        })
-        .then(res => res?.items ?? [])
+        h5Search(queryText, p, 20, subjectType)
         .catch(err => {
-          console.error(`[handleSearch] API request failed for query "${queryText}" page ${p}:`, err);
+          console.error(`[handleSearch] H5 search failed for query "${queryText}" page ${p}:`, err);
           return [];
         })
       );
@@ -421,13 +529,13 @@ async function handleSearch(q, type) {
         mergedItems.push({
           subjectId: item.subjectId,
           title: item.title,
+          slug: item.detailPath ?? null,
           year: item.releaseDate?.slice(0, 4),
           cover: item.cover?.url,
           imdb: item.imdbRatingValue,
           hasResource: item.hasResource,
-          // Grab first direct download URL from resourceDetectors if present
-          directUrl: item.resourceDetectors?.[0]?.downloadUrl ?? null,
-          resourceId: item.resourceDetectors?.[0]?.resourceId ?? null,
+          directUrl: null,
+          resourceId: null,
         });
       }
     }
