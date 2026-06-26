@@ -36,6 +36,7 @@ export default function VideoJsPlayer({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [isBlocked, setIsBlocked] = useState(false);
+  const [playbackError, setPlaybackError] = useState(null); // null | 'codec' | 'generic'
 
   const [dynamicQualities, setDynamicQualities] = useState([]);
   const [activeQualityLabel, setActiveQualityLabel] = useState('Auto');
@@ -427,6 +428,7 @@ export default function VideoJsPlayer({
     setCurrentUrl(url);
     setDynamicQualities([]);
     setActiveQualityLabel('Auto');
+    setPlaybackError(null);
   }, [url]);
 
   // Reset auto-selected ref when currentUrl changes
@@ -558,12 +560,31 @@ export default function VideoJsPlayer({
 
         player.on(MediaPlayer.events.ERROR, (e) => {
           console.error('dash.js error event:', e);
-          handleFallback('DASH playback error');
+          if (fallbackUrl && currentUrl !== fallbackUrl) {
+            handleFallback('DASH playback error');
+          } else {
+            setIsBuffering(false);
+            const isCodecError = e.error === 'capability' || (e.event && String(e.event.message || '').toLowerCase().includes('codec'));
+            setPlaybackError(isCodecError ? 'codec' : 'generic');
+          }
         });
 
         player.on(MediaPlayer.events.STREAM_INITIALIZED, () => {
           try {
-            const bitrates = player.getBitrateInfoListFor('video');
+            const videoTracks = player.getTracksFor('video');
+            if (!videoTracks || videoTracks.length === 0) {
+              console.warn('[VideoJsPlayer] No supported video tracks found in DASH stream (codec mismatch).');
+              if (fallbackUrl && currentUrl !== fallbackUrl) {
+                handleFallback('No supported video tracks');
+              } else {
+                setIsBuffering(false);
+                setPlaybackError('codec');
+              }
+              return;
+            }
+            const bitrates = typeof player.getRepresentationsByType === 'function'
+              ? player.getRepresentationsByType('video')
+              : player.getBitrateInfoListFor('video');
             if (bitrates && bitrates.length > 0) {
               const mapped = bitrates.map((b, idx) => {
                 const label = b.height ? `${b.height}p` : `${idx}`;
@@ -706,7 +727,13 @@ export default function VideoJsPlayer({
                   console.error('Unrecoverable fatal HLS error:', data);
                   hls.destroy();
                   hlsRef.current = null;
-                  handleFallback(`Fatal HLS error: ${data.details || 'unknown'}`);
+                  if (fallbackUrl && currentUrl !== fallbackUrl) {
+                    handleFallback(`Fatal HLS error: ${data.details || 'unknown'}`);
+                  } else {
+                    setIsBuffering(false);
+                    const isCodecError = data.details && String(data.details).toLowerCase().includes('codec');
+                    setPlaybackError(isCodecError ? 'codec' : 'generic');
+                  }
                   break;
               }
             }
@@ -1086,7 +1113,11 @@ export default function VideoJsPlayer({
             }
           });
           if (quality.levelIndex !== -1) {
-            dashRef.current.setQualityFor('video', quality.levelIndex);
+            if (typeof dashRef.current.setRepresentationForTypeByIndex === 'function') {
+              dashRef.current.setRepresentationForTypeByIndex('video', quality.levelIndex);
+            } else {
+              dashRef.current.setQualityFor('video', quality.levelIndex);
+            }
           }
         } catch (err) {
           console.warn('Failed to switch DASH bitrate:', err);
@@ -1263,7 +1294,11 @@ export default function VideoJsPlayer({
         onContextMenu={(e) => e.preventDefault()}
         controlsList="nodownload"
         disablePictureInPicture
-        crossOrigin={mimeType === 'video/mp4' ? undefined : 'anonymous'}
+        crossOrigin={
+          currentUrl && (currentUrl.toLowerCase().includes('.mp4') || currentUrl.toLowerCase().includes('action=video'))
+            ? undefined
+            : (mimeType === 'video/mp4' ? undefined : 'anonymous')
+        }
         className={`w-full h-full cursor-pointer transition-all duration-300 ${
           scalingMode === 'contain' ? 'object-contain' : 'object-cover'
         }`}
@@ -1276,6 +1311,10 @@ export default function VideoJsPlayer({
           if (fallbackUrl && currentUrl !== fallbackUrl) {
             console.warn('[VideoJsPlayer] HTML5 video error. Falling back to MP4 stream:', fallbackUrl);
             setCurrentUrl(fallbackUrl);
+          } else {
+            setIsBuffering(false);
+            const isCodecError = videoErr && (videoErr.code === 4 || videoErr.code === 3); // 4 = MEDIA_ERR_SRC_NOT_SUPPORTED, 3 = MEDIA_ERR_DECODE
+            setPlaybackError(isCodecError ? 'codec' : 'generic');
           }
         }}
       >
@@ -1292,9 +1331,56 @@ export default function VideoJsPlayer({
       </video>
 
       {/* ── Buffering Spinner ── */}
-      {(isBuffering || isLoading) && (
+      {(isBuffering || isLoading) && !playbackError && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/35 pointer-events-none z-10">
           <div className="w-12 h-12 rounded-full border-4 border-red-600/30 border-t-red-600 animate-spin" />
+        </div>
+      )}
+
+      {/* ── Playback Error Overlay ── */}
+      {playbackError && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/95 text-center px-6 z-20 pointer-events-auto">
+          <div className="w-16 h-16 rounded-full bg-red-600/10 flex items-center justify-center mb-4 border border-red-500/20">
+            <span className="text-red-500 text-3xl font-bold">⚠️</span>
+          </div>
+          <h3 className="text-white text-lg font-bold mb-2">Playback Error</h3>
+          <p className="text-gray-400 text-xs sm:text-sm max-w-md mb-6 leading-relaxed">
+            {playbackError === 'codec'
+              ? 'Your browser does not support H.265 (HEVC) decoding. Please use a browser that supports HEVC (like Chrome or Safari with hardware acceleration enabled), or try switching to a different language/version.'
+              : 'An error occurred while trying to play this video. Please check your internet connection or try switching to a different audio track/version.'}
+          </p>
+          <div className="flex gap-4">
+            <button
+              onClick={() => {
+                setPlaybackError(null);
+                setIsBuffering(true);
+                // Force video reload
+                const video = videoRef.current;
+                if (video) {
+                  const currentPos = video.currentTime;
+                  setCurrentUrl('');
+                  setTimeout(() => {
+                    setCurrentUrl(url);
+                    resumeTimeRef.current = currentPos;
+                  }, 100);
+                }
+              }}
+              className="px-5 py-2.5 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-bold rounded-xl transition-all text-xs cursor-pointer shadow-lg shadow-red-900/20"
+            >
+              Try Again
+            </button>
+            {languages.length > 1 && (
+              <button
+                onClick={() => {
+                  setActiveMenu('audio');
+                  setShowSettings(true);
+                }}
+                className="px-5 py-2.5 bg-white/10 hover:bg-white/20 text-white font-bold rounded-xl transition-all text-xs cursor-pointer"
+              >
+                Switch Audio/Dub
+              </button>
+            )}
+          </div>
         </div>
       )}
 

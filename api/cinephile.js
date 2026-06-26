@@ -203,10 +203,15 @@ function generateXTrSignature(method, accept, contentType, url, body = null, use
 function randomChoice(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 function randomHex(len) { return [...Array(len)].map(() => Math.floor(Math.random() * 16).toString(16)).join(''); }
 
+// Stable cached values to avoid device ID / IP geolocation mismatch rate limits on upstream API
+let cachedClientInfo = null;
+let cachedMobileClientInfo = null;
+
 function generateClientInfo() {
-  const timezones = ['Asia/Kolkata', 'Asia/Shanghai', 'America/New_York', 'Europe/London'];
-  const timezone = randomChoice(timezones);
-  const deviceId = randomHex(32);
+  if (cachedClientInfo) return cachedClientInfo;
+
+  const timezone = 'Asia/Kolkata';
+  const deviceId = 'f1e2d3c4b5a69788d9c0e1f2a3b4c5d6';
 
   // Web client info (for streaming endpoints)
   const userAgent = 'com.community.oneroom/50020045 (Linux; U; Android 13; en_US; 22101316G; Build/TQ2A.230405.003; Cronet/135.0.7012.3)';
@@ -224,19 +229,21 @@ function generateClientInfo() {
     model: 'chrome',
     system_language: 'en',
     net: 'NETWORK_WIFI',
-    region: 'US',
+    region: 'IN', // Stabilize to Indian region to avoid geoblocks on Indian content
     timezone,
     sp_code: '40401',
   });
 
-  return { userAgent, clientInfo };
+  cachedClientInfo = { userAgent, clientInfo };
+  return cachedClientInfo;
 }
 
 function generateMobileClientInfo() {
+  if (cachedMobileClientInfo) return cachedMobileClientInfo;
+
   // Android mobile client info (required for tab-operating API)
-  const timezones = ['Asia/Kolkata', 'Asia/Shanghai', 'America/New_York', 'Europe/London'];
-  const timezone = randomChoice(timezones);
-  const deviceId = randomHex(32);
+  const timezone = 'Asia/Kolkata';
+  const deviceId = 'a1b2c3d4e5f67890a1b2c3d4e5f67890';
   const userAgent = 'com.community.oneroom/50020045 (Linux; U; Android 13; en_US; 22101316G; Build/TQ2A.230405.003; Cronet/135.0.7012.3)';
   const clientInfo = JSON.stringify({
     package_name: 'com.community.oneroom',
@@ -252,11 +259,13 @@ function generateMobileClientInfo() {
     model: 'Pixel 7 Pro',
     system_language: 'en',
     net: 'NETWORK_WIFI',
-    region: 'US',
+    region: 'IN', // Stabilize to Indian region
     timezone,
     sp_code: '40401',
   });
-  return { userAgent, clientInfo };
+  
+  cachedMobileClientInfo = { userAgent, clientInfo };
+  return cachedMobileClientInfo;
 }
 
 const SUBTITLE_USER_AGENT = 'com.community.oneroom/50020045 (Linux; U; Android 13; en_US; 22101316G; Build/TQ2A.230405.003; Cronet/135.0.7012.3)';
