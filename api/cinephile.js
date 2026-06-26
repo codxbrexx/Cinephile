@@ -351,6 +351,28 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
 
 // ─── Action handlers ──────────────────────────────────────────────────────────
 
+// Helper for proxy-aware H5 requests
+async function h5Fetch(path, options = {}) {
+  const activeProxy = getNextProxy();
+  const originalUrl = `${H5_BASE}${path}`;
+  const requestUrl = activeProxy ? `${activeProxy.replace(/\/$/, '')}${path}` : originalUrl;
+
+  const headers = { ...(options.headers || {}) };
+  if (activeProxy) {
+    headers['X-Target-Host'] = H5_BASE;
+  }
+
+  const fetchOpts = {
+    ...options,
+    headers,
+  };
+  if (proxyDispatcher && !activeProxy) {
+    fetchOpts.dispatcher = proxyDispatcher;
+  }
+
+  return fetch(requestUrl, fetchOpts);
+}
+
 let cachedH5Token = null;
 
 async function getOrFetchH5Token() {
@@ -359,8 +381,7 @@ async function getOrFetchH5Token() {
   }
 
   try {
-    const url = `${H5_BASE}${H5_SUGGEST_PATH}`;
-    const res = await fetch(url, {
+    const res = await h5Fetch(H5_SUGGEST_PATH, {
       method: 'POST',
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -404,7 +425,7 @@ async function getOrFetchH5Token() {
 
 async function h5Search(q, page, perPage, subjectType) {
   const token = await getOrFetchH5Token();
-  const url = `${H5_BASE}/wefeed-h5api-bff/subject/search`;
+  const path = '/wefeed-h5api-bff/subject/search';
   const bodyObj = { keyword: q, page, perPage, subjectType };
 
   const headers = {
@@ -415,7 +436,7 @@ async function h5Search(q, page, perPage, subjectType) {
   };
 
   const makeRequest = async () => {
-    const res = await fetch(url, {
+    const res = await h5Fetch(path, {
       method: 'POST',
       headers,
       body: JSON.stringify(bodyObj),
@@ -846,8 +867,8 @@ async function handleCaptions(baseUrl, subjectId, resourceId) {
 
 async function h5Get(path, params = {}) {
   const qs = new URLSearchParams(params).toString();
-  const url = qs ? `${H5_BASE}${path}?${qs}` : `${H5_BASE}${path}`;
-  const res = await fetch(url, {
+  const pathAndQuery = qs ? `${path}?${qs}` : path;
+  const res = await h5Fetch(pathAndQuery, {
     headers: {
       'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
       'Accept': 'application/json',
@@ -861,8 +882,7 @@ async function h5Get(path, params = {}) {
 }
 
 async function h5Post(path, body) {
-  const url = `${H5_BASE}${path}`;
-  const res = await fetch(url, {
+  const res = await h5Fetch(path, {
     method: 'POST',
     headers: {
       'User-Agent': 'Mozilla/5.0',
