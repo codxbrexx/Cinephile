@@ -139,9 +139,9 @@ export default function VideoJsPlayer({
     // Desktop browsers handle 5.1→stereo downmix correctly — only fix on mobile.
     if (!isMobileDevice) return;
 
-    // Only for DASH/HLS: these have crossOrigin="anonymous" + CDN CORS headers.
-    // MP4 streams don't have crossOrigin set, so Web Audio API would throw SecurityError.
-    if (mimeType === 'video/mp4') return;
+    // For MP4 streams crossOrigin is not set, so Web Audio API may throw SecurityError.
+    // We still try it and catch the error gracefully — some CDNs allow it.
+    // DASH/HLS always have crossOrigin="anonymous" so they work reliably.
 
     // If already connected, just resume a suspended context (required after iOS bg/fg cycle)
     if (isAudioConnected.current) {
@@ -611,26 +611,50 @@ export default function VideoJsPlayer({
           // On mobile: switch to the stereo (2-channel) audio track to fix the
           // 5.1 surround → stereo downmix problem where the center channel (dialogue)
           // is mixed in at ~70% and becomes nearly inaudible on phone speakers vs BGM.
-          if (isMobileDevice) {
+          //
+          // audioChannelConfiguration in dash.js can be "6", "3/2", "3/2/0.0.0.0", etc.
+          // We parse only the first number (front channels count) to determine channel count.
+          const parseDashChannels = (track) => {
+            try {
+              const cfg = track.bitrateList?.[0]?.audioChannelConfiguration || '';
+              // Handle formats: "6", "3/2", "3/2/0.0.0.0"
+              const firstNum = parseInt(String(cfg).split('/')[0], 10);
+              if (!isNaN(firstNum) && firstNum > 0) return firstNum;
+              // Also check supplemental properties
+              const suppl = track.supplementalProperties || [];
+              for (const p of suppl) {
+                const val = parseInt(p.value, 10);
+                if (!isNaN(val) && val > 0) return val;
+              }
+            } catch (_) {}
+            return 99; // unknown, treat as surround
+          };
+          const switchDashToStereo = () => {
+            if (!isMobileDevice) return;
             try {
               const audioTracks = player.getTracksFor('audio');
               if (audioTracks && audioTracks.length > 1) {
                 // Sort tracks by channel count ascending — stereo (2-ch) first
                 const sorted = [...audioTracks].sort((a, b) => {
-                  const chA = (a.bitrateList && a.bitrateList[0] && parseInt(a.bitrateList[0].audioChannelConfiguration)) || 99;
-                  const chB = (b.bitrateList && b.bitrateList[0] && parseInt(b.bitrateList[0].audioChannelConfiguration)) || 99;
-                  return chA - chB;
+                  return parseDashChannels(a) - parseDashChannels(b);
                 });
                 const stereoTrack = sorted[0];
-                if (stereoTrack) {
+                // Only switch if it looks like stereo (≤2 channels) or is significantly fewer channels
+                const stereoChCount = parseDashChannels(stereoTrack);
+                const currentTrack = player.getCurrentTrackFor('audio');
+                const currentChCount = currentTrack ? parseDashChannels(currentTrack) : 99;
+                if (stereoTrack && stereoChCount < currentChCount) {
                   player.setCurrentTrack(stereoTrack);
-                  console.log('[VideoJsPlayer] Mobile: switched DASH to stereo audio track:', stereoTrack);
+                  console.log('[VideoJsPlayer] Mobile: switched DASH to stereo audio track (ch:', stereoChCount, '):', stereoTrack);
                 }
               }
             } catch (err) {
               console.warn('[VideoJsPlayer] Could not switch DASH to stereo audio track:', err);
             }
-          }
+          };
+          switchDashToStereo();
+          // Retry after 800ms — tracks may not report channel info until segment is loaded
+          setTimeout(switchDashToStereo, 800);
         });
 
         player.initialize(video, currentUrl, shouldPlay);
@@ -682,33 +706,49 @@ export default function VideoJsPlayer({
             // On mobile: switch to stereo (2-channel) audio track to fix the
             // 5.1 surround → stereo downmix problem where dialogue (center channel)
             // is nearly inaudible on phone speakers compared to BGM (L+R channels).
-            if (isMobileDevice) {
+            //
+            // hls.js audioTrack.channels can be "2", "6", or undefined.
+            // We also check track name for surround keywords as a fallback.
+            const switchHlsToStereo = () => {
+              if (!isMobileDevice) return;
               try {
                 const audioTracks = hls.audioTracks;
-                if (audioTracks && audioTracks.length > 1) {
-                  // Prefer tracks explicitly named stereo or with 2 channels
-                  let bestIdx = -1;
-                  let bestCh = 99;
-                  audioTracks.forEach((t, i) => {
-                    const ch = parseInt(t.channels) || 99;
-                    const nameMatch = t.name && /stereo|2ch|2\.0/i.test(t.name);
-                    if (nameMatch && bestIdx === -1) {
-                      bestIdx = i;
-                      bestCh = ch;
-                    } else if (ch < bestCh) {
-                      bestCh = ch;
-                      bestIdx = i;
-                    }
-                  });
-                  if (bestIdx !== -1 && bestIdx !== hls.audioTrack) {
-                    hls.audioTrack = bestIdx;
-                    console.log('[VideoJsPlayer] Mobile: switched HLS to stereo audio track index:', bestIdx);
+                if (!audioTracks || audioTracks.length <= 1) return;
+
+                // Score each track: lower score = more preferred (stereo)
+                const scoreTrack = (t) => {
+                  const ch = parseInt(t.channels, 10);
+                  if (!isNaN(ch)) return ch; // 2 = best, 6 = surround
+                  const name = (t.name || '').toLowerCase();
+                  // Explicit stereo markers
+                  if (/stereo|2ch|2\.0/.test(name)) return 2;
+                  // Explicit surround markers
+                  if (/5\.1|6ch|surround|dolby|atmos|dts/.test(name)) return 6;
+                  return 4; // unknown — neutral score
+                };
+
+                let bestIdx = hls.audioTrack;
+                let bestScore = scoreTrack(audioTracks[hls.audioTrack] || {});
+
+                audioTracks.forEach((t, i) => {
+                  const score = scoreTrack(t);
+                  if (score < bestScore) {
+                    bestScore = score;
+                    bestIdx = i;
                   }
+                });
+
+                if (bestIdx !== hls.audioTrack) {
+                  hls.audioTrack = bestIdx;
+                  console.log('[VideoJsPlayer] Mobile: switched HLS to stereo audio track index:', bestIdx, '(score:', bestScore, ')');
                 }
               } catch (err) {
                 console.warn('[VideoJsPlayer] Could not switch HLS stereo audio track:', err);
               }
-            }
+            };
+            switchHlsToStereo();
+            // Retry after 500ms — audio tracks may not be fully initialized at MANIFEST_PARSED
+            setTimeout(switchHlsToStereo, 500);
           });
 
           // Fatal HLS Error handling and recovery/fallback
