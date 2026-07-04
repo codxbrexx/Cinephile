@@ -459,7 +459,7 @@ const STREAM_CACHE_TTL = 4 * 60 * 60 * 1000; // 4 hours cache since token lasts 
 
 const getStreamCacheKey = (subjectId, title, season, episode, lang) => {
   const identifier = subjectId || title;
-  return `cinephile_stream_cache_v2_${identifier}_${season}_${episode}_${lang}`;
+  return `cinephile_stream_cache_v3_${identifier}_${season}_${episode}_${lang}`;
 };
 
 const getCachedStream = (key) => {

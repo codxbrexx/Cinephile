@@ -91,6 +91,8 @@ const CF_PROXIES = process.env.CF_PROXIES
   ? process.env.CF_PROXIES.split(',').map(p => p.trim()).filter(Boolean)
   : (process.env.CF_PROXY ? [process.env.CF_PROXY.trim()] : []);
 
+const hasProxy = CF_PROXIES.length > 0 || (!process.env.VERCEL && process.env.VERCEL_SEARCH_PROXY);
+
 let currentProxyIndex = CF_PROXIES.length > 0 ? Math.floor(Math.random() * CF_PROXIES.length) : 0;
 function getNextProxy() {
   if (CF_PROXIES.length === 0) return null;
@@ -366,7 +368,7 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
       };
 
       try {
-        if (isServerIpBlocked) {
+        if (isServerIpBlocked && hasProxy) {
           throw new Error('IP is known to be blocked');
         }
         // First try direct request
@@ -375,7 +377,7 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
         if (directErr.message === 'MOBILE_TOKEN_EXPIRED') {
           throw directErr;
         }
-        if (directErr.message.includes('406') || directErr.message.includes('403')) {
+        if (hasProxy && directErr.message.includes('JSON parse failed') && (directErr.message.includes('406') || directErr.message.includes('403'))) {
           isServerIpBlocked = true;
           console.warn('[apiRequest] Detected 406/403 IP block. Direct requests will be bypassed globally.');
         }
@@ -443,6 +445,16 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
         } else {
           lastErr = lastErr ?? directErr;
         }
+
+        // If we skipped direct fetch initially because we thought it was blocked, but all proxies failed, try direct fetch now!
+        if (directErr.message === 'IP is known to be blocked') {
+          console.warn(`[apiRequest] All proxies failed. Attempting direct request to ${base} as last resort...`);
+          try {
+            return await tryFetch(false);
+          } catch (retryDirectErr) {
+            lastErr = retryDirectErr;
+          }
+        }
       }
     }
     throw lastErr ?? new Error('All hosts exhausted');
@@ -474,7 +486,7 @@ async function h5Fetch(path, options = {}) {
   const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.substring(7) : null;
 
   // Try direct request first unless forceProxy is true or IP is blocked
-  if (!forceProxy && !isServerIpBlocked) {
+  if (!forceProxy && !(isServerIpBlocked && hasProxy)) {
     try {
       const fetchOpts = { ...options };
       if (proxyDispatcher) {
@@ -488,13 +500,13 @@ async function h5Fetch(path, options = {}) {
       if (res.status === 429 && token) {
         reportTokenFailure(token);
       }
-      if (res.status === 406 || res.status === 403) {
+      if (hasProxy && (res.status === 406 || res.status === 403)) {
         isServerIpBlocked = true;
         console.warn('[h5Fetch] Detected 406/403 IP block. Direct requests will be bypassed globally.');
       }
       console.warn(`[h5Fetch] Direct request to ${originalUrl} returned status ${res.status}. Falling back to proxy...`);
     } catch (err) {
-      if (err.message.includes('406') || err.message.includes('403')) {
+      if (hasProxy && (err.message.includes('406') || err.message.includes('403'))) {
         isServerIpBlocked = true;
         console.warn('[h5Fetch] Detected 406/403 IP block. Direct requests will be bypassed globally.');
       }
@@ -1117,6 +1129,7 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
 
   // Fallback to subject-api/get details (which contains resourceDetectors) if RESOURCE_PATH returns nothing for a movie
   if (allItems.length === 0 && se === 0 && ep === 0) {
+    try {
       console.log(`[handleResources] RESOURCE_PATH returned empty for movie subjectId=${subjectId}. Falling back to detail SUBJECT_GET_PATH...`);
       const detail = await apiRequest(SUBJECT_GET_PATH, { params: { subjectId } });
       if (detail && detail.resourceDetectors && detail.resourceDetectors.length > 0) {
