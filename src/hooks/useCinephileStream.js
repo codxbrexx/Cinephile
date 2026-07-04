@@ -368,7 +368,8 @@ function parsePlayInfoResult(playData, hevcSupported) {
       });
 
     hlsStreams.forEach(s => {
-      const label = s.resolutions ? `${parseInt(s.resolutions, 10)}p` : 'Auto';
+      const isMaster = !s.resolutions || s.resolutions.includes(',') || parseInt(s.resolutions, 10) === 0;
+      const label = isMaster ? 'Auto' : `${parseInt(s.resolutions, 10)}p`;
       qualities.push({
         label,
         url: s.url,
@@ -376,27 +377,11 @@ function parsePlayInfoResult(playData, hevcSupported) {
       });
     });
   } else if (isDash) {
-    if (primary.resolutions) {
-      const resList = String(primary.resolutions)
-        .split(',')
-        .map(r => r.trim())
-        .filter(Boolean)
-        .sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0));
-
-      resList.forEach((r, i) => {
-        qualities.push({
-          label: `${parseInt(r, 10)}p`,
-          url: streamUrl,
-          default: i === resList.length - 1,
-        });
-      });
-    } else {
-      qualities.push({
-        label: 'Auto',
-        url: streamUrl,
-        default: true,
-      });
-    }
+    qualities.push({
+      label: 'Auto',
+      url: streamUrl,
+      default: true,
+    });
   } else {
     const mp4Streams = filteredStreams
       .filter(s => s.format?.toUpperCase() === 'MP4')
