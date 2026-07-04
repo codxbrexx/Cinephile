@@ -976,6 +976,52 @@ async function handleSearch(q, type) {
   return mergedItems;
 }
 
+function flattenResources(list, detailTitle = '') {
+  const flattened = [];
+  if (!Array.isArray(list)) return flattened;
+
+  const mapCaptions = (caps) => (Array.isArray(caps) ? caps : []).map(c => ({
+    lan: c.lan,
+    lanName: c.lanName || c.name || c.lan,
+    url: c.url,
+  }));
+
+  for (const r of list) {
+    if (!r) continue;
+    if (r.resolutionList && Array.isArray(r.resolutionList) && r.resolutionList.length > 0) {
+      for (const sub of r.resolutionList) {
+        if (!sub) continue;
+        flattened.push({
+          resourceId: sub.resourceId || r.resourceId || `res_${Math.random().toString(36).substring(2, 9)}`,
+          resourceLink: sub.resourceLink || sub.downloadUrl || r.downloadUrl,
+          resolution: sub.resolution,
+          codecName: sub.codecName || r.codecName,
+          size: sub.size || r.size || r.totalSize || '',
+          se: sub.se ?? r.se ?? 0,
+          ep: sub.ep ?? r.ep ?? 0,
+          episode: sub.episode ?? r.episode ?? 0,
+          title: sub.title || r.title || detailTitle || '',
+          extCaptions: mapCaptions(sub.extCaptions || sub.subtitles || r.extCaptions || r.subtitles),
+        });
+      }
+    } else {
+      flattened.push({
+        resourceId: r.resourceId || r.id || `res_${Math.random().toString(36).substring(2, 9)}`,
+        resourceLink: r.resourceLink || r.downloadUrl,
+        resolution: r.resolution,
+        codecName: r.codecName,
+        size: r.size || r.totalSize || '',
+        se: r.se ?? 0,
+        ep: r.ep ?? 0,
+        episode: r.episode ?? 0,
+        title: r.title || detailTitle || '',
+        extCaptions: mapCaptions(r.extCaptions || r.subtitles),
+      });
+    }
+  }
+  return flattened;
+}
+
 async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
   const cacheKey = `${subjectId}_${se}_${ep}`;
   const now = Date.now();
@@ -1058,27 +1104,16 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
     try {
       console.log(`[handleResources] RESOURCE_PATH returned empty for movie subjectId=${subjectId}. Falling back to detail SUBJECT_GET_PATH...`);
       const detail = await apiRequest(SUBJECT_GET_PATH, { params: { subjectId } });
+      console.log('RAW SUBJECT_GET DETAIL:', JSON.stringify(detail, null, 2));
       if (detail && detail.resourceDetectors && detail.resourceDetectors.length > 0) {
-        allItems = detail.resourceDetectors.map(r => ({
-          resourceId: r.resourceId || r.id || `res_${Math.random().toString(36).substring(2, 9)}`,
-          resourceLink: r.downloadUrl,
-          resolution: r.resolution,
-          codecName: r.codecName,
-          size: r.size || r.totalSize || '',
-          se: r.se ?? 0,
-          ep: r.ep ?? 0,
-          episode: r.episode ?? 0,
-          title: r.title || detail.title || '',
-          extCaptions: (r.subtitles || r.extCaptions || []).map(c => ({
-            lan: c.lan,
-            lanName: c.lanName || c.name || c.lan,
-            url: c.url,
-          })),
-        }));
+        allItems = flattenResources(detail.resourceDetectors, detail.title);
       }
     } catch (err) {
       console.error('[handleResources] fallback to detail/get resourceDetectors failed:', err);
     }
+  } else {
+    // Flatten main allItems if they came from RESOURCE_PATH
+    allItems = flattenResources(allItems);
   }
 
   const seenIds = new Set();
@@ -1164,10 +1199,11 @@ function shapePlayInfo(data, baseUrl) {
 }
 
 function shapeResources(list, baseUrl) {
+  const items = Array.isArray(list) ? list : (list?.list ?? []);
+  const flattened = flattenResources(items);
   const seenIds = new Set();
   const uniqueItems = [];
-  const items = Array.isArray(list) ? list : (list?.list ?? []);
-  for (const r of items) {
+  for (const r of flattened) {
     if (r && r.resourceId && !seenIds.has(r.resourceId)) {
       seenIds.add(r.resourceId);
       uniqueItems.push(r);
