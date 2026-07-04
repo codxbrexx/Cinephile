@@ -1101,10 +1101,8 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
 
   // Fallback to subject-api/get details (which contains resourceDetectors) if RESOURCE_PATH returns nothing for a movie
   if (allItems.length === 0 && se === 0 && ep === 0) {
-    try {
       console.log(`[handleResources] RESOURCE_PATH returned empty for movie subjectId=${subjectId}. Falling back to detail SUBJECT_GET_PATH...`);
       const detail = await apiRequest(SUBJECT_GET_PATH, { params: { subjectId } });
-      console.log('RAW SUBJECT_GET DETAIL:', JSON.stringify(detail, null, 2));
       if (detail && detail.resourceDetectors && detail.resourceDetectors.length > 0) {
         allItems = flattenResources(detail.resourceDetectors, detail.title);
       }
