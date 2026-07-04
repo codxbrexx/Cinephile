@@ -77,9 +77,6 @@ export default function VideoJsPlayer({
   const [activeSubtitle, setActiveSubtitle] = useState('off');
   const [centerAnim, setCenterAnim] = useState(null); // 'play' | 'pause'
   const [showAudioTip, setShowAudioTip] = useState(false);
-  const [voiceBoostActive, setVoiceBoostActive] = useState(false);
-  const [audioTipText, setAudioTipText] = useState({ hi: '', en: '' });
-  const fcGainNodeRef = useRef(null);
 
   // Screen Touch Gestures state
   const [brightness, setBrightness] = useState(1.0); // 0.0 to 1.0
@@ -136,116 +133,9 @@ export default function VideoJsPlayer({
    * (which have crossOrigin="anonymous" and confirmed CDN CORS headers).
    * Any failure (CORS, unsupported API) is caught and audio plays normally.
    */
-  const initMobileAudioFix = (force = false) => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    // Desktop browsers handle 5.1→stereo downmix correctly — only fix on mobile.
-    // Allow force override if user manually toggles Voice Boost.
-    if (!force) {
-      const isMobileDevice = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
-      if (!isMobileDevice) return;
-
-      // Only for DASH/HLS by default
-      if (mimeType === 'video/mp4') return;
-    }
-
-    // If already connected, just resume suspended context
-    if (isAudioConnected.current) {
-      if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
-        audioCtxRef.current.resume().catch(() => {});
-      }
-      return;
-    }
-
-    try {
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContextClass) return;
-
-      const ctx = new AudioContextClass();
-      audioCtxRef.current = ctx;
-
-      // Source node wraps the <video> element
-      const source = ctx.createMediaElementSource(video);
-
-      // 6-channel splitter for 5.1 (FL=0, FR=1, FC=2, LFE=3, BL=4, BR=5)
-      const splitter = ctx.createChannelSplitter(6);
-
-      // 2-channel merger → stereo output
-      const merger = ctx.createChannelMerger(2);
-
-      // Soft limiter to prevent clipping
-      const compressor = ctx.createDynamicsCompressor();
-      compressor.threshold.value = -6;
-      compressor.knee.value = 6;
-      compressor.ratio.value = 3;
-      compressor.attack.value = 0.003;
-      compressor.release.value = 0.15;
-
-      // Master gain node
-      const masterGain = ctx.createGain();
-      masterGain.gain.value = video.muted ? 0 : video.volume;
-      gainNodeRef.current = masterGain;
-
-      // Center channel dialogue gain node
-      const fcGain = ctx.createGain();
-      fcGain.gain.value = (force || voiceBoostActive) ? 1.5 : 0.707;
-      fcGainNodeRef.current = fcGain;
-
-      // Channel routing:
-      source.connect(splitter);
-      splitter.connect(merger, 0, 0);  // FL -> Left
-      splitter.connect(merger, 1, 1);  // FR -> Right
-
-      // Route FC (channel 2) through fcGain to Left and Right
-      splitter.connect(fcGain, 2);
-      fcGain.connect(merger, 0, 0);
-      fcGain.connect(merger, 0, 1);
-
-      // Skip LFE (3)
-
-      const rearGainL = ctx.createGain(); rearGainL.gain.value = 0.3;
-      const rearGainR = ctx.createGain(); rearGainR.gain.value = 0.3;
-      splitter.connect(rearGainL, 4); rearGainL.connect(merger, 0, 0);  // BL -> Left
-      splitter.connect(rearGainR, 5); rearGainR.connect(merger, 0, 1);  // BR -> Right
-
-      merger.connect(compressor);
-      compressor.connect(masterGain);
-      masterGain.connect(ctx.destination);
-
-      isAudioConnected.current = true;
-      console.log('[VideoJsPlayer] Mobile: Web Audio center-channel boost active');
-
-    } catch (err) {
-      console.warn('[VideoJsPlayer] Mobile audio fix unavailable, using browser native audio:', err.message);
-      if (audioCtxRef.current) {
-        try { audioCtxRef.current.close(); } catch (_) {}
-        audioCtxRef.current = null;
-      }
-      isAudioConnected.current = false;
-    }
-  };
-
-  const toggleVoiceBoost = () => {
-    const nextState = !voiceBoostActive;
-    setVoiceBoostActive(nextState);
-
-    if (nextState) {
-      initMobileAudioFix(true);
-      if (fcGainNodeRef.current) {
-        fcGainNodeRef.current.gain.value = 1.5; // Dialogue Boosted to 150%
-      }
-      setAudioTipText({
-        hi: 'वॉयस बूस्ट चालू। अगर आवाज बंद हो जाए, तो इसे ऑफ (Off) कर दें।',
-        en: 'Voice Boost active. Turn it off if the audio goes silent (CORS security constraint).'
-      });
-      setShowAudioTip(true);
-      setTimeout(() => setShowAudioTip(false), 6000);
-    } else {
-      if (fcGainNodeRef.current) {
-        fcGainNodeRef.current.gain.value = 0.707; // Revert to standard 5.1 downmix
-      }
-    }
+  const initMobileAudioFix = () => {
+    // Disable Web Audio API downmix intercept on mobile to avoid CORS silencing issues.
+    return;
   };
 
   const updateVolume = (newVol) => {
@@ -471,10 +361,6 @@ export default function VideoJsPlayer({
   useEffect(() => {
     const isMobileDevice = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
     if (isMobileDevice && qualities && qualities.length > 1) {
-      setAudioTipText({
-        hi: 'अगर आवाज़ नहीं आ रही है, तो क्वालिटी बदलकर 720p या 480p चुनें।',
-        en: 'If no sound, switch quality to 720p or 480p (Dolby audio is unsupported on some phones).'
-      });
       setShowAudioTip(true);
       const timer = setTimeout(() => {
         setShowAudioTip(false);
@@ -1501,10 +1387,10 @@ export default function VideoJsPlayer({
           <span className="text-yellow-400 text-lg leading-none mt-0.5 select-none">💡</span>
           <div className="flex-1 flex flex-col gap-0.5 select-none">
             <p className="text-white text-xs font-semibold leading-relaxed">
-              {audioTipText.hi}
+              अगर आवाज़ नहीं आ रही है, तो क्वालिटी बदलकर <strong>720p</strong> या <strong>480p</strong> चुनें।
             </p>
             <p className="text-gray-400 text-[10px] sm:text-[11px] leading-relaxed">
-              {audioTipText.en}
+              If no sound, switch quality to 720p or 480p (Dolby audio is unsupported on some phones).
             </p>
           </div>
           <button 
@@ -1816,17 +1702,6 @@ export default function VideoJsPlayer({
                           <span className="flex items-center gap-1 text-[11px] text-gray-400 font-bold">
                             {scalingMode === 'contain' ? 'Fit' : 'Fill'}
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="w-3 h-3"><path d="M9 5l7 7-7 7"/></svg>
-                          </span>
-                        </button>
-
-                        {/* Voice Boost Option */}
-                        <button
-                          onClick={toggleVoiceBoost}
-                          className="flex items-center justify-between w-full px-2.5 py-2 rounded-xl text-xs font-semibold text-gray-300 hover:bg-white/5 hover:text-white transition-all"
-                        >
-                          <span>Voice Boost</span>
-                          <span className="flex items-center gap-1 text-[11px] text-gray-400 font-bold">
-                            {voiceBoostActive ? 'On' : 'Off'}
                           </span>
                         </button>
                       </div>
