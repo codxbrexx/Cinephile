@@ -436,7 +436,18 @@ function parseResourcesResult(resources) {
     }
   }
 
-  const streamUrl = uniqueQualities[0]?.url || null;
+  // Mobile check: prefer 720p or 480p default streamUrl (to avoid Dolby AC3 silence on phones)
+  const isMobile = typeof window !== 'undefined' && /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+  let defaultQuality = uniqueQualities[0];
+  if (isMobile) {
+    const mobilePreferred = uniqueQualities.find(q => q.label === '720p') ||
+                            uniqueQualities.find(q => q.label === '480p') ||
+                            uniqueQualities[0];
+    if (mobilePreferred) {
+      defaultQuality = mobilePreferred;
+    }
+  }
+  const streamUrl = defaultQuality?.url || null;
 
   const qualities = [...uniqueQualities]
     .sort((a, b) => {

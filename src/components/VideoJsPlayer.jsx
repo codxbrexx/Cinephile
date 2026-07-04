@@ -76,6 +76,7 @@ export default function VideoJsPlayer({
   const [scalingMode, setScalingMode] = useState('contain');
   const [activeSubtitle, setActiveSubtitle] = useState('off');
   const [centerAnim, setCenterAnim] = useState(null); // 'play' | 'pause'
+  const [showAudioTip, setShowAudioTip] = useState(false);
 
   // Screen Touch Gestures state
   const [brightness, setBrightness] = useState(1.0); // 0.0 to 1.0
@@ -354,6 +355,19 @@ export default function VideoJsPlayer({
   useEffect(() => {
     hasAutoSelectedRef.current = false;
   }, [currentUrl]);
+
+  // Show a dual-language toast tip on mobile device play if multiple qualities exist,
+  // pointing out that lower qualities like 720p/480p use stereo AAC instead of Dolby AC-3.
+  useEffect(() => {
+    const isMobileDevice = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+    if (isMobileDevice && qualities && qualities.length > 1) {
+      setShowAudioTip(true);
+      const timer = setTimeout(() => {
+        setShowAudioTip(false);
+      }, 10000);
+      return () => clearTimeout(timer);
+    }
+  }, [currentUrl, qualities]);
 
   // Sync default subtitle selection when subtitles prop is available
   useEffect(() => {
@@ -1364,6 +1378,27 @@ export default function VideoJsPlayer({
               </React.Fragment>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* ── Mobile Audio Codec Warning/Tip Toast ── */}
+      {showAudioTip && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 bg-black/90 border border-yellow-500/20 px-4 py-3 rounded-2xl flex items-start gap-3 z-30 max-w-[88%] sm:max-w-md shadow-2xl shadow-black/80 animate-fade-in pointer-events-auto backdrop-blur-md">
+          <span className="text-yellow-400 text-lg leading-none mt-0.5 select-none">💡</span>
+          <div className="flex-1 flex flex-col gap-0.5 select-none">
+            <p className="text-white text-xs font-semibold leading-relaxed">
+              अगर आवाज़ नहीं आ रही है, तो क्वालिटी बदलकर <strong>720p</strong> या <strong>480p</strong> चुनें।
+            </p>
+            <p className="text-gray-400 text-[10px] sm:text-[11px] leading-relaxed">
+              If no sound, switch quality to 720p or 480p (Dolby audio is unsupported on some phones).
+            </p>
+          </div>
+          <button 
+            onClick={() => setShowAudioTip(false)}
+            className="text-gray-400 hover:text-white text-xs cursor-pointer p-1 self-start transition-colors"
+          >
+            ✕
+          </button>
         </div>
       )}
 
