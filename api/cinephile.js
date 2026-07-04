@@ -91,7 +91,7 @@ const CF_PROXIES = process.env.CF_PROXIES
   ? process.env.CF_PROXIES.split(',').map(p => p.trim()).filter(Boolean)
   : (process.env.CF_PROXY ? [process.env.CF_PROXY.trim()] : []);
 
-const hasProxy = CF_PROXIES.length > 0 || (!process.env.VERCEL && process.env.VERCEL_SEARCH_PROXY);
+const hasProxy = CF_PROXIES.length > 0;
 
 let currentProxyIndex = CF_PROXIES.length > 0 ? Math.floor(Math.random() * CF_PROXIES.length) : 0;
 function getNextProxy() {
@@ -383,55 +383,7 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
         }
         console.warn(`[apiRequest] Direct request to ${base} failed: ${directErr.message}. Trying via proxy...`);
 
-        // Strategy 1: Vercel Proxy Fallback (High Quality, bypassing VM geo-blocks)
-        if (!process.env.VERCEL && process.env.VERCEL_SEARCH_PROXY) {
-          try {
-            const requestHeaders = buildSignedHeaders(method, originalUrl, 'application/json', contentType, body, includePlayMode, token, true);
-            const res = await fetch(`${process.env.VERCEL_SEARCH_PROXY}?action=proxy_client`, {
-              method: 'POST',
-              headers: { 
-                'Content-Type': 'application/json',
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-              },
-              body: JSON.stringify({
-                url: originalUrl,
-                headers: requestHeaders
-              }),
-              signal: AbortSignal.timeout(timeout)
-            });
-            if (res.ok) {
-              const text = await res.text();
-              let data;
-              try {
-                data = JSON.parse(text);
-              } catch (jsonErr) {
-                throw new Error(`Vercel Proxy HTTP ${res.status} JSON parse failed: ${jsonErr.message}`);
-              }
-              if (data.code === 440 || data.code === 406 || data.code === 403) {
-                throw new Error(`API block code ${data.code}: ${data.message}`);
-              }
-              if (data.code === 441) {
-                throw new Error('MOBILE_TOKEN_EXPIRED');
-              }
-              if (data.code !== 0 && data.code !== undefined) {
-                throw new Error(`API error code ${data.code}: ${data.message}`);
-              }
-              if (hostIdx !== -1) {
-                activeHostIndex = hostIdx;
-              }
-              return data.data ?? data;
-            }
-            throw new Error(`Vercel Proxy returned HTTP ${res.status}`);
-          } catch (proxyErr) {
-            if (proxyErr.message === 'MOBILE_TOKEN_EXPIRED') {
-              throw proxyErr;
-            }
-            lastErr = proxyErr;
-            console.warn(`[apiRequest] Vercel proxy request to ${base} failed: ${proxyErr.message}`);
-          }
-        }
-
-        // Strategy 2: Fallback to Cloudflare Worker proxies (if configured and Vercel proxy failed/not set)
+        // Strategy 2: Fallback to Cloudflare Worker proxies (if configured)
         if (CF_PROXIES.length > 0) {
           try {
             return await tryFetch(true);
@@ -659,42 +611,7 @@ async function getOrFetchMobileToken() {
         try {
           return await tryFetch(false);
         } catch (directErr) {
-          console.warn(`[getOrFetchMobileToken] Direct request to ${base} failed: ${directErr.message}. Trying via Vercel proxy...`);
-
-          // Strategy 1: Vercel Proxy Fallback
-          if (!process.env.VERCEL && process.env.VERCEL_SEARCH_PROXY) {
-            try {
-              const requestHeaders = buildSignedHeaders('GET', originalUrl, 'application/json', 'application/json', null, true, null, true);
-              const res = await fetch(`${process.env.VERCEL_SEARCH_PROXY}?action=proxy_client`, {
-                method: 'POST',
-                headers: { 
-                  'Content-Type': 'application/json',
-                  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-                },
-                body: JSON.stringify({
-                  url: originalUrl,
-                  headers: requestHeaders
-                }),
-                signal: AbortSignal.timeout(8000)
-              });
-              if (res.ok) {
-                const userHeader = res.headers.get('x-user');
-                if (userHeader) {
-                  const userData = JSON.parse(userHeader);
-                  if (userData && userData.token) {
-                    if (hostIdx !== -1) {
-                      activeHostIndex = hostIdx;
-                    }
-                    return userData.token;
-                  }
-                }
-              }
-              throw new Error(`Vercel Proxy returned HTTP ${res.status}`);
-            } catch (vercelErr) {
-              lastErr = vercelErr;
-              console.warn(`[getOrFetchMobileToken] Vercel proxy token fetch failed: ${vercelErr.message}`);
-            }
-          }
+          console.warn(`[getOrFetchMobileToken] Direct request to ${base} failed: ${directErr.message}. Trying via proxy...`);
 
           // Strategy 2: CF Proxy Fallback
           if (CF_PROXIES.length > 0) {
@@ -904,30 +821,6 @@ async function handleSearch(q, type) {
   const now = Date.now();
   if (serverCache.searches[cacheKey] && (now - serverCache.searches[cacheKey].time < CACHE_TTL_SEARCH)) {
     return serverCache.searches[cacheKey].data;
-  }
-
-  // Route search through Vercel proxy if configured (bypasses VM 406 block and CF Workers 429 rate limit)
-  if (process.env.VERCEL_SEARCH_PROXY && !process.env.VERCEL) {
-    try {
-      console.log(`[handleSearch] Routing search query "${q}" via Vercel proxy: ${process.env.VERCEL_SEARCH_PROXY}`);
-      const proxyUrl = `${process.env.VERCEL_SEARCH_PROXY}?action=search&q=${encodeURIComponent(q)}&type=${encodeURIComponent(type)}`;
-      const res = await fetch(proxyUrl, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        },
-        signal: AbortSignal.timeout(8000),
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.ok && json.data) {
-          serverCache.searches[cacheKey] = { data: json.data, time: now };
-          return json.data;
-        }
-      }
-      console.warn(`[handleSearch] Vercel search proxy returned status ${res.status}. Falling back to H5 search...`);
-    } catch (err) {
-      console.error(`[handleSearch] Vercel search proxy failed:`, err, err.cause);
-    }
   }
 
   // type: 'movie' → subjectType 1, 'tv' → 2
