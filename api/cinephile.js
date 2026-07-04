@@ -1176,26 +1176,95 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
   return list;
 }
 
-function shapePlayInfo(data, baseUrl) {
-  const streams = (data.streams ?? []).map(s => {
+async function extendPlayInfoStreams(rawStreams, baseUrl) {
+  const streams = [];
+  const exp = Date.now() + 24 * 60 * 60 * 1000;
+
+  for (const s of rawStreams) {
+    if (!s) continue;
     const format = s.format?.toUpperCase();
     const actionName = format === 'DASH' ? 'mpd' : format === 'HLS' ? 'hls' : 'video';
-    const exp = Date.now() + 24 * 60 * 60 * 1000;
     const token = generateStreamSignature(actionName, s.url || '', s.signCookie ?? '', exp);
     const proxyUrl = `${baseUrl}/api/cinephile?action=${actionName}&url=${encodeURIComponent(s.url || '')}` +
       (s.signCookie ? `&sign=${encodeURIComponent(s.signCookie)}` : '') +
       `&exp=${exp}&token=${token}`;
 
-    return {
+    streams.push({
       id: s.id,
       format: s.format,
-      url: proxyUrl, // Pre-proxied & signed
+      url: proxyUrl,
       resolutions: s.resolutions,
-      signCookie: '', // Strip so client never sees it
+      signCookie: '',
       codecName: s.codecName,
       duration: s.duration,
-    };
-  });
+    });
+
+    // If HLS master stream, try to parse its sub-playlists and add them as individual streams!
+    if (format === 'HLS' && s.url && (!s.resolutions || s.resolutions.includes(',') || parseInt(s.resolutions, 10) === 0)) {
+      try {
+        const { qs } = parseCloudfrontSignCookie(s.signCookie);
+        let signedUrl = s.url;
+        if (qs) {
+          const sep = s.url.includes('?') ? '&' : '?';
+          signedUrl = `${s.url}${sep}${qs}`;
+        }
+        
+        const manifestRes = await fetch(signedUrl, {
+          headers: {
+            'Referer': 'https://movie-box.co/',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Accept': '*/*',
+            'Origin': 'https://movie-box.co',
+          },
+          signal: AbortSignal.timeout(4000),
+        });
+        
+        if (manifestRes.ok) {
+          const manifestText = await manifestRes.text();
+          const lines = manifestText.split('\n');
+          const hlsBase = s.url.substring(0, s.url.lastIndexOf('/') + 1);
+          
+          let currentRes = '';
+          for (let i = 0; i < lines.length; i++) {
+            const line = lines[i].trim();
+            if (line.startsWith('#EXT-X-STREAM-INF:')) {
+              const resMatch = line.match(/RESOLUTION=(\d+)x(\d+)/i);
+              if (resMatch && resMatch[2]) {
+                currentRes = resMatch[2]; // height, e.g. "720"
+              }
+            } else if (line && !line.startsWith('#')) {
+              if (currentRes) {
+                const absUrl = /^https?:\/\//i.test(line) ? line : `${hlsBase}${line}`;
+                const subActionName = 'hls';
+                const subToken = generateStreamSignature(subActionName, absUrl, s.signCookie ?? '', exp);
+                const subProxyUrl = `${baseUrl}/api/cinephile?action=${subActionName}&url=${encodeURIComponent(absUrl)}` +
+                  (s.signCookie ? `&sign=${encodeURIComponent(s.signCookie)}` : '') +
+                  `&exp=${exp}&token=${subToken}`;
+                
+                streams.push({
+                  id: `${s.id}_hls_${currentRes}`,
+                  format: 'HLS',
+                  url: subProxyUrl,
+                  resolutions: currentRes,
+                  signCookie: '',
+                  codecName: s.codecName,
+                  duration: s.duration,
+                });
+                currentRes = ''; // Reset
+              }
+            }
+          }
+        }
+      } catch (err) {
+        console.warn(`[extendPlayInfoStreams] Failed to parse sub-playlists for HLS stream ${s.id}:`, err.message);
+      }
+    }
+  }
+  return streams;
+}
+
+async function shapePlayInfo(data, baseUrl) {
+  const streams = await extendPlayInfoStreams(data.streams ?? [], baseUrl);
 
   const captions = (data.captions ?? data.extCaptions ?? []).map(c => {
     const subExp = Date.now() + 24 * 60 * 60 * 1000;
@@ -1266,25 +1335,7 @@ async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0) {
     includePlayMode: true,
   });
 
-  const streams = (data.streams ?? []).map(s => {
-    const format = s.format?.toUpperCase();
-    const actionName = format === 'DASH' ? 'mpd' : format === 'HLS' ? 'hls' : 'video';
-    const exp = Date.now() + 24 * 60 * 60 * 1000;
-    const token = generateStreamSignature(actionName, s.url || '', s.signCookie ?? '', exp);
-    const proxyUrl = `/api/cinephile?action=${actionName}&url=${encodeURIComponent(s.url || '')}` +
-      (s.signCookie ? `&sign=${encodeURIComponent(s.signCookie)}` : '') +
-      `&exp=${exp}&token=${token}`;
-
-    return {
-      id: s.id,
-      format: s.format,
-      url: proxyUrl, // Pre-proxied & signed
-      resolutions: s.resolutions,
-      signCookie: '', // Strip so client never sees it
-      codecName: s.codecName,
-      duration: s.duration,
-    };
-  });
+  const streams = await extendPlayInfoStreams(data.streams ?? [], '');
 
   const captions = (data.captions ?? data.extCaptions ?? []).map(c => {
     const subExp = Date.now() + 24 * 60 * 60 * 1000;
@@ -2507,7 +2558,7 @@ export default async function handler(req, res) {
       case 'sign_playinfo': {
         const { raw } = req.body;
         if (!raw) return res.status(400).json({ error: 'Missing raw data' });
-        const result = shapePlayInfo(raw, baseUrl);
+        const result = await shapePlayInfo(raw, baseUrl);
         return res.status(200).json({ ok: true, data: result });
       }
 
