@@ -84,6 +84,7 @@ const HOST_POOL = [
 ];
 
 let activeHostIndex = 0;
+let isServerIpBlocked = false;
 
 // Outgoing request proxies (for bypassing Cloud VM IP blocking on TV/Anime content)
 const CF_PROXIES = process.env.CF_PROXIES
@@ -365,11 +366,18 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
       };
 
       try {
+        if (isServerIpBlocked) {
+          throw new Error('IP is known to be blocked');
+        }
         // First try direct request
         return await tryFetch(false);
       } catch (directErr) {
         if (directErr.message === 'MOBILE_TOKEN_EXPIRED') {
           throw directErr;
+        }
+        if (directErr.message.includes('406') || directErr.message.includes('403')) {
+          isServerIpBlocked = true;
+          console.warn('[apiRequest] Detected 406/403 IP block. Direct requests will be bypassed globally.');
         }
         console.warn(`[apiRequest] Direct request to ${base} failed: ${directErr.message}. Trying via proxy...`);
 
@@ -465,8 +473,8 @@ async function h5Fetch(path, options = {}) {
   const authHeader = options.headers?.['Authorization'] || options.headers?.['authorization'];
   const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.substring(7) : null;
 
-  // Try direct request first unless forceProxy is true
-  if (!forceProxy) {
+  // Try direct request first unless forceProxy is true or IP is blocked
+  if (!forceProxy && !isServerIpBlocked) {
     try {
       const fetchOpts = { ...options };
       if (proxyDispatcher) {
@@ -480,8 +488,16 @@ async function h5Fetch(path, options = {}) {
       if (res.status === 429 && token) {
         reportTokenFailure(token);
       }
+      if (res.status === 406 || res.status === 403) {
+        isServerIpBlocked = true;
+        console.warn('[h5Fetch] Detected 406/403 IP block. Direct requests will be bypassed globally.');
+      }
       console.warn(`[h5Fetch] Direct request to ${originalUrl} returned status ${res.status}. Falling back to proxy...`);
     } catch (err) {
+      if (err.message.includes('406') || err.message.includes('403')) {
+        isServerIpBlocked = true;
+        console.warn('[h5Fetch] Detected 406/403 IP block. Direct requests will be bypassed globally.');
+      }
       console.warn(`[h5Fetch] Direct request to ${originalUrl} failed: ${err.message}. Falling back to proxy...`);
     }
   }
