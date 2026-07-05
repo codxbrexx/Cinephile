@@ -314,56 +314,143 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
 
       const tryFetch = async (useProxy = false) => {
         const activeProxy = useProxy ? getNextProxy() : null;
-        const requestUrl = activeProxy ? `${activeProxy.replace(/\/$/, '')}${pathAndQuery}` : originalUrl;
-        const headers = buildSignedHeaders(method, originalUrl, 'application/json', contentType, body, includePlayMode, token, true);
         if (activeProxy) {
-          headers['X-Target-Host'] = base;
-        }
-
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), timeout);
-
-        try {
-          const fetchOpts = {
-            method,
-            headers,
-            body: body ?? undefined,
-            signal: controller.signal,
-          };
-          if (proxyDispatcher && !activeProxy) {
-            fetchOpts.dispatcher = proxyDispatcher;
-          }
-
-          const res = await fetch(requestUrl, fetchOpts);
-          clearTimeout(timeoutId);
-
-          if (!RETRY_STATUS_CODES.has(res.status)) {
-            const text = await res.text();
-            let data;
+          const isVercelProxy = activeProxy.includes('vercel.app');
+          if (isVercelProxy) {
+            const proxyEndpoint = `${activeProxy.replace(/\/$/, '')}/api/cinephile?action=proxy_client`;
+            const requestHeaders = buildSignedHeaders(method, originalUrl, 'application/json', contentType, body, includePlayMode, token, true);
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), timeout);
             try {
-              data = JSON.parse(text);
-            } catch (jsonErr) {
-              throw new Error(`HTTP ${res.status} JSON parse failed: ${jsonErr.message}. Content: ${text.slice(0, 500)}`);
+              const res = await fetch(proxyEndpoint, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+                },
+                body: JSON.stringify({
+                  url: originalUrl,
+                  headers: requestHeaders
+                }),
+                signal: controller.signal
+              });
+              clearTimeout(timeoutId);
+              if (res.ok) {
+                const text = await res.text();
+                let data;
+                try {
+                  data = JSON.parse(text);
+                } catch (jsonErr) {
+                  throw new Error(`Vercel Proxy HTTP ${res.status} JSON parse failed: ${jsonErr.message}`);
+                }
+                if (data.code === 440 || data.code === 406 || data.code === 403) {
+                  throw new Error(`API block code ${data.code}: ${data.message}`);
+                }
+                if (data.code === 441) {
+                  throw new Error('MOBILE_TOKEN_EXPIRED');
+                }
+                if (data.code !== 0 && data.code !== undefined) {
+                  throw new Error(`API error code ${data.code}: ${data.message}`);
+                }
+                if (hostIdx !== -1) {
+                  activeHostIndex = hostIdx;
+                }
+                return data.data ?? data;
+              }
+              throw new Error(`Vercel Proxy returned HTTP ${res.status}`);
+            } catch (e) {
+              clearTimeout(timeoutId);
+              throw e;
             }
-            if (data.code === 440 || data.code === 406 || data.code === 403) {
-              throw new Error(`API block code ${data.code}: ${data.message}`);
+          } else {
+            const requestUrl = `${activeProxy.replace(/\/$/, '')}${pathAndQuery}`;
+            const headers = buildSignedHeaders(method, originalUrl, 'application/json', contentType, body, includePlayMode, token, true);
+            headers['X-Target-Host'] = base;
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), timeout);
+            try {
+              const fetchOpts = {
+                method,
+                headers,
+                body: body ?? undefined,
+                signal: controller.signal,
+              };
+              const res = await fetch(requestUrl, fetchOpts);
+              clearTimeout(timeoutId);
+              if (!RETRY_STATUS_CODES.has(res.status)) {
+                const text = await res.text();
+                let data;
+                try {
+                  data = JSON.parse(text);
+                } catch (jsonErr) {
+                  throw new Error(`HTTP ${res.status} JSON parse failed: ${jsonErr.message}. Content: ${text.slice(0, 500)}`);
+                }
+                if (data.code === 440 || data.code === 406 || data.code === 403) {
+                  throw new Error(`API block code ${data.code}: ${data.message}`);
+                }
+                if (data.code === 441) {
+                  throw new Error('MOBILE_TOKEN_EXPIRED');
+                }
+                if (data.code !== 0 && data.code !== undefined) {
+                  throw new Error(`API error code ${data.code}: ${data.message}`);
+                }
+                if (hostIdx !== -1) {
+                  activeHostIndex = hostIdx;
+                }
+                return data.data ?? data;
+              }
+              const errText = await res.text().catch(() => '');
+              throw new Error(`HTTP ${res.status} from ${base}. Content: ${errText.slice(0, 200)}`);
+            } catch (e) {
+              clearTimeout(timeoutId);
+              throw e;
             }
-            if (data.code === 441) {
-              throw new Error('MOBILE_TOKEN_EXPIRED');
-            }
-            if (data.code !== 0 && data.code !== undefined) {
-              throw new Error(`API error code ${data.code}: ${data.message}`);
-            }
-            if (hostIdx !== -1) {
-              activeHostIndex = hostIdx;
-            }
-            return data.data ?? data;
           }
-          const errText = await res.text().catch(() => '');
-          throw new Error(`HTTP ${res.status} from ${base}. Content: ${errText.slice(0, 200)}`);
-        } catch (e) {
-          clearTimeout(timeoutId);
-          throw e;
+        } else {
+          const requestUrl = originalUrl;
+          const headers = buildSignedHeaders(method, originalUrl, 'application/json', contentType, body, includePlayMode, token, true);
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), Math.min(3000, timeout));
+          try {
+            const fetchOpts = {
+              method,
+              headers,
+              body: body ?? undefined,
+              signal: controller.signal,
+            };
+            if (proxyDispatcher) {
+              fetchOpts.dispatcher = proxyDispatcher;
+            }
+            const res = await fetch(requestUrl, fetchOpts);
+            clearTimeout(timeoutId);
+            if (!RETRY_STATUS_CODES.has(res.status)) {
+              const text = await res.text();
+              let data;
+              try {
+                data = JSON.parse(text);
+              } catch (jsonErr) {
+                throw new Error(`HTTP ${res.status} JSON parse failed: ${jsonErr.message}. Content: ${text.slice(0, 500)}`);
+              }
+              if (data.code === 440 || data.code === 406 || data.code === 403) {
+                throw new Error(`API block code ${data.code}: ${data.message}`);
+              }
+              if (data.code === 441) {
+                throw new Error('MOBILE_TOKEN_EXPIRED');
+              }
+              if (data.code !== 0 && data.code !== undefined) {
+                throw new Error(`API error code ${data.code}: ${data.message}`);
+              }
+              if (hostIdx !== -1) {
+                activeHostIndex = hostIdx;
+              }
+              return data.data ?? data;
+            }
+            const errText = await res.text().catch(() => '');
+            throw new Error(`HTTP ${res.status} from ${base}. Content: ${errText.slice(0, 200)}`);
+          } catch (e) {
+            clearTimeout(timeoutId);
+            throw e;
+          }
         }
       };
 
@@ -377,9 +464,9 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
         if (directErr.message === 'MOBILE_TOKEN_EXPIRED') {
           throw directErr;
         }
-        if (hasProxy && directErr.message.includes('JSON parse failed') && (directErr.message.includes('406') || directErr.message.includes('403'))) {
+        if (hasProxy) {
           isServerIpBlocked = true;
-          console.warn('[apiRequest] Detected 406/403 IP block. Direct requests will be bypassed globally.');
+          console.warn(`[apiRequest] Direct request failed (${directErr.message}). Bypassing direct requests globally for speed.`);
         }
         console.warn(`[apiRequest] Direct request to ${base} failed: ${directErr.message}. Trying via proxy...`);
 
@@ -551,7 +638,6 @@ async function getOrFetchMobileToken() {
         
         const tryFetch = async (useProxy = false) => {
           const activeProxy = useProxy ? getNextProxy() : null;
-          const requestUrl = activeProxy ? `${activeProxy.replace(/\/$/, '')}${pathAndQuery}` : originalUrl;
           const ts = Date.now();
           const { userAgent, clientInfo } = generateMobileClientInfo();
           
@@ -568,49 +654,116 @@ async function getOrFetchMobileToken() {
           };
           
           if (activeProxy) {
-            headers['X-Target-Host'] = base;
-          }
-
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 8000);
-
-          try {
-            const fetchOpts = {
-              method: 'GET',
-              headers,
-              signal: controller.signal,
-            };
-            if (proxyDispatcher && !activeProxy) {
-              fetchOpts.dispatcher = proxyDispatcher;
+            const isVercelProxy = activeProxy.includes('vercel.app');
+            if (isVercelProxy) {
+              const proxyEndpoint = `${activeProxy.replace(/\/$/, '')}/api/cinephile?action=proxy_client`;
+              const controller = new AbortController();
+              const timeoutId = setTimeout(() => controller.abort(), 8000);
+              try {
+                const res = await fetch(proxyEndpoint, {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+                  },
+                  body: JSON.stringify({
+                    url: originalUrl,
+                    headers: headers
+                  }),
+                  signal: controller.signal
+                });
+                clearTimeout(timeoutId);
+                if (res.ok) {
+                  const userHeader = res.headers.get('x-user');
+                  if (!userHeader) {
+                    throw new Error('x-user header missing');
+                  }
+                  const userData = JSON.parse(userHeader);
+                  if (!userData || !userData.token) {
+                    throw new Error('Token missing in x-user header');
+                  }
+                  if (hostIdx !== -1) {
+                    activeHostIndex = hostIdx;
+                  }
+                  return userData.token;
+                }
+                throw new Error(`HTTP ${res.status}`);
+              } catch (e) {
+                clearTimeout(timeoutId);
+                throw e;
+              }
+            } else {
+              const requestUrl = `${activeProxy.replace(/\/$/, '')}${pathAndQuery}`;
+              headers['X-Target-Host'] = base;
+              const controller = new AbortController();
+              const timeoutId = setTimeout(() => controller.abort(), 8000);
+              try {
+                const res = await fetch(requestUrl, {
+                  method: 'GET',
+                  headers,
+                  signal: controller.signal
+                });
+                clearTimeout(timeoutId);
+                if (!RETRY_STATUS_CODES.has(res.status)) {
+                  const userHeader = res.headers.get('x-user');
+                  if (!userHeader) {
+                    throw new Error('x-user header missing');
+                  }
+                  const userData = JSON.parse(userHeader);
+                  if (!userData || !userData.token) {
+                    throw new Error('Token missing in x-user header');
+                  }
+                  if (hostIdx !== -1) {
+                    activeHostIndex = hostIdx;
+                  }
+                  return userData.token;
+                }
+                throw new Error(`HTTP ${res.status}`);
+              } catch (e) {
+                clearTimeout(timeoutId);
+                throw e;
+              }
             }
-
-            const res = await fetch(requestUrl, fetchOpts);
-            clearTimeout(timeoutId);
-
-            if (!RETRY_STATUS_CODES.has(res.status)) {
-              const userHeader = res.headers.get('x-user');
-              if (!userHeader) {
-                throw new Error('x-user header missing');
+          } else {
+            const requestUrl = originalUrl;
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 3000);
+            try {
+              const res = await fetch(requestUrl, {
+                method: 'GET',
+                headers,
+                signal: controller.signal
+              });
+              clearTimeout(timeoutId);
+              if (!RETRY_STATUS_CODES.has(res.status)) {
+                const userHeader = res.headers.get('x-user');
+                if (!userHeader) {
+                  throw new Error('x-user header missing');
+                }
+                const userData = JSON.parse(userHeader);
+                if (!userData || !userData.token) {
+                  throw new Error('Token missing in x-user header');
+                }
+                if (hostIdx !== -1) {
+                  activeHostIndex = hostIdx;
+                }
+                return userData.token;
               }
-              const userData = JSON.parse(userHeader);
-              if (!userData || !userData.token) {
-                throw new Error('Token missing in x-user header');
-              }
-              if (hostIdx !== -1) {
-                activeHostIndex = hostIdx;
-              }
-              return userData.token;
+              throw new Error(`HTTP ${res.status}`);
+            } catch (e) {
+              clearTimeout(timeoutId);
+              throw e;
             }
-            throw new Error(`HTTP ${res.status}`);
-          } catch (e) {
-            clearTimeout(timeoutId);
-            throw e;
           }
         };
 
         try {
           return await tryFetch(false);
         } catch (directErr) {
+          if (hasProxy) {
+            isServerIpBlocked = true;
+            console.warn(`[getOrFetchMobileToken] Direct request failed (${directErr.message}). Switching to proxy bypass globally for speed.`);
+          }
           console.warn(`[getOrFetchMobileToken] Direct request to ${base} failed: ${directErr.message}. Trying via proxy...`);
 
           // Strategy 2: CF Proxy Fallback

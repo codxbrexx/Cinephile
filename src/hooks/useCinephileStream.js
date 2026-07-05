@@ -653,7 +653,9 @@ export function useCinephileStream({
           : Promise.resolve(null);
         
         // ── OPTIMIZATION: Single playinfo request (was 3 separate requests) ──
-        const playinfoPromise = mbFetch({ action: 'playinfo', id: resolvedSubjectId, se, ep });
+        const playinfoPromise = type !== 'movie'
+          ? mbFetch({ action: 'playinfo', id: resolvedSubjectId, se, ep })
+          : Promise.resolve(null);
         const resourcesPromise = mbFetch({ action: 'resources', id: resolvedSubjectId, se, ep });
 
         const [detailRes, playinfoRes] = await Promise.allSettled([
@@ -710,7 +712,9 @@ export function useCinephileStream({
         if (String(subjectId) !== String(prefetchSubjectId)) {
           // Re-fetch with correct subjectId using single playinfo endpoint
           const [correctedPlayinfo] = await Promise.allSettled([
-            mbFetch({ action: 'playinfo', id: subjectId, se, ep })
+            type !== 'movie'
+              ? mbFetch({ action: 'playinfo', id: subjectId, se, ep })
+              : Promise.resolve(null)
           ]);
           if (!alive.current) return;
           finalPlayinfoRes = correctedPlayinfo;
