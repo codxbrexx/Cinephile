@@ -28,7 +28,7 @@ function App() {
   useSecurityHardening();
   return (
     <Router>
-      {/* <DomainAlertModal /> */}
+      <DomainAlertModal />
       <Routes>
         <Route element={<ParentComponent />}>
           <Route index element={<CinephileHomePage />} />
