@@ -133,23 +133,9 @@ export default function VideoJsPlayer({
    * Any failure (CORS, unsupported API) is caught and audio plays normally.
    */
   const initMobileAudioFix = () => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    // Desktop browsers handle 5.1→stereo downmix correctly — only fix on mobile.
-    if (!isMobileDevice) return;
-
-    // For MP4 streams crossOrigin is not set, so Web Audio API may throw SecurityError.
-    // We still try it and catch the error gracefully — some CDNs allow it.
-    // DASH/HLS always have crossOrigin="anonymous" so they work reliably.
-
-    // If already connected, just resume a suspended context (required after iOS bg/fg cycle)
-    if (isAudioConnected.current) {
-      if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
-        audioCtxRef.current.resume().catch(() => {});
-      }
-      return;
-    }
+    // Disabled to prevent Web Audio API CORS/Security blocks and WebKit silent audio bugs on mobile devices.
+    // Native HTML5 audio routing is used instead for 100% reliability.
+    return;
 
     try {
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
