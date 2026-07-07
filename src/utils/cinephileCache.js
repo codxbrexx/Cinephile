@@ -111,7 +111,13 @@ export const getApiBase = () => {
   }
   if (typeof window !== 'undefined') {
     const hn = window.location.hostname;
-    if (hn && hn !== 'localhost' && hn !== '127.0.0.1') {
+    const isLocal = hn === 'localhost' ||
+                    hn === '127.0.0.1' ||
+                    hn.startsWith('192.168.') ||
+                    hn.startsWith('10.') ||
+                    hn.startsWith('172.') ||
+                    hn.endsWith('.local');
+    if (!isLocal) {
       return 'https://api.cinephile.live/api/cinephile';
     }
   }
