@@ -321,7 +321,7 @@ async function validateProxies() {
         method: 'GET',
         headers,
         dispatcher,
-        signal: AbortSignal.timeout(5000), // 5s timeout per proxy test
+        signal: AbortSignal.timeout(12000), // 12s timeout per proxy test to allow SOCKS handshakes
       });
       
       if (!res.ok) {
@@ -821,12 +821,10 @@ async function h5Fetch(path, options = {}) {
   if (!forceProxy) {
     try {
       const fetchOpts = { ...options };
-      if (proxyDispatcher) {
-        fetchOpts.dispatcher = proxyDispatcher;
-      }
+      // Truly direct fetch from the server's main IP (bypass proxyDispatcher for h5-api speed)
       
-      // Use a strict 1.8s timeout for the direct/SOCKS attempt to avoid hanging
-      fetchOpts.signal = AbortSignal.timeout(1800);
+      // Use a strict 3.0s timeout for the direct attempt to avoid hanging
+      fetchOpts.signal = AbortSignal.timeout(3000);
 
       const res = await fetch(originalUrl, fetchOpts);
       if (res.status === 404) {
@@ -853,53 +851,25 @@ async function h5Fetch(path, options = {}) {
       const activeProxy = getNextProxy();
       if (!activeProxy) break;
 
+      const requestUrl = `${activeProxy.replace(/\/$/, '')}${path}`;
+      const headers = { ...(options.headers || {}) };
+      headers['X-Target-Host'] = H5_BASE;
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3500); // 3.5s timeout for proxy request
+
       let res;
-      if (activeProxy.includes('.vercel.app')) {
-        // Vercel serverless functions require POST to action=proxy_client
-        const requestUrl = `${activeProxy.replace(/\/$/, '')}/api/cinephile?action=proxy_client`;
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 3500); // 3.5s timeout for Vercel edge
-
-        try {
-          res = await fetch(requestUrl, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-            },
-            body: JSON.stringify({
-              url: originalUrl,
-              headers: options.headers || {}
-            }),
-            signal: controller.signal
-          });
-          clearTimeout(timeoutId);
-        } catch (err) {
-          clearTimeout(timeoutId);
-          console.warn(`[h5Fetch] Vercel proxy ${activeProxy} failed: ${err.message}. Retrying...`);
-          continue;
-        }
-      } else {
-        // Path-based proxying for Cloudflare Workers
-        const requestUrl = `${activeProxy.replace(/\/$/, '')}${path}`;
-        const headers = { ...(options.headers || {}) };
-        headers['X-Target-Host'] = H5_BASE;
-
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 2500);
-
-        try {
-          res = await fetch(requestUrl, {
-            ...options,
-            headers,
-            signal: controller.signal,
-          });
-          clearTimeout(timeoutId);
-        } catch (err) {
-          clearTimeout(timeoutId);
-          console.warn(`[h5Fetch] CF proxy ${activeProxy} failed: ${err.message}. Retrying...`);
-          continue;
-        }
+      try {
+        res = await fetch(requestUrl, {
+          ...options,
+          headers,
+          signal: controller.signal,
+        });
+        clearTimeout(timeoutId);
+      } catch (err) {
+        clearTimeout(timeoutId);
+        console.warn(`[h5Fetch] Proxy ${activeProxy} failed: ${err.message}. Retrying...`);
+        continue;
       }
 
       if (res && res.status === 404) {
@@ -2614,7 +2584,8 @@ async function handleMpdProxy(mpdUrl, signCookie, exp, token, res) {
           const qStd = qParam.replace(/-/g, '+').replace(/_/g, '/');
           const padding = (4 - (qStd.length % 4)) % 4;
           const qDecoded = Buffer.from(qStd + '='.repeat(padding), 'base64').toString('utf-8');
-          const qData = JSON.parse(qDecoded);
+          const qSanitized = qDecoded.replace(/\\u0026/g, '&').replace(/\\&/g, '&');
+          const qData = JSON.parse(qSanitized);
           if (qData.url) {
             console.log('[MPD Proxy] Detected h5-api wrapper. Resolving real CDN URL:', qData.url.substring(0, 100));
             resolvedMpdUrl = qData.url;

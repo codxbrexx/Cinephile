@@ -1026,7 +1026,42 @@ export default function VideoJsPlayer({
 
   const handleLoadedMetadata = () => {
     if (videoRef.current) {
-      setDuration(videoRef.current.duration);
+      const video = videoRef.current;
+      setDuration(video.duration);
+
+      // Native HTML5 AudioTrack switching for mobile (Safari/iOS)
+      if (isMobileDevice && video.audioTracks) {
+        try {
+          const nativeTracks = video.audioTracks;
+          if (nativeTracks.length > 1) {
+            let bestIdx = 0;
+            let bestScore = 99;
+
+            const scoreNativeTrack = (t) => {
+              const label = (t.label || '').toLowerCase();
+              if (/stereo|2ch|2\.0|aac/.test(label)) return 1;
+              if (/5\.1|6ch|surround|dolby|atmos|dts|ac-3|ac3|eac3|e-ac-3/.test(label)) return 10;
+              return 5; // default
+            };
+
+            for (let i = 0; i < nativeTracks.length; i++) {
+              const score = scoreNativeTrack(nativeTracks[i]);
+              if (score < bestScore) {
+                bestScore = score;
+                bestIdx = i;
+              }
+            }
+
+            // Enable selected track, disable others
+            for (let i = 0; i < nativeTracks.length; i++) {
+              nativeTracks[i].enabled = (i === bestIdx);
+            }
+            console.log('[VideoJsPlayer] Native mobile: switched audioTrack to:', nativeTracks[bestIdx].label);
+          }
+        } catch (err) {
+          console.warn('[VideoJsPlayer] Could not switch native audio tracks:', err);
+        }
+      }
     }
     // Restore quality change resume parameters
     if (resumeTimeRef.current > 0) {

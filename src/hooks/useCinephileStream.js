@@ -1011,6 +1011,10 @@ export function useCinephileStream({
               Number(r.se) === se &&
               (Number(r.ep) === ep || Number(r.episode) === ep)
             );
+            // Fallback: if no matches found but resources exist, fall back to first resource (e.g. for se:0 ep:0 TV packs)
+            if (filteredResources.length === 0 && resources.length > 0) {
+              filteredResources = [resources[0]];
+            }
           }
           fallbackParsed = await resolveResourcesWithClientExtraction(filteredResources);
         } catch (err) {
