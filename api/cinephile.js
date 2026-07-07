@@ -821,7 +821,11 @@ async function h5Fetch(path, options = {}) {
   if (!forceProxy) {
     try {
       const fetchOpts = { ...options };
-      // Truly direct fetch from the server's main IP (bypass proxyDispatcher for h5-api speed)
+      // On Vercel production, direct cloud IP is blocked by Aoneroom (406), so we MUST route through residential SOCKS proxies.
+      // Locally, we bypass proxyDispatcher for sub-second speed since our residential IP is not blocked.
+      if (process.env.VERCEL && proxyDispatcher) {
+        fetchOpts.dispatcher = proxyDispatcher;
+      }
       
       // Use a strict 3.0s timeout for the direct attempt to avoid hanging
       fetchOpts.signal = AbortSignal.timeout(3000);
