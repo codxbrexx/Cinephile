@@ -2584,11 +2584,15 @@ async function handleMpdProxy(mpdUrl, signCookie, exp, token, res) {
           const qStd = qParam.replace(/-/g, '+').replace(/_/g, '/');
           const padding = (4 - (qStd.length % 4)) % 4;
           const qDecoded = Buffer.from(qStd + '='.repeat(padding), 'base64').toString('utf-8');
-          const qSanitized = qDecoded.replace(/\\u0026/g, '&').replace(/\\&/g, '&');
+          const qSanitized = qDecoded
+            .replace(/\\u0026/gi, '&')
+            .replace(/\\&/g, '&')
+            .replace(/\\u002/gi, '&') // handle truncated unicode
+            .replace(/\\/g, '');      // strip all remaining backslashes to avoid JSON parse crashes
           const qData = JSON.parse(qSanitized);
           if (qData.url) {
             console.log('[MPD Proxy] Detected h5-api wrapper. Resolving real CDN URL:', qData.url.substring(0, 100));
-            resolvedMpdUrl = qData.url;
+            resolvedMpdUrl = qData.url.replace(/xu0026/gi, '&').replace(/\\u0026/g, '&').replace(/&amp;/g, '&');
           }
         }
       }
