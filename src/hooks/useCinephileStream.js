@@ -1,4 +1,4 @@
-2/**
+/**
  * useCinephileStream.js
  *
  * Custom hook that resolves stream URLs + all quality options + subtitles
