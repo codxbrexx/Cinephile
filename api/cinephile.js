@@ -1293,56 +1293,38 @@ async function handleSearch(q, type) {
   const cachedData = await cacheGet(cacheKey);
   if (cachedData) return cachedData;
 
-  // type: 'movie' → subjectType 1, 'tv' → 2
   const subjectType = type === 'tv' ? 2 : 1;
 
-  // ── Query Optimization to Prevent Rate Limits ──
-  const titleCaseQ = q.replace(/\b\w/g, l => l.toUpperCase());
-  const queries = [titleCaseQ];
-  const dubQueries = [];
+  // ── Single Query Optimization to Prevent Rate Limits ──
+  const cleanQ = q.trim();
+  const queries = [cleanQ];
 
-  const lowerQ = q.toLowerCase();
-  const hasLangTerm = lowerQ.includes('hindi') || lowerQ.includes('dub') || lowerQ.includes('tamil') || lowerQ.includes('telugu') || lowerQ.includes('english') || lowerQ.includes('multi');
-
-  // Only run fallback/variation queries if query length is >= 3
-  if (q.length >= 3) {
-    if (titleCaseQ !== q) {
-      queries.push(q);
+  // Acronym helper (e.g. S.W.A.T.) - only checked if the query matches the pattern
+  const KNOWN_ACRONYMS = new Set(['swat', 'ai', 'et', 'gi', 'og', 'cia', 'fbi', 'usa', 'mcu']);
+  const words = cleanQ.split(/\s+/);
+  let hasAcronym = false;
+  const dottedWords = words.map(word => {
+    const cleanWord = word.replace(/[^a-zA-Z]/g, '');
+    const isAcronym = KNOWN_ACRONYMS.has(cleanWord.toLowerCase()) ||
+      /^[b-df-hj-np-tv-xz]{2,4}$/i.test(cleanWord);
+    if (isAcronym) {
+      hasAcronym = true;
+      const dotted = cleanWord.split('').join('.');
+      return word.replace(cleanWord, dotted);
     }
+    return word;
+  });
 
-    // Only look for dubbed versions if query is at least 4 characters
-    if (!hasLangTerm && q.length >= 4) {
-      dubQueries.push(`${titleCaseQ} Hindi`);
-    }
-
-    // Process acronyms (dotted queries like S.W.A.T.) only if it is a matching pattern
-    const KNOWN_ACRONYMS = new Set(['swat', 'ai', 'et', 'gi', 'og', 'cia', 'fbi', 'usa', 'mcu']);
-    const words = q.trim().split(/\s+/);
-    let hasAcronym = false;
-    const dottedWords = words.map(word => {
-      const cleanWord = word.replace(/[^a-zA-Z]/g, '');
-      const isAcronym = KNOWN_ACRONYMS.has(cleanWord.toLowerCase()) ||
-        /^[b-df-hj-np-tv-xz]{2,4}$/i.test(cleanWord);
-      if (isAcronym) {
-        hasAcronym = true;
-        const dotted = cleanWord.split('').join('.');
-        return word.replace(cleanWord, dotted);
-      }
-      return word;
-    });
-
-    if (hasAcronym) {
-      const acronymQuery = dottedWords.join(' ');
-      if (!queries.includes(acronymQuery)) {
-        queries.push(acronymQuery);
-      }
+  if (hasAcronym) {
+    const acronymQuery = dottedWords.join(' ');
+    if (acronymQuery.toLowerCase() !== cleanQ.toLowerCase()) {
+      queries.push(acronymQuery);
     }
   }
 
-  // Fetch page 1 in parallel for all query variations and catch errors to avoid rate limiting
-  const allQueries = [...queries, ...dubQueries];
+  // Fetch page 1
   const results = await Promise.all(
-    allQueries.map(async (queryText) => {
+    queries.map(async (queryText) => {
       try {
         if (process.env.VERCEL_SEARCH_PROXY && !process.env.VERCEL) {
           const proxyUrl = `${getVercelProxyUrl()}?action=search&q=${encodeURIComponent(queryText)}&type=${encodeURIComponent(type)}`;
@@ -1364,23 +1346,19 @@ async function handleSearch(q, type) {
               hasResource: r.hasResource
             }));
           }
-          console.warn(`[handleSearch] Vercel search proxy returned status ${res.status}. Falling back to H5 search...`);
         }
         return await h5Search(queryText, 1, 20, subjectType);
       } catch (err) {
-        console.error(`[handleSearch] Search failed for query "${queryText}" page 1:`, err);
+        console.error(`[handleSearch] Search failed for query "${queryText}":`, err);
         return [];
       }
     })
   );
 
-  // Merge and de-duplicate by subjectId
   const seenIds = new Set();
-  const mainItems = [];
+  const mergedItems = [];
 
-  // Process main queries first
-  for (let i = 0; i < queries.length; i++) {
-    const items = results[i];
+  for (const items of results) {
     if (!items) continue;
     for (const item of items) {
       if (item && item.subjectId && !seenIds.has(item.subjectId)) {
@@ -1391,7 +1369,7 @@ async function handleSearch(q, type) {
         if (isMarathi || isDeoolBand || isWorldCup) continue;
 
         seenIds.add(item.subjectId);
-        mainItems.push({
+        mergedItems.push({
           subjectId: item.subjectId,
           title: item.title,
           slug: item.detailPath ?? null,
@@ -1406,34 +1384,6 @@ async function handleSearch(q, type) {
     }
   }
 
-  // Process dubbed queries, keeping only items that match a main item's title
-  const dubItems = [];
-  for (let i = queries.length; i < results.length; i++) {
-    const items = results[i];
-    if (!items) continue;
-    for (const item of items) {
-      if (item && item.subjectId && !seenIds.has(item.subjectId)) {
-        // Only keep if the title matches one of the main items
-        const isMatch = mainItems.some(mainItem => titlesMatch(mainItem.title, item.title));
-        if (isMatch) {
-          seenIds.add(item.subjectId);
-          dubItems.push({
-            subjectId: item.subjectId,
-            title: item.title,
-            slug: item.detailPath ?? null,
-            year: item.releaseDate?.slice(0, 4),
-            cover: item.cover?.url,
-            imdb: item.imdbRatingValue,
-            hasResource: item.hasResource,
-            directUrl: null,
-            resourceId: null,
-          });
-        }
-      }
-    }
-  }
-
-  const mergedItems = [...mainItems, ...dubItems];
   await cacheSet(cacheKey, mergedItems, CACHE_TTL_SEARCH);
   return mergedItems;
 }
