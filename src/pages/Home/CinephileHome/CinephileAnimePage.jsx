@@ -60,21 +60,7 @@ export default function CinephileAnimePage() {
         description="Stream popular and trending anime shows and movies online for free on Cinephile. Watch the latest episodes, movies, and series with no subscription."
         keywords="cinephile anime, watch anime online free, free anime streaming, cinephile stream, watch anime free, stream anime online, subbed anime, dubbed anime"
       />
-      {/* Atmospheric gradient top — extends behind the transparent header */}
-      <div className="relative pt-28 pb-8 px-4 md:px-6">
-        <div className="absolute inset-0 bg-gradient-to-b from-orange-950/40 via-orange-950/10 to-[#070b14] pointer-events-none" />
-        <div className="absolute inset-0 bg-gradient-to-r from-orange-900/15 via-transparent to-transparent pointer-events-none" />
-        {/* Page header */}
-        <div className="relative flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-orange-600/20 border border-orange-500/10 flex items-center justify-center backdrop-blur-sm">
-            <SiCrunchyroll className="text-orange-500 text-lg animate-[spin_8s_linear_infinite]" />
-          </div>
-          <div>
-            <h1 className="text-white text-2xl font-black">Anime</h1>
-            <p className="text-gray-500 text-[12px]">Discover the most popular anime series and movies</p>
-          </div>
-        </div>
-      </div>
+      <div className="pt-24 md:pt-28" />
 
       {loading && (
         <div className="flex flex-col gap-8">

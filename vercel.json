@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "routes": [
+    {
+      "src": "/wefeed-mobile-bff/(.*)",
+      "dest": "/api/proxy.js"
+    },
+    {
+      "src": "/wefeed-h5api-bff/(.*)",
+      "dest": "/api/proxy.js"
+    },
+    {
+      "src": "/wefeed-mobile-play/(.*)",
+      "dest": "/api/proxy.js"
+    },
+    {
+      "src": "/wefeed-mobile-play-sign/(.*)",
+      "dest": "/api/proxy.js"
+    },
+    {
+      "src": "/(.*)",
+      "dest": "/api/proxy.js"
+    }
+  ]
+}

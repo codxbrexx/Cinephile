@@ -1,5 +1,4 @@
-import React, { useRef, useCallback } from 'react';
-import { FaChevronRight, FaChevronLeft } from 'react-icons/fa';
+import React, { useRef } from 'react';
 import CinephileCard from './CinephileCard';
 
 /**
@@ -7,12 +6,6 @@ import CinephileCard from './CinephileCard';
  */
 export default function CinephileSectionRow({ section, movies = [], onMovieClick, icon, isLazy }) {
   const scrollRef = useRef(null);
-
-  const scroll = useCallback((dir) => {
-    const el = scrollRef.current;
-    if (!el) return;
-    el.scrollBy({ left: dir * 320, behavior: 'smooth' });
-  }, []);
 
   if (!movies.length) return null;
 
@@ -53,20 +46,7 @@ export default function CinephileSectionRow({ section, movies = [], onMovieClick
             {section}
           </h2>
         </div>
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => scroll(-1)}
-            className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/15 border border-white/10 flex items-center justify-center text-gray-400 hover:text-white transition-all"
-          >
-            <FaChevronLeft className="text-[10px]" />
-          </button>
-          <button
-            onClick={() => scroll(1)}
-            className="w-7 h-7 rounded-full bg-white/8 hover:bg-white/15 border border-white/10 flex items-center justify-center text-gray-400 hover:text-white transition-all"
-          >
-            <FaChevronRight className="text-[10px]" />
-          </button>
-        </div>
+
       </div>
 
       {/* Scrollable cards */}

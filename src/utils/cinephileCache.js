@@ -23,7 +23,12 @@ export async function fetchWithCache(url, cacheType = 'session', ttlMs = 10 * 60
     const cached = storage.getItem(cacheKey);
     if (cached) {
       const { data, timestamp } = JSON.parse(cached);
-      if (Date.now() - timestamp < ttlMs) {
+      
+      // Invalidate stale detail cache missing detailPath
+      const result = data?.data ?? data;
+      if (result && result.subjectId && !result.detailPath) {
+        // Stale detail data, force network request by bypassing cache
+      } else if (Date.now() - timestamp < ttlMs) {
         return data;
       }
     }

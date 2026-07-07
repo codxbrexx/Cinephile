@@ -13,46 +13,41 @@ import { join, dirname } from 'path';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
+// Disable strict TLS check globally for local dev proxying
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+
 // Load environment variables from .env file
-function loadEnv() {
-  const envPath = join(__dirname, '.env');
-  if (existsSync(envPath)) {
-    // Clear previously parsed dynamic proxy variables to prevent stale values
-    delete process.env.CF_PROXIES;
-    delete process.env.CF_PROXY;
-    delete process.env.VERCEL_SEARCH_PROXY;
-
-    const envContent = readFileSync(envPath, 'utf8');
-    envContent.split(/\r?\n/).forEach(line => {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) return;
-      const firstEquals = trimmed.indexOf('=');
-      if (firstEquals === -1) return;
-      const key = trimmed.slice(0, firstEquals).trim();
-      let val = trimmed.slice(firstEquals + 1).trim();
-      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-        val = val.slice(1, -1);
-      }
-      process.env[key] = val;
-    });
-  }
+const envPath = join(__dirname, '.env');
+if (existsSync(envPath)) {
+  const envContent = readFileSync(envPath, 'utf8');
+  envContent.split(/\r?\n/).forEach(line => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) return;
+    const firstEquals = trimmed.indexOf('=');
+    if (firstEquals === -1) return;
+    const key = trimmed.slice(0, firstEquals).trim();
+    let val = trimmed.slice(firstEquals + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    process.env[key] = val;
+  });
 }
-
-// Initial load
-loadEnv();
 
 let cachedHandler = null;
 
-// Dynamically import the api handler (bypassing cache in development for hot-reloading)
+// Dynamically import the api handler (cached in memory)
 async function loadHandler() {
-  const { default: handler } = await import(`./api/cinephile.js?t=${Date.now()}`);
-  return handler;
+  if (!cachedHandler) {
+    const { default: handler } = await import(`./api/cinephile.js`);
+    cachedHandler = handler;
+  }
+  return cachedHandler;
 }
 
 const PORT = process.env.PORT || 3000;
 
 createServer(async (req, res) => {
-  loadEnv(); // Reload on every request
   const url = new URL(req.url, `http://localhost:${PORT}`);
 
   if (!url.pathname.startsWith('/api/')) {

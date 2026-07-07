@@ -62,16 +62,13 @@ const VideoPlayer = ({ tvId, title, year, season = 1, episode = 1, defaultLang =
   });
 
   // Sync state if activeLang falls back or gets set by hook.
-  // BUG #3 FIX: Only depend on [activeLang], NOT [activeLang, selectedLang].
-  // The old deps caused a loop: hook resolves activeLang → setSelectedLang →
-  // re-render with new targetLang prop → hook effect re-fires → full stream
-  // re-fetch (search + playinfo + resources) for no reason.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // We only sync when loading is finished to prevent circular trigger loops
+  // during active language changes.
   useEffect(() => {
-    if (activeLang && activeLang !== selectedLang) {
+    if (!loading && activeLang && activeLang !== selectedLang) {
       setSelectedLang(activeLang);
     }
-  }, [activeLang]); // intentionally omit selectedLang to break the re-render cycle
+  }, [activeLang, selectedLang, loading]);
 
   const handleLangChange = (langCode) => {
     setSelectedLang(langCode);

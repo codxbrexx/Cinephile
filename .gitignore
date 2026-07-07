@@ -37,3 +37,8 @@ testing/
 main-api/
 .vite/
 brain/
+data.txt
+moviebox-api/
+scratch/
+oracle-deploy/
+api/proxy.js

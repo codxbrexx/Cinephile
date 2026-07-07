@@ -14,6 +14,73 @@
  */
 
 import crypto from 'node:crypto';
+import Redis from 'ioredis';
+import fs from 'node:fs';
+import path from 'node:path';
+
+// Disable TLS reject unauthorized globally to allow proxying third-party streams with invalid certs
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+
+// # [COMPLETED] Pillar 2: Redis High-Performance Cache / In-Memory Fallback Adapter
+const inMemoryCacheMap = new Map();
+let redisClient = null;
+
+if (process.env.REDIS_URL) {
+  try {
+    redisClient = new Redis(process.env.REDIS_URL, {
+      maxRetriesPerRequest: 1,
+      connectTimeout: 2500, // 2.5s connection timeout
+    });
+    redisClient.on('error', (err) => {
+      console.warn('[Redis Cache] Error:', err.message);
+    });
+    console.log('[Redis Cache] Client initialized for REDIS_URL.');
+  } catch (err) {
+    console.error('[Redis Cache] Initialization failed:', err.message);
+  }
+}
+
+async function cacheGet(key) {
+  if (redisClient && redisClient.status === 'ready') {
+    try {
+      const val = await redisClient.get(key);
+      if (val) {
+        return JSON.parse(val);
+      }
+    } catch (err) {
+      console.warn(`[Redis Cache] Get failed for key "${key}":`, err.message);
+    }
+  }
+
+  // Fallback to in-memory cache
+  const cached = inMemoryCacheMap.get(key);
+  if (cached) {
+    if (Date.now() - cached.time < cached.ttl) {
+      return cached.data;
+    }
+    inMemoryCacheMap.delete(key);
+  }
+  return null;
+}
+
+async function cacheSet(key, value, ttlMs) {
+  if (redisClient && redisClient.status === 'ready') {
+    try {
+      const seconds = Math.ceil(ttlMs / 1000);
+      await redisClient.set(key, JSON.stringify(value), 'EX', seconds);
+      return;
+    } catch (err) {
+      console.warn(`[Redis Cache] Set failed for key "${key}":`, err.message);
+    }
+  }
+
+  // Fallback to in-memory cache
+  inMemoryCacheMap.set(key, {
+    data: value,
+    time: Date.now(),
+    ttl: ttlMs
+  });
+}
 
 // ─── Security Signature & Rate Limiting constants/helpers ─────────────────────
 const STREAM_SIGN_SECRET = process.env.STREAM_SIGN_SECRET || 'cinephile_default_secure_stream_signature_secret_key_12345';
@@ -40,36 +107,48 @@ function isRateLimited(ip) {
 
 function generateStreamSignature(action, url, sign, exp) {
   const hmac = crypto.createHmac('sha256', STREAM_SIGN_SECRET);
-  hmac.update(`${action}:${url}:${sign}:${exp}`);
+  // Use only the base URL (strip query params) for consistent HMAC across generation & verification.
+  // The CloudFront sign cookie is signed separately and passed as a dedicated query param.
+  let baseUrl = url;
+  try {
+    const u = new URL(url);
+    baseUrl = `${u.origin}${u.pathname}`;
+  } catch (_) {}
+  const inputStr = `${action}:${baseUrl}:${sign}:${exp}`;
+  hmac.update(inputStr);
   return hmac.digest('hex');
 }
 
 function verifyStreamSignature(action, url, sign, exp, token) {
   if (!exp || !token) {
-    console.warn(`[Security] verifyStreamSignature missing exp or token: exp=${exp}, token=${token}`);
     return false;
   }
   const now = Date.now();
   if (now > Number(exp)) {
-    console.warn(`[Security] Token expired: ${now} > ${exp}`);
     return false;
   }
   let verifyUrl = url || '';
   if (action === 'segment' && url) {
     verifyUrl = url.substring(0, url.lastIndexOf('/') + 1);
   }
-  const expectedToken = generateStreamSignature(action, verifyUrl, sign, exp);
+  // Decode sign cookie from base64 if it was encoded that way (new flow)
+  let signValue = sign || '';
+  if (signValue && !signValue.includes('CloudFront') && !signValue.includes(';')) {
+    // Likely base64-encoded; try to decode
+    try {
+      const decoded = Buffer.from(signValue, 'base64').toString('utf8');
+      if (decoded.includes('CloudFront') || decoded.includes(';') || decoded.length > 10) {
+        signValue = decoded;
+      }
+    } catch (_) {}
+  }
+  const expectedToken = generateStreamSignature(action, verifyUrl, signValue, exp);
   const bufA = Buffer.from(token, 'hex');
   const bufB = Buffer.from(expectedToken, 'hex');
   if (bufA.length !== bufB.length) {
-    console.warn(`[Security] Token buffer length mismatch: ${bufA.length} vs ${bufB.length}`);
     return false;
   }
-  const verified = crypto.timingSafeEqual(bufA, bufB);
-  if (!verified) {
-    console.warn(`[Security] Token mismatch: timingSafeEqual returned false`);
-  }
-  return verified;
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
 // ─── Constants (sourced from cinephile_api v3/constants.py + v3/urls.py) ──────
@@ -80,18 +159,17 @@ const HOST_POOL = [
   'https://api.in' + 'movie' + 'box.com',
   'https://api5.aoneroom.com',
   'https://api4.aoneroom.com',
+  'https://api4sg.aoneroom.com',
+  'https://api6sg.aoneroom.com',
   'https://api.aoneroom.com',
 ];
 
 let activeHostIndex = 0;
-let isServerIpBlocked = false;
 
 // Outgoing request proxies (for bypassing Cloud VM IP blocking on TV/Anime content)
 const CF_PROXIES = process.env.CF_PROXIES
   ? process.env.CF_PROXIES.split(',').map(p => p.trim()).filter(Boolean)
   : (process.env.CF_PROXY ? [process.env.CF_PROXY.trim()] : []);
-
-const hasProxy = CF_PROXIES.length > 0;
 
 let currentProxyIndex = CF_PROXIES.length > 0 ? Math.floor(Math.random() * CF_PROXIES.length) : 0;
 function getNextProxy() {
@@ -102,25 +180,220 @@ function getNextProxy() {
 }
 
 const PROXY_URL = process.env.PROXY_URL;
-let proxyDispatcher = undefined;
+const WEBSHARE_API_KEY = process.env.WEBSHARE_API_KEY;
 
-if (PROXY_URL) {
+let proxyDispatchers = [];
+let currentDispatcherIndex = 0;
+
+async function fetchLatestWebshareProxies() {
+  if (!WEBSHARE_API_KEY) return null;
   try {
-    const { ProxyAgent } = await import('undici');
-    proxyDispatcher = new ProxyAgent(PROXY_URL);
-    console.log(`[Cinephile Backend] Configured outgoing HTTP proxy agent: ${PROXY_URL}`);
+    console.log('[Cinephile Backend] Webshare API Key found. Fetching fresh proxies...');
+    // 1. Trigger list refresh to rotate IPs if needed
+    try {
+      await fetch('https://proxy.webshare.io/api/v2/proxy/list/refresh/', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Token ${WEBSHARE_API_KEY}`,
+          'Content-Length': '0'
+        },
+        signal: AbortSignal.timeout(8000)
+      });
+      console.log('[Cinephile Backend] Webshare proxy list refresh triggered successfully.');
+    } catch (refreshErr) {
+      console.warn('[Cinephile Backend] Webshare proxy list refresh failed/skipped:', refreshErr.message);
+    }
+
+    // 2. Fetch the fresh list
+    const res = await fetch('https://proxy.webshare.io/api/v2/proxy/list/?mode=direct&page=1&page_size=20', {
+      headers: {
+        'Authorization': `Token ${WEBSHARE_API_KEY}`
+      },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.results && data.results.length > 0) {
+        const fetchedUrls = data.results.map(p => {
+          return `http://${p.username}:${p.password}@${p.proxy_address}:${p.port}`;
+        });
+        console.log(`[Cinephile Backend] Successfully fetched ${fetchedUrls.length} fresh proxies from Webshare API.`);
+        return fetchedUrls;
+      }
+    } else {
+      console.warn(`[Cinephile Backend] Webshare API returned status ${res.status}`);
+    }
   } catch (err) {
-    console.error(`[Cinephile Backend] Failed to initialize ProxyAgent: ${err.message}`);
+    console.error('[Cinephile Backend] Failed to fetch proxies from Webshare API:', err.message);
   }
+  return null;
 }
+
+async function validateProxies() {
+  const { ProxyAgent, Agent } = await import('undici');
+  const { SocksClient } = await import('socks');
+  
+  const createSocksDispatcher = (proxyUrl) => {
+    const parsed = new URL(proxyUrl);
+    const type = parsed.protocol.startsWith('socks5') ? 5 : 4;
+    return new Agent({
+      connect: (opts, callback) => {
+        SocksClient.createConnection({
+          proxy: {
+            host: parsed.hostname,
+            port: parseInt(parsed.port, 10),
+            type: type,
+            userId: parsed.username ? decodeURIComponent(parsed.username) : undefined,
+            password: parsed.password ? decodeURIComponent(parsed.password) : undefined,
+          },
+          command: 'connect',
+          destination: {
+            host: opts.hostname,
+            port: parseInt(opts.port, 10)
+          }
+        }).then(({ socket }) => {
+          callback(null, socket);
+        }).catch(err => {
+          callback(err);
+        });
+      }
+    });
+  };
+
+  const loadProxiesFromDataFile = () => {
+    const dataPath = path.join(process.cwd(), 'data.txt');
+    if (fs.existsSync(dataPath)) {
+      try {
+        const content = fs.readFileSync(dataPath, 'utf8');
+        const list = content.split(/\r?\n/)
+          .map(line => line.trim())
+          .filter(line => line && !line.startsWith('#'));
+        if (list.length > 0) {
+          console.log(`[Cinephile Backend] Loaded ${list.length} static proxies from data.txt`);
+        }
+        return list;
+      } catch (e) {
+        console.warn('[Cinephile Backend] Failed to read data.txt:', e.message);
+      }
+    }
+    return [];
+  };
+
+  // Try fetching dynamically first, fallback to static PROXY_URL and data.txt
+  let urls = [];
+  const fetchedUrls = await fetchLatestWebshareProxies();
+  if (fetchedUrls && fetchedUrls.length > 0) {
+    urls = fetchedUrls;
+  } else {
+    if (PROXY_URL) {
+      urls.push(...PROXY_URL.split(',').map(u => u.trim()).filter(Boolean));
+    }
+    const dataFileUrls = loadProxiesFromDataFile();
+    if (dataFileUrls && dataFileUrls.length > 0) {
+      urls.push(...dataFileUrls);
+    }
+  }
+
+  if (urls.length === 0) {
+    console.warn('[Cinephile Backend] No proxies configured or fetched. Proxying will be disabled.');
+    return;
+  }
+  
+  console.log(`[Cinephile Backend] Starting validation of ${urls.length} residential proxies against Aonerooom API...`);
+  
+  const validDispatchers = [];
+  
+  for (const url of urls) {
+    try {
+      let dispatcher;
+      if (url.startsWith('socks')) {
+        dispatcher = createSocksDispatcher(url);
+      } else {
+        dispatcher = new ProxyAgent(url);
+      }
+      const testPath = '/wefeed-mobile-bff/tab-operating?page=1&tabId=0';
+      const base = 'https://api3.aoneroom.com';
+      const originalUrl = `${base}${testPath}`;
+      
+      const headers = buildSignedHeaders('GET', originalUrl, 'application/json', 'application/json', null, false, '', true);
+      
+      const res = await fetch(originalUrl, {
+        method: 'GET',
+        headers,
+        dispatcher,
+        signal: AbortSignal.timeout(5000), // 5s timeout per proxy test
+      });
+      
+      if (!res.ok) {
+        throw new Error(`HTTP status ${res.status}`);
+      }
+      
+      const text = await res.text();
+      const data = JSON.parse(text);
+      
+      if (data.code === 440 || data.code === 406 || data.code === 403) {
+        throw new Error(`Blocked by Aoneroom (Code ${data.code}: ${data.message})`);
+      }
+      
+      console.log(`[Cinephile Backend] Proxy ${url} is working and unblocked.`);
+      validDispatchers.push(dispatcher);
+    } catch (err) {
+      console.warn(`[Cinephile Backend] Skipping proxy ${url} because it is blocked/invalid: ${err.message}`);
+    }
+  }
+  
+  proxyDispatchers = validDispatchers;
+  console.log(`[Cinephile Backend] Proxy validation complete. Active proxies in rotation: ${proxyDispatchers.length} of ${urls.length}.`);
+}
+
+if (PROXY_URL || WEBSHARE_API_KEY) {
+  // Let the module evaluation finish completely so buildSignedHeaders is defined
+  setTimeout(validateProxies, 1000);
+  // Auto-refresh and re-validate proxy list every 30 minutes in the background
+  setInterval(validateProxies, 30 * 60 * 1000);
+}
+
+// # [COMPLETED] Pillar 1: Sticky Session Proxy Dispatcher Map (Binds guest handshakes & fetches to the same residential IP)
+const tokenProxyMap = new Map();
+
+function getProxyDispatcher(token) {
+  if (proxyDispatchers.length === 0) return undefined;
+  
+  if (!token) {
+    const dispatcher = proxyDispatchers[currentDispatcherIndex];
+    currentDispatcherIndex = (currentDispatcherIndex + 1) % proxyDispatchers.length;
+    return dispatcher;
+  }
+
+  if (tokenProxyMap.has(token)) {
+    return tokenProxyMap.get(token);
+  }
+
+  const dispatcher = proxyDispatchers[currentDispatcherIndex];
+  currentDispatcherIndex = (currentDispatcherIndex + 1) % proxyDispatchers.length;
+  tokenProxyMap.set(token, dispatcher);
+
+  // Auto clean sticky proxy associations after 15 minutes
+  setTimeout(() => tokenProxyMap.delete(token), 15 * 60 * 1000);
+
+  return dispatcher;
+}
+
+Object.defineProperty(globalThis, 'proxyDispatcher', {
+  get() {
+    return getProxyDispatcher(null);
+  },
+  configurable: true
+});
+
 if (CF_PROXIES.length > 0) {
   console.log(`[Cinephile Backend] Configured ${CF_PROXIES.length} Cloudflare/Vercel Worker API proxies:`, CF_PROXIES);
 }
 
 
 // Base64-encoded HMAC-MD5 secret keys (from library source)
-const SECRET_KEY_DEFAULT = '76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O';
-const SECRET_KEY_ALT = 'Xqn2nnO41/L92o1iuXhSLHTbXvY4Z5ZZ62m8mSLA';
+const SECRET_KEY_DEFAULT = process.env.SECRET_KEY_DEFAULT || '76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O';
+const SECRET_KEY_ALT = process.env.SECRET_KEY_ALT || 'Xqn2nnO41/L92o1iuXhSLHTbXvY4Z5ZZ62m8mSLA';
 
 const SEARCH_PATH = '/wefeed-mobile-bff/subject-api/search';
 const RESOURCE_PATH = '/wefeed-mobile-bff/subject-api/resource';
@@ -201,35 +474,76 @@ function generateXTrSignature(method, accept, contentType, url, body = null, use
   return `${ts}|2|${sigB64}`;
 }
 
-// ─── Client-info / UA generator ──────────────────────────────────────────────
-
+// # [COMPLETED] Pillar 4: Token Pool & Hardware Spoofing (Dynamic Client profiles, rotating models & GAID)
 function randomChoice(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 function randomHex(len) { return [...Array(len)].map(() => Math.floor(Math.random() * 16).toString(16)).join(''); }
 
-// Stable cached values to avoid device ID / IP geolocation mismatch rate limits on upstream API
-let cachedClientInfo = null;
-let cachedMobileClientInfo = null;
+// # Android hardware profiles to rotate (spoofs WAF device fingerprints)
+const DEVICE_PROFILES = [
+  { brand: 'google', model: 'Pixel 7 Pro', build: 'TQ2A.230405.003', release: '13' },
+  { brand: 'google', model: 'Pixel 8 Pro', build: 'UD1A.230805.024', release: '14' },
+  { brand: 'samsung', model: 'Galaxy S23 Ultra', build: 'TP1A.220624.014', release: '13' },
+  { brand: 'samsung', model: 'Galaxy S24 Ultra', build: 'UP1A.231005.007', release: '14' },
+  { brand: 'oneplus', model: 'OnePlus 11', build: 'SKQ1.221110.001', release: '13' },
+  { brand: 'oneplus', model: 'OnePlus 12', build: 'UKQ1.230924.001', release: '14' },
+  { brand: 'xiaomi', model: 'Xiaomi 13 Pro', build: 'UKQ1.221022.001', release: '13' },
+  { brand: 'xiaomi', model: 'Xiaomi 14 Ultra', build: 'UQ1A.240105.004', release: '14' }
+];
 
-function generateClientInfo() {
-  if (cachedClientInfo) return cachedClientInfo;
+// Map tokens to their stable generated device profile
+const tokenProfileMap = new Map();
 
+function generateRandomProfile() {
+  const profile = randomChoice(DEVICE_PROFILES);
+  const deviceId = randomHex(32);
+  const gaid = `${randomHex(8)}-${randomHex(4)}-${randomHex(4)}-${randomHex(4)}-${randomHex(12)}`;
+  const userAgent = `com.community.oneroom/50020045 (Linux; U; Android ${profile.release}; en_US; ${profile.model}; Build/${profile.build}; Cronet/135.0.7012.3)`;
+  
+  return {
+    userAgent,
+    deviceId,
+    gaid,
+    brand: profile.brand,
+    model: profile.model,
+    osVersion: profile.release
+  };
+}
+
+// Fallback profiles if token does not have a bound profile
+const defaultWebProfile = {
+  userAgent: 'com.community.oneroom/50020045 (Linux; U; Android 13; en_US; 22101316G; Build/TQ2A.230405.003; Cronet/135.0.7012.3)',
+  deviceId: 'f1e2d3c4b5a69788d9c0e1f2a3b4c5d6',
+  gaid: '',
+  brand: 'browser',
+  model: 'chrome',
+  osVersion: '1.0'
+};
+
+const defaultMobileProfile = {
+  userAgent: 'com.community.oneroom/50020045 (Linux; U; Android 13; en_US; 22101316G; Build/TQ2A.230405.003; Cronet/135.0.7012.3)',
+  deviceId: 'a1b2c3d4e5f67890a1b2c3d4e5f67890',
+  gaid: '00000000-0000-0000-0000-000000000000',
+  brand: 'google',
+  model: 'Pixel 7 Pro',
+  osVersion: '13'
+};
+
+function generateClientInfo(profile) {
+  const p = profile || defaultWebProfile;
   const timezone = 'Asia/Kolkata';
-  const deviceId = 'f1e2d3c4b5a69788d9c0e1f2a3b4c5d6';
 
-  // Web client info (for streaming endpoints)
-  const userAgent = 'com.community.oneroom/50020045 (Linux; U; Android 13; en_US; 22101316G; Build/TQ2A.230405.003; Cronet/135.0.7012.3)';
   const clientInfo = JSON.stringify({
     package_name: 'web',
     version_name: '1.0.0',
     version_code: 1,
     os: 'web',
-    os_version: '1.0',
+    os_version: p.osVersion,
     install_ch: 'web',
-    device_id: deviceId,
+    device_id: p.deviceId,
     install_store: 'web',
-    gaid: '',
-    brand: 'browser',
-    model: 'chrome',
+    gaid: p.gaid || '',
+    brand: p.brand || 'browser',
+    model: p.model || 'chrome',
     system_language: 'en',
     net: 'NETWORK_WIFI',
     region: 'IN', // Stabilize to Indian region to avoid geoblocks on Indian content
@@ -237,29 +551,27 @@ function generateClientInfo() {
     sp_code: '40401',
   });
 
-  cachedClientInfo = { userAgent, clientInfo };
-  return cachedClientInfo;
+  return { userAgent: p.userAgent, clientInfo };
 }
 
-function generateMobileClientInfo() {
-  if (cachedMobileClientInfo) return cachedMobileClientInfo;
-
-  // Android mobile client info (required for tab-operating API)
+function generateMobileClientInfo(profile) {
+  const p = profile || defaultMobileProfile;
   const timezone = 'Asia/Kolkata';
-  const deviceId = 'a1b2c3d4e5f67890a1b2c3d4e5f67890';
-  const userAgent = 'com.community.oneroom/50020045 (Linux; U; Android 13; en_US; 22101316G; Build/TQ2A.230405.003; Cronet/135.0.7012.3)';
+
+  const userAgent = p.userAgent;
+
   const clientInfo = JSON.stringify({
     package_name: 'com.community.oneroom',
     version_name: '5.2.4',
     version_code: 50020045,
     os: 'android',
-    os_version: '13',
+    os_version: p.osVersion,
     install_ch: 'googleplay',
-    device_id: deviceId,
+    device_id: p.deviceId,
     install_store: 'googleplay',
-    gaid: '00000000-0000-0000-0000-000000000000',
-    brand: 'google',
-    model: 'Pixel 7 Pro',
+    gaid: p.gaid,
+    brand: p.brand,
+    model: p.model,
     system_language: 'en',
     net: 'NETWORK_WIFI',
     region: 'IN', // Stabilize to Indian region
@@ -267,8 +579,7 @@ function generateMobileClientInfo() {
     sp_code: '40401',
   });
   
-  cachedMobileClientInfo = { userAgent, clientInfo };
-  return cachedMobileClientInfo;
+  return { userAgent, clientInfo };
 }
 
 const SUBTITLE_USER_AGENT = 'com.community.oneroom/50020045 (Linux; U; Android 13; en_US; 22101316G; Build/TQ2A.230405.003; Cronet/135.0.7012.3)';
@@ -277,7 +588,9 @@ const SUBTITLE_USER_AGENT = 'com.community.oneroom/50020045 (Linux; U; Android 1
 
 function buildSignedHeaders(method, url, accept = 'application/json', contentType = 'application/json', body = null, includePlayMode = false, authToken = null, isMobile = false) {
   const ts = Date.now();
-  const { userAgent, clientInfo } = isMobile ? generateMobileClientInfo() : generateClientInfo();
+  // Lookup the stable dynamic device profile bound to this token (Pillar 4)
+  const profile = authToken ? tokenProfileMap.get(authToken) : null;
+  const { userAgent, clientInfo } = isMobile ? generateMobileClientInfo(profile) : generateClientInfo(profile);
   const headers = {
     'User-Agent': userAgent,
     'Accept': accept,
@@ -292,6 +605,13 @@ function buildSignedHeaders(method, url, accept = 'application/json', contentTyp
   if (includePlayMode) headers['X-Play-Mode'] = '2';
   return headers;
 }
+
+const getVercelProxyUrl = () => {
+  const base = process.env.VERCEL_SEARCH_PROXY;
+  if (!base) return '';
+  if (base.includes('/api/cinephile')) return base;
+  return `${base.replace(/\/$/, '')}/api/cinephile`;
+};
 
 // ─── Host-pool HTTP helper ────────────────────────────────────────────────────
 
@@ -311,20 +631,100 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
     for (const base of orderedHosts) {
       const hostIdx = HOST_POOL.indexOf(base);
       const originalUrl = `${base}${pathAndQuery}`;
-
-      const tryFetch = async (useProxy = false) => {
+      const tryFetch = async (useProxy = false, forceNoProxy = false) => {
         const activeProxy = useProxy ? getNextProxy() : null;
+        const requestUrl = activeProxy ? `${activeProxy.replace(/\/$/, '')}${pathAndQuery}` : originalUrl;
+        const headers = buildSignedHeaders(method, originalUrl, 'application/json', contentType, body, includePlayMode, token, true);
         if (activeProxy) {
-          const isVercelProxy = activeProxy.includes('vercel.app');
-          if (isVercelProxy) {
-            const proxyEndpoint = `${activeProxy.replace(/\/$/, '')}/api/cinephile?action=proxy_client`;
-            const requestHeaders = buildSignedHeaders(method, originalUrl, 'application/json', contentType, body, includePlayMode, token, true);
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), timeout);
+          headers['X-Target-Host'] = base;
+        }
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), forceNoProxy ? 1500 : timeout);
+
+        try {
+          const fetchOpts = {
+            method,
+            headers,
+            body: body ?? undefined,
+            signal: controller.signal,
+          };
+          if (!activeProxy && !forceNoProxy) {
+            const dispatcher = getProxyDispatcher(token);
+            if (dispatcher) {
+              fetchOpts.dispatcher = dispatcher;
+            }
+          }
+
+          const res = await fetch(requestUrl, fetchOpts);
+          clearTimeout(timeoutId);
+
+          if (!RETRY_STATUS_CODES.has(res.status)) {
+            const text = await res.text();
+            let data;
             try {
-              const res = await fetch(proxyEndpoint, {
+              data = JSON.parse(text);
+            } catch (jsonErr) {
+              throw new Error(`HTTP ${res.status} JSON parse failed: ${jsonErr.message}. Content: ${text.slice(0, 500)}`);
+            }
+            if (data.code === 440 || data.code === 406 || data.code === 403) {
+              throw new Error(`API block code ${data.code}: ${data.message}`);
+            }
+            if (data.code === 441) {
+              throw new Error('MOBILE_TOKEN_EXPIRED');
+            }
+            if (data.code !== 0 && data.code !== undefined) {
+              throw new Error(`API error code ${data.code}: ${data.message}`);
+            }
+            if (hostIdx !== -1) {
+              activeHostIndex = hostIdx;
+            }
+            return data.data ?? data;
+          }
+          const errText = await res.text().catch(() => '');
+          throw new Error(`HTTP ${res.status} from ${base}. Content: ${errText.slice(0, 200)}`);
+        } catch (e) {
+          clearTimeout(timeoutId);
+          throw e;
+        }
+      };
+
+      // 1. Try true direct fetch first (completely bypassing SOCKS proxies for maximum speed)
+      // If direct fetches have been failing (e.g. cloud hosting block), skip for 5 mins to avoid 1.5s timeout tax.
+      const shouldTryDirect = !global.directFetchDisabledUntil || Date.now() > global.directFetchDisabledUntil;
+
+      if (shouldTryDirect) {
+        try {
+          return await tryFetch(false, true);
+        } catch (directErr) {
+          if (directErr.message === 'MOBILE_TOKEN_EXPIRED') {
+            throw directErr;
+          }
+          global.directFetchDisabledUntil = Date.now() + 5 * 60 * 1000;
+          console.warn(`[apiRequest] Direct request to ${base} failed: ${directErr.message}. Temporarily disabling direct fetches to bypass timeout delays.`);
+        }
+      }
+
+        // 2. Retry via rotating residential proxy dispatcher (only if we have active proxies)
+        try {
+          if (proxyDispatchers.length > 0) {
+            return await tryFetch(false, false);
+          } else {
+            throw new Error('No active proxy dispatchers configured.');
+          }
+        } catch (socksErr) {
+          if (socksErr.message === 'MOBILE_TOKEN_EXPIRED') {
+            throw socksErr;
+          }
+          console.warn(`[apiRequest] SOCKS proxy request to ${base} failed: ${socksErr.message}. Trying fallbacks...`);
+
+          // Strategy 1: Vercel Proxy Fallback (High Quality, bypassing VM geo-blocks)
+          if (!process.env.VERCEL && process.env.VERCEL_SEARCH_PROXY) {
+            try {
+              const requestHeaders = buildSignedHeaders(method, originalUrl, 'application/json', contentType, body, includePlayMode, token, true);
+              const res = await fetch(`${getVercelProxyUrl()}?action=proxy_client`, {
                 method: 'POST',
-                headers: {
+                headers: { 
                   'Content-Type': 'application/json',
                   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
                 },
@@ -332,9 +732,8 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
                   url: originalUrl,
                   headers: requestHeaders
                 }),
-                signal: controller.signal
+                signal: AbortSignal.timeout(timeout)
               });
-              clearTimeout(timeoutId);
               if (res.ok) {
                 const text = await res.text();
                 let data;
@@ -358,142 +757,29 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
                 return data.data ?? data;
               }
               throw new Error(`Vercel Proxy returned HTTP ${res.status}`);
-            } catch (e) {
-              clearTimeout(timeoutId);
-              throw e;
+            } catch (proxyErr) {
+              if (proxyErr.message === 'MOBILE_TOKEN_EXPIRED') {
+                throw proxyErr;
+              }
+              lastErr = proxyErr;
+              console.warn(`[apiRequest] Vercel proxy request to ${base} failed: ${proxyErr.message}`);
+            }
+          }
+
+          // Strategy 2: Fallback to Cloudflare Worker proxies (if configured and Vercel/SOCKS failed)
+          if (CF_PROXIES.length > 0) {
+            try {
+              return await tryFetch(true);
+            } catch (proxyErr) {
+              if (proxyErr.message === 'MOBILE_TOKEN_EXPIRED') {
+                throw proxyErr;
+              }
+              lastErr = proxyErr;
+              console.warn(`[apiRequest] CF Proxy request to ${base} failed: ${proxyErr.message}`);
             }
           } else {
-            const requestUrl = `${activeProxy.replace(/\/$/, '')}${pathAndQuery}`;
-            const headers = buildSignedHeaders(method, originalUrl, 'application/json', contentType, body, includePlayMode, token, true);
-            headers['X-Target-Host'] = base;
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), timeout);
-            try {
-              const fetchOpts = {
-                method,
-                headers,
-                body: body ?? undefined,
-                signal: controller.signal,
-              };
-              const res = await fetch(requestUrl, fetchOpts);
-              clearTimeout(timeoutId);
-              if (!RETRY_STATUS_CODES.has(res.status)) {
-                const text = await res.text();
-                let data;
-                try {
-                  data = JSON.parse(text);
-                } catch (jsonErr) {
-                  throw new Error(`HTTP ${res.status} JSON parse failed: ${jsonErr.message}. Content: ${text.slice(0, 500)}`);
-                }
-                if (data.code === 440 || data.code === 406 || data.code === 403) {
-                  throw new Error(`API block code ${data.code}: ${data.message}`);
-                }
-                if (data.code === 441) {
-                  throw new Error('MOBILE_TOKEN_EXPIRED');
-                }
-                if (data.code !== 0 && data.code !== undefined) {
-                  throw new Error(`API error code ${data.code}: ${data.message}`);
-                }
-                if (hostIdx !== -1) {
-                  activeHostIndex = hostIdx;
-                }
-                return data.data ?? data;
-              }
-              const errText = await res.text().catch(() => '');
-              throw new Error(`HTTP ${res.status} from ${base}. Content: ${errText.slice(0, 200)}`);
-            } catch (e) {
-              clearTimeout(timeoutId);
-              throw e;
-            }
+            lastErr = lastErr ?? socksErr;
           }
-        } else {
-          const requestUrl = originalUrl;
-          const headers = buildSignedHeaders(method, originalUrl, 'application/json', contentType, body, includePlayMode, token, true);
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), Math.min(3000, timeout));
-          try {
-            const fetchOpts = {
-              method,
-              headers,
-              body: body ?? undefined,
-              signal: controller.signal,
-            };
-            if (proxyDispatcher) {
-              fetchOpts.dispatcher = proxyDispatcher;
-            }
-            const res = await fetch(requestUrl, fetchOpts);
-            clearTimeout(timeoutId);
-            if (!RETRY_STATUS_CODES.has(res.status)) {
-              const text = await res.text();
-              let data;
-              try {
-                data = JSON.parse(text);
-              } catch (jsonErr) {
-                throw new Error(`HTTP ${res.status} JSON parse failed: ${jsonErr.message}. Content: ${text.slice(0, 500)}`);
-              }
-              if (data.code === 440 || data.code === 406 || data.code === 403) {
-                throw new Error(`API block code ${data.code}: ${data.message}`);
-              }
-              if (data.code === 441) {
-                throw new Error('MOBILE_TOKEN_EXPIRED');
-              }
-              if (data.code !== 0 && data.code !== undefined) {
-                throw new Error(`API error code ${data.code}: ${data.message}`);
-              }
-              if (hostIdx !== -1) {
-                activeHostIndex = hostIdx;
-              }
-              return data.data ?? data;
-            }
-            const errText = await res.text().catch(() => '');
-            throw new Error(`HTTP ${res.status} from ${base}. Content: ${errText.slice(0, 200)}`);
-          } catch (e) {
-            clearTimeout(timeoutId);
-            throw e;
-          }
-        }
-      };
-
-      try {
-        if (isServerIpBlocked && hasProxy) {
-          throw new Error('IP is known to be blocked');
-        }
-        // First try direct request
-        return await tryFetch(false);
-      } catch (directErr) {
-        if (directErr.message === 'MOBILE_TOKEN_EXPIRED') {
-          throw directErr;
-        }
-        if (hasProxy) {
-          isServerIpBlocked = true;
-          console.warn(`[apiRequest] Direct request failed (${directErr.message}). Bypassing direct requests globally for speed.`);
-        }
-        console.warn(`[apiRequest] Direct request to ${base} failed: ${directErr.message}. Trying via proxy...`);
-
-        // Strategy 2: Fallback to Cloudflare Worker proxies (if configured)
-        if (CF_PROXIES.length > 0) {
-          try {
-            return await tryFetch(true);
-          } catch (proxyErr) {
-            if (proxyErr.message === 'MOBILE_TOKEN_EXPIRED') {
-              throw proxyErr;
-            }
-            lastErr = proxyErr;
-            console.warn(`[apiRequest] CF Proxy request to ${base} failed: ${proxyErr.message}`);
-          }
-        } else {
-          lastErr = lastErr ?? directErr;
-        }
-
-        // If we skipped direct fetch initially because we thought it was blocked, but all proxies failed, try direct fetch now!
-        if (directErr.message === 'IP is known to be blocked') {
-          console.warn(`[apiRequest] All proxies failed. Attempting direct request to ${base} as last resort...`);
-          try {
-            return await tryFetch(false);
-          } catch (retryDirectErr) {
-            lastErr = retryDirectErr;
-          }
-        }
       }
     }
     throw lastErr ?? new Error('All hosts exhausted');
@@ -503,11 +789,18 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
   try {
     return await makeRequest(token);
   } catch (err) {
-    if (err.message === 'MOBILE_TOKEN_EXPIRED') {
-      console.warn('[apiRequest] Mobile token expired/invalid, refetching...');
+    if (err.message === 'MOBILE_TOKEN_EXPIRED' || err.message.startsWith('API block code')) {
+      console.warn(`[apiRequest] Mobile token expired or blocked (${err.message}), refetching...`);
       reportMobileTokenFailure(token);
       const newToken = await getOrFetchMobileToken();
-      return await makeRequest(newToken);
+      try {
+        return await makeRequest(newToken);
+      } catch (retryErr) {
+        if (retryErr.message === 'MOBILE_TOKEN_EXPIRED' || retryErr.message.startsWith('API block code')) {
+          reportMobileTokenFailure(newToken);
+        }
+        throw retryErr;
+      }
     }
     throw err;
   }
@@ -524,14 +817,21 @@ async function h5Fetch(path, options = {}) {
   const authHeader = options.headers?.['Authorization'] || options.headers?.['authorization'];
   const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.substring(7) : null;
 
-  // Try direct request first unless forceProxy is true or IP is blocked
-  if (!forceProxy && !(isServerIpBlocked && hasProxy)) {
+  // Try direct request first unless forceProxy is true
+  if (!forceProxy) {
     try {
       const fetchOpts = { ...options };
       if (proxyDispatcher) {
         fetchOpts.dispatcher = proxyDispatcher;
       }
+      
+      // Use a strict 1.8s timeout for the direct/SOCKS attempt to avoid hanging
+      fetchOpts.signal = AbortSignal.timeout(1800);
+
       const res = await fetch(originalUrl, fetchOpts);
+      if (res.status === 404) {
+        return res; // Target host confirmed it's 404, no need to fallback or proxy
+      }
       // HTTP 406 is returned by Aoneroom H5 API when it blocks search requests on VM IPs
       if (res.ok && res.status !== 406) {
         return res;
@@ -539,49 +839,79 @@ async function h5Fetch(path, options = {}) {
       if (res.status === 429 && token) {
         reportTokenFailure(token);
       }
-      if (hasProxy && (res.status === 406 || res.status === 403)) {
-        isServerIpBlocked = true;
-        console.warn('[h5Fetch] Detected 406/403 IP block. Direct requests will be bypassed globally.');
-      }
       console.warn(`[h5Fetch] Direct request to ${originalUrl} returned status ${res.status}. Falling back to proxy...`);
     } catch (err) {
-      if (hasProxy && (err.message.includes('406') || err.message.includes('403'))) {
-        isServerIpBlocked = true;
-        console.warn('[h5Fetch] Detected 406/403 IP block. Direct requests will be bypassed globally.');
-      }
       console.warn(`[h5Fetch] Direct request to ${originalUrl} failed: ${err.message}. Falling back to proxy...`);
     }
   }
 
-  // Fallback to proxy rotation with retries (tries up to 3 proxies)
+  // Fallback to proxy rotation with retries (tries up to maxRetries proxies)
+  const maxRetries = options.maxRetries ?? 3;
   if (CF_PROXIES.length > 0) {
-    const maxTries = Math.min(3, CF_PROXIES.length);
+    const maxTries = Math.min(maxRetries, CF_PROXIES.length);
     for (let attempt = 0; attempt < maxTries; attempt++) {
       const activeProxy = getNextProxy();
       if (!activeProxy) break;
 
-      const requestUrl = `${activeProxy.replace(/\/$/, '')}${path}`;
-      const headers = { ...(options.headers || {}) };
-      headers['X-Target-Host'] = H5_BASE;
+      let res;
+      if (activeProxy.includes('.vercel.app')) {
+        // Vercel serverless functions require POST to action=proxy_client
+        const requestUrl = `${activeProxy.replace(/\/$/, '')}/api/cinephile?action=proxy_client`;
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 3500); // 3.5s timeout for Vercel edge
 
-      const fetchOpts = {
-        ...options,
-        headers,
-      };
-      delete fetchOpts.forceProxy;
+        try {
+          res = await fetch(requestUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+            },
+            body: JSON.stringify({
+              url: originalUrl,
+              headers: options.headers || {}
+            }),
+            signal: controller.signal
+          });
+          clearTimeout(timeoutId);
+        } catch (err) {
+          clearTimeout(timeoutId);
+          console.warn(`[h5Fetch] Vercel proxy ${activeProxy} failed: ${err.message}. Retrying...`);
+          continue;
+        }
+      } else {
+        // Path-based proxying for Cloudflare Workers
+        const requestUrl = `${activeProxy.replace(/\/$/, '')}${path}`;
+        const headers = { ...(options.headers || {}) };
+        headers['X-Target-Host'] = H5_BASE;
 
-      try {
-        const res = await fetch(requestUrl, fetchOpts);
-        if (res.ok && res.status !== 406 && res.status !== 429) {
-          return res;
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 2500);
+
+        try {
+          res = await fetch(requestUrl, {
+            ...options,
+            headers,
+            signal: controller.signal,
+          });
+          clearTimeout(timeoutId);
+        } catch (err) {
+          clearTimeout(timeoutId);
+          console.warn(`[h5Fetch] CF proxy ${activeProxy} failed: ${err.message}. Retrying...`);
+          continue;
         }
-        if (res.status === 429 && token) {
-          reportTokenFailure(token);
-        }
-        console.warn(`[h5Fetch] Proxy ${activeProxy} returned status ${res.status}. Retrying with next proxy...`);
-      } catch (err) {
-        console.warn(`[h5Fetch] Proxy ${activeProxy} failed: ${err.message}. Retrying with next proxy...`);
       }
+
+      if (res && res.status === 404) {
+        return res; // Stop retrying, target host confirmed it's a 404
+      }
+      if (res && res.ok && res.status !== 406 && res.status !== 429) {
+        return res;
+      }
+      if (res && res.status === 429 && token) {
+        reportTokenFailure(token);
+      }
+      console.warn(`[h5Fetch] Proxy ${activeProxy} returned status ${res ? res.status : 'unknown'}. Retrying...`);
     }
   }
 
@@ -602,14 +932,15 @@ let mobileTokenFetchPromise = null;
 async function getOrFetchMobileToken() {
   const now = Date.now();
 
-  // Clean up expired tokens (older than 20 minutes)
+  // Clean up expired tokens (older than 20 minutes) (Pillar 4)
   for (let i = mobileTokenPool.length - 1; i >= 0; i--) {
     if (now - mobileTokenPool[i].createdAt > 20 * 60 * 1000) {
+      tokenProfileMap.delete(mobileTokenPool[i].token);
       mobileTokenPool.splice(i, 1);
     }
   }
 
-  // If we have a token, return a random one
+  // If we have tokens, return a random one for load balancing (Pillar 4)
   if (mobileTokenPool.length >= MOBILE_TOKEN_POOL_SIZE) {
     const luckyObj = mobileTokenPool[Math.floor(Math.random() * mobileTokenPool.length)];
     return luckyObj.token;
@@ -636,10 +967,15 @@ async function getOrFetchMobileToken() {
         const hostIdx = HOST_POOL.indexOf(base);
         const originalUrl = `${base}${pathAndQuery}`;
         
+        // Dynamic profile created for this guest token fetch handshake
+        const tempProfile = generateRandomProfile();
+
+        let usedDispatcher = null;
         const tryFetch = async (useProxy = false) => {
           const activeProxy = useProxy ? getNextProxy() : null;
+          const requestUrl = activeProxy ? `${activeProxy.replace(/\/$/, '')}${pathAndQuery}` : originalUrl;
           const ts = Date.now();
-          const { userAgent, clientInfo } = generateMobileClientInfo();
+          const { userAgent, clientInfo } = generateMobileClientInfo(tempProfile);
           
           const headers = {
             'User-Agent': userAgent,
@@ -654,117 +990,96 @@ async function getOrFetchMobileToken() {
           };
           
           if (activeProxy) {
-            const isVercelProxy = activeProxy.includes('vercel.app');
-            if (isVercelProxy) {
-              const proxyEndpoint = `${activeProxy.replace(/\/$/, '')}/api/cinephile?action=proxy_client`;
-              const controller = new AbortController();
-              const timeoutId = setTimeout(() => controller.abort(), 8000);
-              try {
-                const res = await fetch(proxyEndpoint, {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-                  },
-                  body: JSON.stringify({
-                    url: originalUrl,
-                    headers: headers
-                  }),
-                  signal: controller.signal
-                });
-                clearTimeout(timeoutId);
-                if (res.ok) {
-                  const userHeader = res.headers.get('x-user');
-                  if (!userHeader) {
-                    throw new Error('x-user header missing');
-                  }
-                  const userData = JSON.parse(userHeader);
-                  if (!userData || !userData.token) {
-                    throw new Error('Token missing in x-user header');
-                  }
-                  if (hostIdx !== -1) {
-                    activeHostIndex = hostIdx;
-                  }
-                  return userData.token;
-                }
-                throw new Error(`HTTP ${res.status}`);
-              } catch (e) {
-                clearTimeout(timeoutId);
-                throw e;
-              }
-            } else {
-              const requestUrl = `${activeProxy.replace(/\/$/, '')}${pathAndQuery}`;
-              headers['X-Target-Host'] = base;
-              const controller = new AbortController();
-              const timeoutId = setTimeout(() => controller.abort(), 8000);
-              try {
-                const res = await fetch(requestUrl, {
-                  method: 'GET',
-                  headers,
-                  signal: controller.signal
-                });
-                clearTimeout(timeoutId);
-                if (!RETRY_STATUS_CODES.has(res.status)) {
-                  const userHeader = res.headers.get('x-user');
-                  if (!userHeader) {
-                    throw new Error('x-user header missing');
-                  }
-                  const userData = JSON.parse(userHeader);
-                  if (!userData || !userData.token) {
-                    throw new Error('Token missing in x-user header');
-                  }
-                  if (hostIdx !== -1) {
-                    activeHostIndex = hostIdx;
-                  }
-                  return userData.token;
-                }
-                throw new Error(`HTTP ${res.status}`);
-              } catch (e) {
-                clearTimeout(timeoutId);
-                throw e;
+            headers['X-Target-Host'] = base;
+          }
+
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 8000);
+
+          try {
+            const fetchOpts = {
+               method: 'GET',
+               headers,
+               signal: controller.signal,
+            };
+            if (!activeProxy) {
+              usedDispatcher = getProxyDispatcher(null);
+              if (usedDispatcher) {
+                fetchOpts.dispatcher = usedDispatcher;
               }
             }
-          } else {
-            const requestUrl = originalUrl;
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 3000);
-            try {
-              const res = await fetch(requestUrl, {
-                method: 'GET',
-                headers,
-                signal: controller.signal
-              });
-              clearTimeout(timeoutId);
-              if (!RETRY_STATUS_CODES.has(res.status)) {
-                const userHeader = res.headers.get('x-user');
-                if (!userHeader) {
-                  throw new Error('x-user header missing');
-                }
-                const userData = JSON.parse(userHeader);
-                if (!userData || !userData.token) {
-                  throw new Error('Token missing in x-user header');
-                }
-                if (hostIdx !== -1) {
-                  activeHostIndex = hostIdx;
-                }
-                return userData.token;
+
+            const res = await fetch(requestUrl, fetchOpts);
+            clearTimeout(timeoutId);
+
+            if (!RETRY_STATUS_CODES.has(res.status)) {
+              const userHeader = res.headers.get('x-user');
+              if (!userHeader) {
+                throw new Error('x-user header missing');
               }
-              throw new Error(`HTTP ${res.status}`);
-            } catch (e) {
-              clearTimeout(timeoutId);
-              throw e;
+              const userData = JSON.parse(userHeader);
+              if (!userData || !userData.token) {
+                throw new Error('Token missing in x-user header');
+              }
+              if (hostIdx !== -1) {
+                activeHostIndex = hostIdx;
+              }
+              // Bind token to this specific profile (Pillar 4)
+              tokenProfileMap.set(userData.token, tempProfile);
+              // Bind token to this specific proxy dispatcher for sticky session (Pillar 1)
+              if (usedDispatcher) {
+                tokenProxyMap.set(userData.token, usedDispatcher);
+              }
+              return userData.token;
             }
+            throw new Error(`HTTP ${res.status}`);
+          } catch (e) {
+            clearTimeout(timeoutId);
+            throw e;
           }
         };
 
         try {
           return await tryFetch(false);
         } catch (directErr) {
-          if (hasProxy) {
-            isServerIpBlocked = true;
-            console.warn(`[getOrFetchMobileToken] Direct request failed (${directErr.message}). Switching to proxy bypass globally for speed.`);
+          console.warn(`[getOrFetchMobileToken] Direct request to ${base} failed: ${directErr.message}. Trying via Vercel proxy...`);
+
+           // Strategy 1: Vercel Proxy Fallback
+          if (!process.env.VERCEL && process.env.VERCEL_SEARCH_PROXY) {
+            try {
+              const requestHeaders = buildSignedHeaders('GET', originalUrl, 'application/json', 'application/json', null, true, null, true);
+              const res = await fetch(`${getVercelProxyUrl()}?action=proxy_client`, {
+                method: 'POST',
+                headers: { 
+                  'Content-Type': 'application/json',
+                  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+                },
+                body: JSON.stringify({
+                  url: originalUrl,
+                  headers: requestHeaders
+                }),
+                signal: AbortSignal.timeout(8000)
+              });
+              if (res.ok) {
+                const userHeader = res.headers.get('x-user');
+                if (userHeader) {
+                  const userData = JSON.parse(userHeader);
+                  if (userData && userData.token) {
+                    if (hostIdx !== -1) {
+                      activeHostIndex = hostIdx;
+                    }
+                    // Bind token to this specific profile
+                    tokenProfileMap.set(userData.token, tempProfile);
+                    return userData.token;
+                  }
+                }
+              }
+              throw new Error(`Vercel Proxy returned HTTP ${res.status}`);
+            } catch (vercelErr) {
+              lastErr = vercelErr;
+              console.warn(`[getOrFetchMobileToken] Vercel proxy token fetch failed: ${vercelErr.message}`);
+            }
           }
-          console.warn(`[getOrFetchMobileToken] Direct request to ${base} failed: ${directErr.message}. Trying via proxy...`);
 
           // Strategy 2: CF Proxy Fallback
           if (CF_PROXIES.length > 0) {
@@ -794,6 +1109,10 @@ async function getOrFetchMobileToken() {
 
   const token = await mobileTokenFetchPromise;
   if (token && !mobileTokenPool.some(t => t.token === token)) {
+    // If not already in pool (e.g. from Vercel/CF proxy paths), bind a random profile in that case
+    if (!tokenProfileMap.has(token)) {
+      tokenProfileMap.set(token, generateRandomProfile());
+    }
     mobileTokenPool.push({ token, createdAt: Date.now() });
     console.log(`[Cinephile API] Successfully fetched and added mobile guest token to pool. Size: ${mobileTokenPool.length}`);
   }
@@ -804,6 +1123,7 @@ function reportMobileTokenFailure(token) {
   const idx = mobileTokenPool.findIndex(t => t.token === token);
   if (idx !== -1) {
     console.warn(`[Cinephile API] Removing failed mobile token from pool: ${token.slice(0, 15)}...`);
+    tokenProfileMap.delete(token);
     mobileTokenPool.splice(idx, 1);
   }
 }
@@ -834,8 +1154,7 @@ async function getOrFetchH5Token() {
 
   tokenFetchPromise = (async () => {
     try {
-      const url = `${H5_BASE}${H5_SUGGEST_PATH}`;
-      const res = await fetch(url, {
+      const res = await h5Fetch(H5_SUGGEST_PATH, {
         method: 'POST',
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -920,7 +1239,7 @@ async function h5Search(q, page, perPage, subjectType) {
       headers,
       body: JSON.stringify(bodyObj),
       signal: AbortSignal.timeout(8000),
-      forceProxy: true, // Always force proxy for search to bypass 406 block on VM IP
+      forceProxy: false, // Try direct fetch first for speed, fallback to proxy if blocked (status 406)
     });
 
     if (res.status === 429 || res.status === 406) {
@@ -970,57 +1289,98 @@ async function h5Search(q, page, perPage, subjectType) {
 }
 
 async function handleSearch(q, type) {
-  const cacheKey = `${q}_${type}`;
-  const now = Date.now();
-  if (serverCache.searches[cacheKey] && (now - serverCache.searches[cacheKey].time < CACHE_TTL_SEARCH)) {
-    return serverCache.searches[cacheKey].data;
-  }
+  const cacheKey = `search:${q}:${type}`;
+  const cachedData = await cacheGet(cacheKey);
+  if (cachedData) return cachedData;
 
   // type: 'movie' → subjectType 1, 'tv' → 2
   const subjectType = type === 'tv' ? 2 : 1;
 
-  // Generate alternative query if there are acronyms or bracketed metadata
-  const queries = [q];
-  const cleanQ = q.replace(/\[[^\]]*\]/g, '').replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
-  if (cleanQ && cleanQ.toLowerCase() !== q.toLowerCase()) {
-    queries.push(cleanQ);
-  }
-  const KNOWN_ACRONYMS = new Set(['swat', 'ai', 'et', 'gi', 'og', 'cia', 'fbi', 'usa', 'mcu']);
+  // ── Query Optimization to Prevent Rate Limits ──
+  const titleCaseQ = q.replace(/\b\w/g, l => l.toUpperCase());
+  const queries = [titleCaseQ];
+  const dubQueries = [];
 
-  const words = q.trim().split(/\s+/);
-  let hasAcronym = false;
-  const dottedWords = words.map(word => {
-    const cleanWord = word.replace(/[^a-zA-Z]/g, '');
-    const isAcronym = KNOWN_ACRONYMS.has(cleanWord.toLowerCase()) ||
-      /^[b-df-hj-np-tv-xz]{2,4}$/i.test(cleanWord);
-    if (isAcronym) {
-      hasAcronym = true;
-      const dotted = cleanWord.split('').join('.');
-      return word.replace(cleanWord, dotted);
+  const lowerQ = q.toLowerCase();
+  const hasLangTerm = lowerQ.includes('hindi') || lowerQ.includes('dub') || lowerQ.includes('tamil') || lowerQ.includes('telugu') || lowerQ.includes('english') || lowerQ.includes('multi');
+
+  // Only run fallback/variation queries if query length is >= 3
+  if (q.length >= 3) {
+    if (titleCaseQ !== q) {
+      queries.push(q);
     }
-    return word;
-  });
 
-  if (hasAcronym) {
-    queries.push(dottedWords.join(' '));
-  }
+    // Only look for dubbed versions if query is at least 4 characters
+    if (!hasLangTerm && q.length >= 4) {
+      dubQueries.push(`${titleCaseQ} Hindi`);
+    }
 
-  // Fetch page 1 sequentially for all query variations and catch errors to avoid rate limiting
-  const results = [];
-  for (const queryText of queries) {
-    try {
-      const items = await h5Search(queryText, 1, 20, subjectType);
-      results.push(items);
-    } catch (err) {
-      console.error(`[handleSearch] H5 search failed for query "${queryText}" page 1:`, err);
+    // Process acronyms (dotted queries like S.W.A.T.) only if it is a matching pattern
+    const KNOWN_ACRONYMS = new Set(['swat', 'ai', 'et', 'gi', 'og', 'cia', 'fbi', 'usa', 'mcu']);
+    const words = q.trim().split(/\s+/);
+    let hasAcronym = false;
+    const dottedWords = words.map(word => {
+      const cleanWord = word.replace(/[^a-zA-Z]/g, '');
+      const isAcronym = KNOWN_ACRONYMS.has(cleanWord.toLowerCase()) ||
+        /^[b-df-hj-np-tv-xz]{2,4}$/i.test(cleanWord);
+      if (isAcronym) {
+        hasAcronym = true;
+        const dotted = cleanWord.split('').join('.');
+        return word.replace(cleanWord, dotted);
+      }
+      return word;
+    });
+
+    if (hasAcronym) {
+      const acronymQuery = dottedWords.join(' ');
+      if (!queries.includes(acronymQuery)) {
+        queries.push(acronymQuery);
+      }
     }
   }
+
+  // Fetch page 1 in parallel for all query variations and catch errors to avoid rate limiting
+  const allQueries = [...queries, ...dubQueries];
+  const results = await Promise.all(
+    allQueries.map(async (queryText) => {
+      try {
+        if (process.env.VERCEL_SEARCH_PROXY && !process.env.VERCEL) {
+          const proxyUrl = `${getVercelProxyUrl()}?action=search&q=${encodeURIComponent(queryText)}&type=${encodeURIComponent(type)}`;
+          const res = await fetch(proxyUrl, {
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            },
+            signal: AbortSignal.timeout(6000),
+          });
+          if (res.ok) {
+            const json = await res.json();
+            return (json.data || []).map(r => ({
+              subjectId: r.subjectId,
+              title: r.title,
+              detailPath: r.slug,
+              releaseDate: r.year ? `${r.year}-01-01` : null,
+              cover: { url: r.cover },
+              imdbRatingValue: r.imdb,
+              hasResource: r.hasResource
+            }));
+          }
+          console.warn(`[handleSearch] Vercel search proxy returned status ${res.status}. Falling back to H5 search...`);
+        }
+        return await h5Search(queryText, 1, 20, subjectType);
+      } catch (err) {
+        console.error(`[handleSearch] Search failed for query "${queryText}" page 1:`, err);
+        return [];
+      }
+    })
+  );
 
   // Merge and de-duplicate by subjectId
   const seenIds = new Set();
-  const mergedItems = [];
+  const mainItems = [];
 
-  for (const items of results) {
+  // Process main queries first
+  for (let i = 0; i < queries.length; i++) {
+    const items = results[i];
     if (!items) continue;
     for (const item of items) {
       if (item && item.subjectId && !seenIds.has(item.subjectId)) {
@@ -1031,7 +1391,7 @@ async function handleSearch(q, type) {
         if (isMarathi || isDeoolBand || isWorldCup) continue;
 
         seenIds.add(item.subjectId);
-        mergedItems.push({
+        mainItems.push({
           subjectId: item.subjectId,
           title: item.title,
           slug: item.detailPath ?? null,
@@ -1046,64 +1406,45 @@ async function handleSearch(q, type) {
     }
   }
 
-  serverCache.searches[cacheKey] = { data: mergedItems, time: now };
+  // Process dubbed queries, keeping only items that match a main item's title
+  const dubItems = [];
+  for (let i = queries.length; i < results.length; i++) {
+    const items = results[i];
+    if (!items) continue;
+    for (const item of items) {
+      if (item && item.subjectId && !seenIds.has(item.subjectId)) {
+        // Only keep if the title matches one of the main items
+        const isMatch = mainItems.some(mainItem => titlesMatch(mainItem.title, item.title));
+        if (isMatch) {
+          seenIds.add(item.subjectId);
+          dubItems.push({
+            subjectId: item.subjectId,
+            title: item.title,
+            slug: item.detailPath ?? null,
+            year: item.releaseDate?.slice(0, 4),
+            cover: item.cover?.url,
+            imdb: item.imdbRatingValue,
+            hasResource: item.hasResource,
+            directUrl: null,
+            resourceId: null,
+          });
+        }
+      }
+    }
+  }
+
+  const mergedItems = [...mainItems, ...dubItems];
+  await cacheSet(cacheKey, mergedItems, CACHE_TTL_SEARCH);
   return mergedItems;
 }
 
-function flattenResources(list, detailTitle = '') {
-  const flattened = [];
-  if (!Array.isArray(list)) return flattened;
-
-  const mapCaptions = (caps) => (Array.isArray(caps) ? caps : []).map(c => ({
-    lan: c.lan,
-    lanName: c.lanName || c.name || c.lan,
-    url: c.url,
-  }));
-
-  for (const r of list) {
-    if (!r) continue;
-    if (r.resolutionList && Array.isArray(r.resolutionList) && r.resolutionList.length > 0) {
-      for (const sub of r.resolutionList) {
-        if (!sub) continue;
-        flattened.push({
-          resourceId: sub.resourceId || r.resourceId || `res_${Math.random().toString(36).substring(2, 9)}`,
-          resourceLink: sub.resourceLink || sub.downloadUrl || r.downloadUrl,
-          resolution: sub.resolution,
-          codecName: sub.codecName || r.codecName,
-          size: sub.size || r.size || r.totalSize || '',
-          se: sub.se ?? r.se ?? 0,
-          ep: sub.ep ?? r.ep ?? 0,
-          episode: sub.episode ?? r.episode ?? 0,
-          title: sub.title || r.title || detailTitle || '',
-          extCaptions: mapCaptions(sub.extCaptions || sub.subtitles || r.extCaptions || r.subtitles),
-        });
-      }
-    } else {
-      flattened.push({
-        resourceId: r.resourceId || r.id || `res_${Math.random().toString(36).substring(2, 9)}`,
-        resourceLink: r.resourceLink || r.downloadUrl,
-        resolution: r.resolution,
-        codecName: r.codecName,
-        size: r.size || r.totalSize || '',
-        se: r.se ?? 0,
-        ep: r.ep ?? 0,
-        episode: r.episode ?? 0,
-        title: r.title || detailTitle || '',
-        extCaptions: mapCaptions(r.extCaptions || r.subtitles),
-      });
-    }
-  }
-  return flattened;
-}
-
 async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
-  const cacheKey = `${subjectId}_${se}_${ep}`;
-  const now = Date.now();
-  if (serverCache.resources[cacheKey] && (now - serverCache.resources[cacheKey].time < 60 * 60 * 1000)) {
-    return serverCache.resources[cacheKey].data;
-  }
+  const cacheKey = `resources:${subjectId}:${se}:${ep}`;
+  const cachedData = await cacheGet(cacheKey);
+  if (cachedData) return cachedData;
 
   let allItems = [];
+  const isTvShow = (se > 0 || ep > 0);
 
   try {
     const page1 = await apiRequest(RESOURCE_PATH, { params: { subjectId, se, ep, page: 1, perPage: 20 }, includePlayMode: false });
@@ -1173,20 +1514,35 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
     );
   }
 
-  // Fallback to subject-api/get details (which contains resourceDetectors) if RESOURCE_PATH returns nothing for a movie
-  if (allItems.length === 0 && se === 0 && ep === 0) {
+  // Fallback to subject-api/get details (which contains resourceDetectors) if RESOURCE_PATH returns nothing
+  if (allItems.length === 0) {
     try {
-      console.log(`[handleResources] RESOURCE_PATH returned empty for movie subjectId=${subjectId}. Falling back to detail SUBJECT_GET_PATH...`);
-      const detail = await apiRequest(SUBJECT_GET_PATH, { params: { subjectId } });
+      console.log(`[handleResources] RESOURCE_PATH returned empty for subjectId=${subjectId}. Falling back to detail SUBJECT_GET_PATH (se=${se}, ep=${ep})...`);
+      const params = { subjectId };
+      if (se > 0) params.se = se;
+      if (ep > 0) params.ep = ep;
+      const detail = await apiRequest(SUBJECT_GET_PATH, { params });
       if (detail && detail.resourceDetectors && detail.resourceDetectors.length > 0) {
-        allItems = flattenResources(detail.resourceDetectors, detail.title);
+        allItems = detail.resourceDetectors.map(r => ({
+          resourceId: r.resourceId || r.id || `res_${Math.random().toString(36).substring(2, 9)}`,
+          resourceLink: r.downloadUrl || r.resourceLink || '',
+          resolution: r.resolution,
+          codecName: r.codecName,
+          size: r.size || r.totalSize || '',
+          se: r.se ?? se,
+          ep: r.ep ?? ep,
+          episode: r.ep ?? ep,
+          title: r.uploadBy || r.uploadName || r.name || r.title || detail.title || '',
+          extCaptions: (r.subtitles || r.extCaptions || []).map(c => ({
+            lan: c.lan,
+            lanName: c.lanName || c.name || c.lan,
+            url: c.url,
+          })),
+        }));
       }
     } catch (err) {
       console.error('[handleResources] fallback to detail/get resourceDetectors failed:', err);
     }
-  } else {
-    // Flatten main allItems if they came from RESOURCE_PATH
-    allItems = flattenResources(allItems);
   }
 
   const seenIds = new Set();
@@ -1198,19 +1554,54 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
     }
   }
 
-  const list = uniqueItems.map(r => {
+  // Known dead/fake domains that cause DNS ENOTFOUND errors — skip these resources
+  const DEAD_RESOURCE_DOMAINS = ['ailok.pe', 'ailok.net', 'ailok.com'];
+
+  const filteredItems = uniqueItems.filter(r => {
+    const rawLink = r.resourceLink || '';
+    if (!rawLink.startsWith('http')) return false;
+    try {
+      const hostname = new URL(rawLink).hostname.toLowerCase();
+      if (DEAD_RESOURCE_DOMAINS.some(d => hostname === d || hostname.endsWith('.' + d))) {
+        console.warn(`[handleResources] Skipping resource from dead domain: ${hostname}`);
+        return false;
+      }
+    } catch (_) { return false; }
+    return true;
+  });
+
+  const list = filteredItems.map(r => {
+    const rawLink = r.resourceLink || '';
     const exp = Date.now() + 24 * 60 * 60 * 1000;
     const isHevc = (r.codecName || '').toLowerCase().includes('hevc') ||
       (r.codecName || '').toLowerCase().includes('h265') ||
-      (r.resourceLink || '').toLowerCase().includes('/h265/');
+      rawLink.toLowerCase().includes('/h265/');
+
+    // Detect source type for client-side handling
+    let sourceType = 'direct';
+    let sourceEpisodeId = null;
+    if (rawLink.includes('kisskh.co') || rawLink.includes('kisskh.do')) {
+      sourceType = 'kisskh';
+      const m = rawLink.match(/\/\/?(\/?)(\d+)-/);
+      sourceEpisodeId = m ? m[2] : null;
+    } else if (rawLink.includes('fzmovies')) {
+      sourceType = 'fzmovies';
+    }
 
     const actionName = 'video';
-    const token = generateStreamSignature(actionName, r.resourceLink || '', '', exp);
-    const proxyUrl = `/api/cinephile?action=${actionName}&url=${encodeURIComponent(r.resourceLink || '')}&exp=${exp}&token=${token}`;
+    let proxyUrl = rawLink;
+    // Only proxy if it is NOT a direct progressive MP4 (to bypass slow backend chunk streaming)
+    const isDirectMp4 = rawLink.toLowerCase().includes('.mp4');
+    if (!isDirectMp4) {
+      const token = generateStreamSignature(actionName, rawLink, '', exp);
+      proxyUrl = `/api/cinephile?action=${actionName}&url=${encodeURIComponent(rawLink)}&exp=${exp}&token=${token}`;
+    }
 
     return {
       resourceId: r.resourceId,
-      resourceLink: proxyUrl, // Pre-proxied & signed
+      resourceLink: proxyUrl, // Direct for MP4, proxied for HLS/DASH or others
+      sourceType,
+      sourceEpisodeId,
       resolution: r.resolution,
       codecName: r.codecName,
       size: r.size,
@@ -1231,99 +1622,32 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
     };
   });
 
-  serverCache.resources[cacheKey] = { data: list, time: now };
+  await cacheSet(cacheKey, list, CACHE_TTL_RESOURCES);
   return list;
 }
 
-async function extendPlayInfoStreams(rawStreams, baseUrl) {
-  const streams = [];
-  const exp = Date.now() + 24 * 60 * 60 * 1000;
-
-  for (const s of rawStreams) {
-    if (!s) continue;
+function shapePlayInfo(data, baseUrl) {
+  const streams = (data.streams ?? []).filter(s => s.url).map(s => {
     const format = s.format?.toUpperCase();
     const actionName = format === 'DASH' ? 'mpd' : format === 'HLS' ? 'hls' : 'video';
+    const exp = Date.now() + 24 * 60 * 60 * 1000;
+    // Base64-encode sign cookie to avoid semicolon (;) misparse in URL query strings
+    const signCookieEncoded = s.signCookie ? Buffer.from(s.signCookie).toString('base64') : '';
     const token = generateStreamSignature(actionName, s.url || '', s.signCookie ?? '', exp);
     const proxyUrl = `${baseUrl}/api/cinephile?action=${actionName}&url=${encodeURIComponent(s.url || '')}` +
-      (s.signCookie ? `&sign=${encodeURIComponent(s.signCookie)}` : '') +
+      (signCookieEncoded ? `&sign=${encodeURIComponent(signCookieEncoded)}` : '') +
       `&exp=${exp}&token=${token}`;
 
-    streams.push({
+    return {
       id: s.id,
       format: s.format,
-      url: proxyUrl,
+      url: proxyUrl, // Pre-proxied & signed
       resolutions: s.resolutions,
-      signCookie: '',
+      signCookie: '', // Strip so client never sees it
       codecName: s.codecName,
       duration: s.duration,
-    });
-
-    // If HLS master stream, try to parse its sub-playlists and add them as individual streams!
-    if (format === 'HLS' && s.url && (!s.resolutions || s.resolutions.includes(',') || parseInt(s.resolutions, 10) === 0)) {
-      try {
-        const { qs } = parseCloudfrontSignCookie(s.signCookie);
-        let signedUrl = s.url;
-        if (qs) {
-          const sep = s.url.includes('?') ? '&' : '?';
-          signedUrl = `${s.url}${sep}${qs}`;
-        }
-        
-        const manifestRes = await fetch(signedUrl, {
-          headers: {
-            'Referer': 'https://movie-box.co/',
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Accept': '*/*',
-            'Origin': 'https://movie-box.co',
-          },
-          signal: AbortSignal.timeout(4000),
-        });
-        
-        if (manifestRes.ok) {
-          const manifestText = await manifestRes.text();
-          const lines = manifestText.split('\n');
-          const hlsBase = s.url.substring(0, s.url.lastIndexOf('/') + 1);
-          
-          let currentRes = '';
-          for (let i = 0; i < lines.length; i++) {
-            const line = lines[i].trim();
-            if (line.startsWith('#EXT-X-STREAM-INF:')) {
-              const resMatch = line.match(/RESOLUTION=(\d+)x(\d+)/i);
-              if (resMatch && resMatch[2]) {
-                currentRes = resMatch[2]; // height, e.g. "720"
-              }
-            } else if (line && !line.startsWith('#')) {
-              if (currentRes) {
-                const absUrl = /^https?:\/\//i.test(line) ? line : `${hlsBase}${line}`;
-                const subActionName = 'hls';
-                const subToken = generateStreamSignature(subActionName, absUrl, s.signCookie ?? '', exp);
-                const subProxyUrl = `${baseUrl}/api/cinephile?action=${subActionName}&url=${encodeURIComponent(absUrl)}` +
-                  (s.signCookie ? `&sign=${encodeURIComponent(s.signCookie)}` : '') +
-                  `&exp=${exp}&token=${subToken}`;
-                
-                streams.push({
-                  id: `${s.id}_hls_${currentRes}`,
-                  format: 'HLS',
-                  url: subProxyUrl,
-                  resolutions: currentRes,
-                  signCookie: '',
-                  codecName: s.codecName,
-                  duration: s.duration,
-                });
-                currentRes = ''; // Reset
-              }
-            }
-          }
-        }
-      } catch (err) {
-        console.warn(`[extendPlayInfoStreams] Failed to parse sub-playlists for HLS stream ${s.id}:`, err.message);
-      }
-    }
-  }
-  return streams;
-}
-
-async function shapePlayInfo(data, baseUrl) {
-  const streams = await extendPlayInfoStreams(data.streams ?? [], baseUrl);
+    };
+  });
 
   const captions = (data.captions ?? data.extCaptions ?? []).map(c => {
     const subExp = Date.now() + 24 * 60 * 60 * 1000;
@@ -1341,11 +1665,10 @@ async function shapePlayInfo(data, baseUrl) {
 }
 
 function shapeResources(list, baseUrl) {
-  const items = Array.isArray(list) ? list : (list?.list ?? []);
-  const flattened = flattenResources(items);
   const seenIds = new Set();
   const uniqueItems = [];
-  for (const r of flattened) {
+  const items = Array.isArray(list) ? list : (list?.list ?? []);
+  for (const r of items) {
     if (r && r.resourceId && !seenIds.has(r.resourceId)) {
       seenIds.add(r.resourceId);
       uniqueItems.push(r);
@@ -1382,19 +1705,92 @@ function shapeResources(list, baseUrl) {
   });
 }
 
-async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0) {
-  const cacheKey = `${subjectId}_${se}_${ep}`;
-  const now = Date.now();
-  if (serverCache.playinfo[cacheKey] && (now - serverCache.playinfo[cacheKey].time < 60 * 60 * 1000)) {
-    return serverCache.playinfo[cacheKey].data;
+async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0, detailPath = '') {
+  const cacheKey = `playinfo:${subjectId}:${se}:${ep}`;
+  const cachedData = await cacheGet(cacheKey);
+  if (cachedData) return cachedData;
+
+  let data;
+
+  // Clean up language suffixes from slug (e.g. -hindi-uHCZsd1pGO5 -> -uHCZsd1pGO5)
+  // so Aoneroom's H5 API matches the original detail page successfully.
+  let cleanedDetailPath = detailPath;
+  if (detailPath) {
+    cleanedDetailPath = detailPath.replace(/-(hindi|dubbed|tamil|telugu|bengali|malayalam|kannada|english|punjabi|marathi|korean|japanese|spanish|french|german)-(?=[a-zA-Z0-9]+$)/i, '-');
   }
 
-  const data = await apiRequest(PLAY_INFO_PATH, {
-    params: { subjectId, se, ep },
-    includePlayMode: true,
-  });
+  if (cleanedDetailPath) {
+    try {
+      console.log(`[handlePlayInfo] Fetching streams via H5 play API for subjectId=${subjectId}, slug=${cleanedDetailPath}, se=${se}, ep=${ep}`);
+      const qs = new URLSearchParams({
+        subjectId,
+        se: String(se),
+        ep: String(ep),
+        detailPath: cleanedDetailPath
+      }).toString();
+      const playUrlPath = `/wefeed-h5api-bff/subject/play?${qs}`;
+      const res = await h5Fetch(playUrlPath, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          'Referer': `https://netfilm.world/spa/videoPlayPage/movies/${cleanedDetailPath}`,
+          'Accept': 'application/json',
+          'x-client-info': '{"timezone":"Asia/Kolkata"}'
+        },
+        maxRetries: 1, // Only try 1 proxy if direct request fails
+        signal: AbortSignal.timeout(3500), // Short 3.5s timeout to avoid hanging
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.code === 0 && json.data) {
+          data = json.data;
+        } else {
+          console.warn(`[handlePlayInfo] H5 play API returned code ${json.code}: ${json.message}`);
+        }
+      } else {
+        console.warn(`[handlePlayInfo] H5 play API returned status ${res.status}`);
+      }
+    } catch (err) {
+      console.error(`[handlePlayInfo] H5 play API failed:`, err);
+    }
+  }
 
-  const streams = await extendPlayInfoStreams(data.streams ?? [], '');
+  // Fallback to mobile API request if H5 API did not return data
+  if (!data) {
+    console.log(`[handlePlayInfo] Fetching streams via mobile PLAY_INFO_PATH for subjectId=${subjectId}...`);
+    data = await apiRequest(PLAY_INFO_PATH, {
+      params: { subjectId, se, ep },
+      includePlayMode: true,
+    });
+  }
+
+
+  const rawStreams = [];
+  if (data.streams) rawStreams.push(...data.streams);
+  if (data.dash) rawStreams.push(...data.dash);
+  if (data.hls) rawStreams.push(...data.hls);
+
+  const streams = rawStreams.filter(s => s.url).map(s => {
+    const format = s.format?.toUpperCase();
+    const actionName = format === 'DASH' ? 'mpd' : format === 'HLS' ? 'hls' : 'video';
+    const exp = Date.now() + 24 * 60 * 60 * 1000;
+    let proxyUrl = '';
+    // Base64-encode the sign cookie to avoid semicolon (;) misparse in URL query strings
+    const signCookieEncoded = s.signCookie ? Buffer.from(s.signCookie).toString('base64') : '';
+    const token = generateStreamSignature(actionName, s.url, s.signCookie ?? '', exp);
+    proxyUrl = `/api/cinephile?action=${actionName}&url=${encodeURIComponent(s.url)}` +
+      (signCookieEncoded ? `&sign=${encodeURIComponent(signCookieEncoded)}` : '') +
+      `&exp=${exp}&token=${token}`;
+
+    return {
+      id: s.id,
+      format: s.format,
+      url: proxyUrl, // Pre-proxied & signed
+      resolutions: s.resolutions,
+      signCookie: '', // Strip so client never sees it
+      codecName: s.codecName,
+      duration: s.duration,
+    };
+  });
 
   const captions = (data.captions ?? data.extCaptions ?? []).map(c => {
     const subExp = Date.now() + 24 * 60 * 60 * 1000;
@@ -1408,8 +1804,8 @@ async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0) {
     };
   });
 
-  const result = { streams, captions, title: data.title };
-  serverCache.playinfo[cacheKey] = { data: result, time: now };
+  const result = { streams, captions, title: data.title || '' };
+  await cacheSet(cacheKey, result, CACHE_TTL_PLAYINFO);
   return result;
 }
 
@@ -1536,18 +1932,18 @@ const CACHE_TTL_HOME = 60 * 60 * 1000;     // 60 minutes (was 15)
 const CACHE_TTL_TAB = 60 * 60 * 1000;      // 60 minutes (was 15)
 const CACHE_TTL_DETAIL = 48 * 60 * 60 * 1000; // 48 hours (was 24)
 const CACHE_TTL_SEARCH = 60 * 60 * 1000;   // 60 minutes (was 15)
+const CACHE_TTL_PLAYINFO = 2 * 60 * 60 * 1000;  // 2 hours (as per Pillar 2)
+const CACHE_TTL_RESOURCES = 24 * 60 * 60 * 1000; // 24 hours
 
 async function handleHome() {
-  const now = Date.now();
-  if (serverCache.home && (now - serverCache.homeTime < CACHE_TTL_HOME)) {
-    return serverCache.home;
-  }
+  const cacheKey = 'home';
+  const cachedData = await cacheGet(cacheKey);
+  if (cachedData) return cachedData;
   const data = await h5Get(H5_HOME_PATH, { host: 'movie' + 'box.ph' });
   const ops = data.operatingList ?? [];
   const sections = ops.map(processOperatingItem).filter(Boolean);
   const result = { total_sections: sections.length, sections };
-  serverCache.home = result;
-  serverCache.homeTime = now;
+  await cacheSet(cacheKey, result, CACHE_TTL_HOME);
   return result;
 }
 
@@ -1569,11 +1965,9 @@ const TAB_ID_MAP = {
 async function handleTabContent(tabId = '0') {
   // Resolve named tab → numeric ID
   const resolved = TAB_ID_MAP[String(tabId).toLowerCase()] ?? Number(tabId) ?? 0;
-  const now = Date.now();
-  const cacheKey = String(resolved);
-  if (serverCache.tabs[cacheKey] && (now - serverCache.tabs[cacheKey].time < CACHE_TTL_TAB)) {
-    return serverCache.tabs[cacheKey].data;
-  }
+  const cacheKey = `tab:${resolved}`;
+  const cachedData = await cacheGet(cacheKey);
+  if (cachedData) return cachedData;
 
   // tab-operating requires Android mobile client headers
   const qs = new URLSearchParams({ page: 1, tabId: resolved }).toString();
@@ -1582,103 +1976,122 @@ async function handleTabContent(tabId = '0') {
   const contentType = 'application/json';
   const accept = 'application/json';
 
-  // BUG #2 FIX: Call getNextProxy() ONCE for the entire request, not once per host.
-  // Previously getNextProxy() was called inside the for-loop, consuming 1 proxy slot
-  // per host (up to 6 slots per request). Now all host fallbacks share the same proxy.
-  const activeProxy = getNextProxy();
-
-  let lastErr = null;
-  for (const base of HOST_POOL) {
-    const originalUrl = `${base}${pathAndQuery}`;
-    const requestUrl = activeProxy ? `${activeProxy.replace(/\/$/, '')}${pathAndQuery}` : originalUrl;
-    const ts = Date.now();
-    const { userAgent, clientInfo } = generateMobileClientInfo();
-    const headers = {
-      'User-Agent': userAgent,
-      'Accept': accept,
-      'Content-Type': contentType,
-      'Connection': 'keep-alive',
-      'X-Client-Token': generateXClientToken(ts),
-      'x-tr-signature': generateXTrSignature('GET', accept, contentType, originalUrl, body, false, ts),
-      'X-Client-Info': clientInfo,
-      'X-Client-Status': '0',
-    };
-    if (activeProxy) {
-      headers['X-Target-Host'] = base;
-    }
-    try {
-      const fetchOpts = {
-        method: 'GET',
-        headers,
-        signal: AbortSignal.timeout(8000)
+  const tryFetch = async (proxy = null) => {
+    let lastErr = null;
+    for (const base of HOST_POOL) {
+      const originalUrl = `${base}${pathAndQuery}`;
+      const requestUrl = proxy ? `${proxy.replace(/\/$/, '')}${pathAndQuery}` : originalUrl;
+      const ts = Date.now();
+      const { userAgent, clientInfo } = generateMobileClientInfo();
+      const headers = {
+        'User-Agent': userAgent,
+        'Accept': accept,
+        'Content-Type': contentType,
+        'Connection': 'keep-alive',
+        'X-Client-Token': generateXClientToken(ts),
+        'x-tr-signature': generateXTrSignature('GET', accept, contentType, originalUrl, body, false, ts),
+        'X-Client-Info': clientInfo,
+        'X-Client-Status': '0',
       };
-      if (proxyDispatcher && !activeProxy) {
-        fetchOpts.dispatcher = proxyDispatcher;
+      if (proxy) {
+        headers['X-Target-Host'] = base;
       }
-      const res = await fetch(requestUrl, fetchOpts);
-      if (!RETRY_STATUS_CODES.has(res.status)) {
-        const json = await res.json();
-        if (json.code !== 0 && json.code !== undefined) throw new Error(`Tab API code ${json.code}: ${json.message}`);
-        const items = json.data?.items ?? [];
-        const sections = items.map(op => {
-          // Mobile tab-operating uses same structure but slightly different field names
-          if (op.type === 'BANNER') {
-            const bannerItems = (op.banner?.banners ?? []).map(b => ({
-              name: b.subject?.title ?? b.content ?? '',
-              poster_url: b.image?.url ?? b.subject?.cover?.url ?? null,
-              url: b.subject?.detailUrl ?? null,
-              slug: b.deepLink?.split('/detail/')?.pop() ?? null,
-              subjectId: b.subjectId ?? b.subject?.subjectId ?? null,
-              badge: b.subject?.corner ?? null,
-              imdb: b.subject?.imdbRatingValue ?? null,
-              year: b.subject?.releaseDate ? String(b.subject.releaseDate).slice(0, 4) : null,
-              genres: b.subject?.genre ?? [],
-              subjectType: b.subject?.subjectType ?? 1,
-            }));
-            const filteredBannerItems = bannerItems.filter(m => {
-              const nameLower = (m.name ?? '').toLowerCase();
-              const badgeLower = (m.badge ?? '').toLowerCase();
-              const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
-              const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
-              const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
-              return !isMarathi && !isDeoolBand && !isWorldCup;
-            });
-            return { section: 'Banner', count: filteredBannerItems.length, movies: filteredBannerItems, more_url: null, type: 'BANNER' };
+      try {
+        const fetchOpts = {
+          method: 'GET',
+          headers,
+          signal: AbortSignal.timeout(8000)
+        };
+        if (proxyDispatcher && !proxy) {
+          fetchOpts.dispatcher = proxyDispatcher;
+        }
+        const res = await fetch(requestUrl, fetchOpts);
+        if (!RETRY_STATUS_CODES.has(res.status)) {
+          const json = await res.json();
+          if (json.code !== 0 && json.code !== undefined) {
+            throw new Error(`Tab API code ${json.code}: ${json.message}`);
           }
-          const subs = op.subjects ?? [];
-          if (!subs.length || !op.title) return null;
-          const movies = subs.map(sub => ({
-            name: sub.title ?? '',
-            poster_url: sub.cover?.url ?? null,
-            slug: sub.detailUrl ? sub.detailUrl.toString().split('/detail/')?.pop() : null,
-            subjectId: sub.subjectId ?? null,
-            badge: sub.corner ?? null,
-            imdb: sub.imdbRatingValue ?? null,
-            year: sub.releaseDate ? String(sub.releaseDate).slice(0, 4) : null,
-            subjectType: sub.subjectType ?? 1,
-            genres: Array.isArray(sub.genre) ? sub.genre : (sub.genre ?? '').split(',').map(g => g.trim()).filter(Boolean),
-          }));
-          const filteredMovies = movies.filter(m => {
-            const nameLower = (m.name ?? '').toLowerCase();
-            const badgeLower = (m.badge ?? '').toLowerCase();
-            const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
-            const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
-            const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
-            return !isMarathi && !isDeoolBand && !isWorldCup;
-          });
-          return { section: op.title, count: filteredMovies.length, movies: filteredMovies, more_url: null, type: op.type ?? 'SUBJECTS' };
-        }).filter(Boolean);
-
-        const result = { total_sections: sections.length, sections };
-        serverCache.tabs[cacheKey] = { data: result, time: now };
-        return result;
+          return json;
+        }
+        throw new Error(`HTTP ${res.status} from ${base}`);
+      } catch (e) {
+        lastErr = e;
       }
-      lastErr = new Error(`HTTP ${res.status} from ${base}`);
-    } catch (e) {
-      lastErr = e;
+    }
+    throw lastErr ?? new Error('All hosts exhausted');
+  };
+
+  let json;
+  try {
+    // 1. Try direct fetch first for maximum speed and to bypass broken/local env proxies
+    json = await tryFetch(null);
+  } catch (directErr) {
+    console.warn(`[handleTabContent] Direct fetch failed: ${directErr.message}. Retrying via Cloudflare Worker proxy...`);
+    const activeProxy = getNextProxy();
+    if (activeProxy) {
+      try {
+        json = await tryFetch(activeProxy);
+      } catch (proxyErr) {
+        throw proxyErr;
+      }
+    } else {
+      throw directErr;
     }
   }
-  throw lastErr ?? new Error('All hosts exhausted for tab-operating');
+
+  const items = json.data?.items ?? [];
+  const sections = items.map(op => {
+    // Mobile tab-operating uses same structure but slightly different field names
+    if (op.type === 'BANNER') {
+      const bannerItems = (op.banner?.banners ?? []).map(b => ({
+        name: b.subject?.title ?? b.content ?? '',
+        poster_url: b.image?.url ?? b.subject?.cover?.url ?? null,
+        url: b.subject?.detailUrl ?? null,
+        slug: b.deepLink?.split('/detail/')?.pop() ?? null,
+        subjectId: b.subjectId ?? b.subject?.subjectId ?? null,
+        badge: b.subject?.corner ?? null,
+        imdb: b.subject?.imdbRatingValue ?? null,
+        year: b.subject?.releaseDate ? String(b.subject.releaseDate).slice(0, 4) : null,
+        genres: b.subject?.genre ?? [],
+        subjectType: b.subject?.subjectType ?? 1,
+      }));
+      const filteredBannerItems = bannerItems.filter(m => {
+        const nameLower = (m.name ?? '').toLowerCase();
+        const badgeLower = (m.badge ?? '').toLowerCase();
+        const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
+        const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
+        const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
+        return !isMarathi && !isDeoolBand && !isWorldCup;
+      });
+      return { section: 'Banner', count: filteredBannerItems.length, movies: filteredBannerItems, more_url: null, type: 'BANNER' };
+    }
+    const subs = op.subjects ?? [];
+    if (!subs.length || !op.title) return null;
+    const movies = subs.map(sub => ({
+      name: sub.title ?? '',
+      poster_url: sub.cover?.url ?? null,
+      slug: sub.detailUrl ? sub.detailUrl.toString().split('/detail/')?.pop() : null,
+      subjectId: sub.subjectId ?? null,
+      badge: sub.corner ?? null,
+      imdb: sub.imdbRatingValue ?? null,
+      year: sub.releaseDate ? String(sub.releaseDate).slice(0, 4) : null,
+      subjectType: sub.subjectType ?? 1,
+      genres: Array.isArray(sub.genre) ? sub.genre : (sub.genre ?? '').split(',').map(g => g.trim()).filter(Boolean),
+    }));
+    const filteredMovies = movies.filter(m => {
+      const nameLower = (m.name ?? '').toLowerCase();
+      const badgeLower = (m.badge ?? '').toLowerCase();
+      const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
+      const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
+      const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
+      return !isMarathi && !isDeoolBand && !isWorldCup;
+    });
+    return { section: op.title, count: filteredMovies.length, movies: filteredMovies, more_url: null, type: op.type ?? 'SUBJECTS' };
+  }).filter(Boolean);
+
+  const result = { total_sections: sections.length, sections };
+  await cacheSet(cacheKey, result, CACHE_TTL_TAB);
+  return result;
 }
 
 const SUBJECT_GET_PATH = '/wefeed-mobile-bff/subject-api/get';
@@ -1706,13 +2119,17 @@ async function fetchConsolidatedDubs(detailUrl) {
 
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6000);
-    const res = await fetch(url, {
+    const timeout = setTimeout(() => controller.abort(), 2000); // Strict 2s timeout to avoid blocking page load
+    const fetchOpts = {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36'
       },
       signal: controller.signal
-    });
+    };
+    if (proxyDispatcher) {
+      fetchOpts.dispatcher = proxyDispatcher;
+    }
+    const res = await fetch(url, fetchOpts);
     clearTimeout(timeout);
 
     if (res.status !== 200) return null;
@@ -1905,38 +2322,60 @@ async function consolidateSubjectDubs(rawDetail) {
   }
 }
 
-async function handleDetail(slug, subjectIdParam) {
-  const cacheKey = `${slug || ''}_${subjectIdParam || ''}`;
-  const now = Date.now();
-  if (serverCache.details[cacheKey] && (now - serverCache.details[cacheKey].time < CACHE_TTL_DETAIL)) {
-    return serverCache.details[cacheKey].data;
-  }
+const isValidDetail = (detail) => {
+  return detail && detail.subjectId && (detail.title || detail.name);
+};
 
-  let rawDetail;
+async function handleDetail(slug, subjectIdParam) {
+  const cacheKey = `detail:${slug || ''}:${subjectIdParam || ''}`;
+  const cachedData = await cacheGet(cacheKey);
+  if (cachedData) return cachedData;
+
+  let rawDetail = null;
+  
   // Strategy 1: If subjectId is provided directly, use mobile subject-api/get
   if (subjectIdParam) {
     try {
-      rawDetail = await apiRequest(SUBJECT_GET_PATH, { params: { subjectId: subjectIdParam } });
+      const res = await apiRequest(SUBJECT_GET_PATH, { params: { subjectId: subjectIdParam } });
+      if (isValidDetail(res)) {
+        rawDetail = res;
+      }
     } catch (e) {
-      // fall through to slug-based lookup
+      // fall through
     }
   }
 
-  // Strategy 2: Try H5 with host param (some slugs work with it)
+  // Strategy 2: Try H5 detail path
   if (!rawDetail) {
     try {
-      rawDetail = await h5Get(H5_DETAIL_PATH, { detailPath: slug, host: 'movie' + 'box.ph' });
+      const res = await h5Get(H5_DETAIL_PATH, { detailPath: slug, host: 'movie' + 'box.ph' });
+      if (isValidDetail(res)) {
+        rawDetail = res;
+      }
     } catch (_) { }
   }
 
-  // Strategy 3: Search by the human-readable part of the slug (strip trailing ID)
+  // Strategy 3: Search by title part (search both movie and tv show pools in parallel)
   if (!rawDetail) {
     try {
       const titlePart = slug.replace(/-[a-zA-Z0-9]{8,}$/, '').replace(/-/g, ' ');
-      const results = await handleSearch(titlePart, 'movie');
-      const match = results.find(r => r.subjectId) ?? results[0];
+      const [movieResults, tvResults] = await Promise.all([
+        handleSearch(titlePart, 'movie').catch(() => []),
+        handleSearch(titlePart, 'tv').catch(() => [])
+      ]);
+      const results = [...(tvResults || []), ...(movieResults || [])];
+      
+      const queryClean = titlePart.toLowerCase();
+      const match = results.find(r => {
+        const t = (r.title || r.name || '').toLowerCase();
+        return t.includes(queryClean) || queryClean.includes(t);
+      }) ?? (results ? results[0] : null);
+
       if (match?.subjectId) {
-        rawDetail = await apiRequest(SUBJECT_GET_PATH, { params: { subjectId: match.subjectId } });
+        const res = await apiRequest(SUBJECT_GET_PATH, { params: { subjectId: match.subjectId } });
+        if (isValidDetail(res)) {
+          rawDetail = res;
+        }
       }
     } catch (_) { }
   }
@@ -1949,57 +2388,54 @@ async function handleDetail(slug, subjectIdParam) {
   const detailPromises = [];
 
   if (rawDetail.subjectType === 2 && rawDetail.subjectId) {
-    detailPromises.push(
-      apiRequest('/wefeed-mobile-bff/subject-api/season-info', { params: { subjectId: rawDetail.subjectId } })
-        .then(seasonInfo => {
-          if (seasonInfo && seasonInfo.seasons) {
-            rawDetail.seasons = seasonInfo.seasons;
-          }
-        })
-        .catch(e => {
-          console.error('[handleDetail] Failed to fetch season-info:', e);
-        })
-    );
+    // Fetch season-info in the background to update the cache asynchronously
+    apiRequest('/wefeed-mobile-bff/subject-api/season-info', { params: { subjectId: rawDetail.subjectId } })
+      .then(seasonInfo => {
+        if (seasonInfo && seasonInfo.seasons) {
+          rawDetail.seasons = seasonInfo.seasons;
+          // Update cache with updated seasons info
+          cacheSet(cacheKey, shapeSubjectDetail(slug, rawDetail), CACHE_TTL_DETAIL).catch(() => {});
+        }
+      })
+      .catch(e => {
+        console.error('[handleDetail] Failed to fetch season-info:', e);
+      });
   }
 
   if (rawDetail.detailUrl) {
-    detailPromises.push(
-      fetchConsolidatedDubs(rawDetail.detailUrl)
-        .then(consolidated => {
-          if (consolidated && consolidated.length > 0) {
-            rawDetail.dubs = consolidated;
-          }
-        })
-        .catch(e => {
-          console.error('[handleDetail] Failed to fetch consolidated dubs:', e);
-        })
-    );
+    // Run fetchConsolidatedDubs in the background to avoid blocking initial detail page load
+    fetchConsolidatedDubs(rawDetail.detailUrl)
+      .then(consolidated => {
+        if (consolidated && consolidated.length > 0) {
+          rawDetail.dubs = consolidated;
+          // Save back to cache with the newly loaded dubs for instant subsequent queries
+          cacheSet(cacheKey, shapeSubjectDetail(slug, rawDetail), CACHE_TTL_DETAIL).catch(() => {});
+        }
+      })
+      .catch(e => {
+        console.error('[handleDetail] Background fetch consolidated dubs failed:', e);
+      });
   }
 
   if (detailPromises.length > 0) {
     await Promise.all(detailPromises);
   }
 
-  // BUG #1 FIX: Cache and return the partial result IMMEDIATELY without waiting for
-  // dub consolidation. Previously `await consolidateSubjectDubs(rawDetail)` would fire
-  // an extra handleSearch() call (1-2 upstream requests) on every cold detail load,
-  // turning 1 detail request into 3-4 upstream hits on the first proxy.
-  // Now we fire consolidation as a non-blocking background task. The cache gets updated
-  // once it completes. Subsequent requests within the 48h TTL will already see warm cache.
-  const result = shapeSubjectDetail(slug, rawDetail);
-  serverCache.details[cacheKey] = { data: result, time: now };
-
-  if (!result.dubsConsolidated) {
-    // Fire-and-forget: consolidate dubs in the background without blocking the response
-    consolidateSubjectDubs(rawDetail).then(() => {
-      rawDetail.dubsConsolidated = true;
-      const updatedResult = shapeSubjectDetail(slug, rawDetail);
-      serverCache.details[cacheKey] = { data: updatedResult, time: now };
-      console.log(`[handleDetail] Background dub consolidation complete for '${slug}'`);
-    }).catch(err => {
-      console.warn(`[handleDetail] Background dub consolidation failed for '${slug}':`, err.message);
-    });
+  // Run dub consolidation in background (non-blocking) to avoid delaying page load.
+  // On first visit dubs may be incomplete, but cached server-side for next request.
+  if (!rawDetail.dubsConsolidated) {
+    consolidateSubjectDubs(rawDetail)
+      .then(() => {
+        rawDetail.dubsConsolidated = true;
+        cacheSet(cacheKey, shapeSubjectDetail(slug, rawDetail), CACHE_TTL_DETAIL).catch(() => {});
+      })
+      .catch(err => {
+        console.warn(`[handleDetail] Background dub consolidation failed for '${slug}':`, err.message);
+      });
   }
+
+  const result = shapeSubjectDetail(slug, rawDetail);
+  await cacheSet(cacheKey, result, CACHE_TTL_DETAIL);
 
   return result;
 }
@@ -2007,6 +2443,22 @@ async function handleDetail(slug, subjectIdParam) {
 function shapeSubjectDetail(slug, data) {
   return {
     slug,
+    // detailPath: Aoneroom doesn't return detailPath directly.
+    // We extract it from detailUrl (e.g. "https://moviebox.ph/detail/leo-hindi-40nWXlCm9X8" → "leo-hindi-40nWXlCm9X8")
+    detailPath: (() => {
+      const raw = data.detailPath ?? data.detailUrl ?? null;
+      if (!raw) return null;
+      try {
+        // If it's a full URL, extract just the last path segment (the slug)
+        if (raw.startsWith('http')) {
+          const url = new URL(raw);
+          const parts = url.pathname.split('/').filter(Boolean);
+          return parts[parts.length - 1] || null;
+        }
+        // Otherwise use as-is (already a path slug)
+        return raw;
+      } catch (_) { return raw; }
+    })(),
     subjectId: data.subjectId ?? null,
     subjectType: data.subjectType ?? 1,
     title: data.title ?? '',
@@ -2165,18 +2617,64 @@ function parseCloudfrontSignCookie(signCookie) {
   return { qs };
 }
 
+/**
+ * Decodes the sign cookie from base64 (new encoding) or returns as-is (legacy).
+ * The sign cookie is base64-encoded in the proxy URL to prevent semicolons (;)
+ * from being misinterpreted as query string delimiters by some parsers.
+ */
+function decodeSignCookie(rawSign) {
+  if (!rawSign) return '';
+  // If it looks like a raw CloudFront cookie, return as-is (legacy support)
+  if (rawSign.includes('CloudFront') || rawSign.includes(';')) return rawSign;
+  // Otherwise try to decode from base64
+  try {
+    const decoded = Buffer.from(rawSign, 'base64').toString('utf8');
+    if (decoded.includes('CloudFront') || decoded.includes(';')) {
+      return decoded;
+    }
+  } catch (_) {}
+  return rawSign;
+}
+
 async function handleMpdProxy(mpdUrl, signCookie, exp, token, res) {
   try {
-    const { qs } = parseCloudfrontSignCookie(signCookie);
-
-    // Fetch the MPD with signed params appended as query string
-    let signedMpdUrl = mpdUrl;
-    if (qs) {
-      const sep = mpdUrl.includes('?') ? '&' : '?';
-      signedMpdUrl = `${mpdUrl}${sep}${qs}`;
+    // ── Handle h5-api.aoneroom.com/playstream.mpd URLs ─────────────────────
+    // These wrap the actual CDN URL inside a URL-safe base64-encoded JSON `q` param.
+    // Format: https://h5-api.aoneroom.com/playstream.mpd?q=<base64_json>
+    // where JSON = { url: "https://sacdn.hakunaymatata.com/dash/.../index.mpd?Policy=...&Signature=...&Key-Pair-Id=...", format: "DASH", ct: <ts> }
+    let resolvedMpdUrl = mpdUrl;
+    try {
+      const mpdParsed = new URL(mpdUrl);
+      if (mpdParsed.hostname === 'h5-api.aoneroom.com' && mpdParsed.pathname.includes('playstream.mpd')) {
+        const qParam = mpdParsed.searchParams.get('q');
+        if (qParam) {
+          // URL-safe base64 → standard base64
+          const qStd = qParam.replace(/-/g, '+').replace(/_/g, '/');
+          const padding = (4 - (qStd.length % 4)) % 4;
+          const qDecoded = Buffer.from(qStd + '='.repeat(padding), 'base64').toString('utf-8');
+          const qData = JSON.parse(qDecoded);
+          if (qData.url) {
+            console.log('[MPD Proxy] Detected h5-api wrapper. Resolving real CDN URL:', qData.url.substring(0, 100));
+            resolvedMpdUrl = qData.url;
+          }
+        }
+      }
+    } catch (parseErr) {
+      console.warn('[MPD Proxy] Failed to parse h5-api wrapper URL:', parseErr.message);
     }
 
-    console.log('[MPD Proxy] Fetching from upstream:', signedMpdUrl);
+    const { qs } = parseCloudfrontSignCookie(signCookie);
+
+    // For the resolved CDN URL, the CloudFront params are already embedded in the URL query string.
+    // Only append separate sign cookie params if there are no CloudFront params already in the URL.
+    let signedMpdUrl = resolvedMpdUrl;
+    const alreadyHasCloudFront = resolvedMpdUrl.includes('Policy=') || resolvedMpdUrl.includes('Signature=');
+    if (qs && !alreadyHasCloudFront) {
+      const sep = resolvedMpdUrl.includes('?') ? '&' : '?';
+      signedMpdUrl = `${resolvedMpdUrl}${sep}${qs}`;
+    }
+
+    console.log('[MPD Proxy] Fetching from upstream:', signedMpdUrl.substring(0, 150));
 
     const upstream = await fetch(signedMpdUrl, {
       headers: {
@@ -2198,34 +2696,34 @@ async function handleMpdProxy(mpdUrl, signCookie, exp, token, res) {
     let xml = await upstream.text();
     console.log('[MPD Proxy] Got XML, length:', xml.length);
 
-    // Base URL for resolving relative paths
-    const mpdBase = mpdUrl.substring(0, mpdUrl.lastIndexOf('/') + 1);
+    // Base URL for resolving relative segment paths — use the resolved CDN URL, not the h5-api wrapper
+    const mpdBase = resolvedMpdUrl.substring(0, resolvedMpdUrl.lastIndexOf('/') + 1);
 
     // Remove BaseURL tags to force dash.js to use absolute proxy paths
     xml = xml.replace(/<BaseURL>[^<]+<\/BaseURL>/g, '');
 
     // Generate signature for segment action (single signature for mpdBase folder)
     const segToken = generateStreamSignature('segment', mpdBase, signCookie || '', exp);
+    // Base64-encode sign cookie for safe transport in URLs (avoids semicolons being misparse)
+    const segSignEncoded = signCookie ? Buffer.from(signCookie).toString('base64') : '';
 
-    // Rewrite SegmentTemplate initialization and media attributes
+    // Rewrite SegmentTemplate initialization and media attributes to use the local segment proxy
     xml = xml.replace(
       /\b(initialization|media)="([^"]+)"/g,
       (match, attr, tpl) => {
         const absUrl = /^https?:\/\//i.test(tpl) ? tpl : `${mpdBase}${tpl}`;
-        const { qs } = parseCloudfrontSignCookie(signCookie);
-        let signedUrl = absUrl;
-        if (qs) {
-          const sep = absUrl.includes('?') ? '&' : '?';
-          signedUrl = `${absUrl}${sep}${qs}`;
-        }
-        // Restore dash.js placeholder patterns and XML escape ampersands
-        signedUrl = signedUrl
-          .replace(/%24Number%24/g, '$Number$')
-          .replace(/%24RepresentationID%24/g, '$RepresentationID$')
-          .replace(/%24Time%24/g, '$Time$')
-          .replace(/%24Bandwidth%24/g, '$Bandwidth$')
+        const segBase = absUrl.substring(0, absUrl.lastIndexOf('/') + 1);
+        const segToken = generateStreamSignature('segment', segBase, signCookie || '', exp);
+        let proxyUrl = `/api/cinephile?action=segment&url=${encodeURIComponent(absUrl)}` +
+          (segSignEncoded ? `&sign=${encodeURIComponent(segSignEncoded)}` : '') +
+          `&exp=${exp}&token=${segToken}`;
+
+        // Restore dash.js placeholder patterns (like $Number%05d$) and XML escape ampersands
+        proxyUrl = proxyUrl
+          .replace(/%24/g, '$')
+          .replace(/%25/g, '%')
           .replace(/&/g, '&amp;');
-        return `${attr}="${signedUrl}"`;
+        return `${attr}="${proxyUrl}"`;
       }
     );
 
@@ -2278,6 +2776,9 @@ async function handleHlsProxy(baseUrl, hlsUrl, signCookie, exp, token, res) {
     // Base URL for resolving relative paths
     const hlsBase = hlsUrl.substring(0, hlsUrl.lastIndexOf('/') + 1);
 
+    // Base64-encode sign cookie for safe URL transport
+    const hlsSignEncoded = signCookie ? Buffer.from(signCookie).toString('base64') : '';
+
     // Rewrite relative URLs inside the HLS manifest to absolute signed proxy URLs
     const lines = manifest.split('\n');
     const rewrittenLines = lines.map(line => {
@@ -2291,16 +2792,15 @@ async function handleHlsProxy(baseUrl, hlsUrl, signCookie, exp, token, res) {
       if (isSubPlaylist) {
         const subToken = generateStreamSignature('hls', absUrl, signCookie || '', exp);
         return `/api/cinephile?action=hls&url=${encodeURIComponent(absUrl)}` +
-          (signCookie ? `&sign=${encodeURIComponent(signCookie)}` : '') +
+          (hlsSignEncoded ? `&sign=${encodeURIComponent(hlsSignEncoded)}` : '') +
           `&exp=${exp}&token=${subToken}`;
       }
 
-      let signedUrl = absUrl;
-      if (qs) {
-        const sep = absUrl.includes('?') ? '&' : '?';
-        signedUrl = `${absUrl}${sep}${qs}`;
-      }
-      return signedUrl;
+      const segBase = absUrl.substring(0, absUrl.lastIndexOf('/') + 1);
+      const segToken = generateStreamSignature('segment', segBase, signCookie || '', exp);
+      return `/api/cinephile?action=segment&url=${encodeURIComponent(absUrl)}` +
+        (hlsSignEncoded ? `&sign=${encodeURIComponent(hlsSignEncoded)}` : '') +
+        `&exp=${exp}&token=${segToken}`;
     });
 
     const finalManifest = rewrittenLines.join('\n');
@@ -2329,31 +2829,478 @@ async function handleSegmentProxy(segmentUrl, signCookie, res) {
       signedUrl = `${segmentUrl}${sep}${qs}`;
     }
 
-    res.writeHead(302, {
-      'Location': signedUrl,
+    console.log('[Segment Proxy] Streaming segment:', signedUrl);
+
+    const headers = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      'Accept': '*/*',
+      'Referer': 'https://movie-box.co/',
+      'Origin': 'https://movie-box.co',
+    };
+
+    const fetchOpts = {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(15000), // 15s timeout for segments
+    };
+
+    // Aoneroom/Hakunaymatata CDN signed URLs are IP-locked to the proxy IP.
+    // We MUST use the proxy dispatcher to fetch these segments successfully.
+    if (proxyDispatcher) {
+      fetchOpts.dispatcher = proxyDispatcher;
+    }
+
+    let upstreamRes;
+    try {
+      upstreamRes = await fetch(signedUrl, fetchOpts);
+    } catch (e) {
+      // If proxy dispatcher fails, try without it (direct)
+      if (fetchOpts.dispatcher) {
+        console.log('[Segment Proxy] Proxy fetch failed. Retrying direct...');
+        const directOpts = { ...fetchOpts };
+        delete directOpts.dispatcher;
+        upstreamRes = await fetch(signedUrl, directOpts);
+      } else {
+        throw e;
+      }
+    }
+    
+    if (!upstreamRes.ok) {
+      // Last resort: try direct if we used proxy and got error
+      if (fetchOpts.dispatcher) {
+        console.warn(`[Segment Proxy] Proxy returned ${upstreamRes.status}. Retrying direct...`);
+        try {
+          const directOpts = { ...fetchOpts };
+          delete directOpts.dispatcher;
+          const directRes = await fetch(signedUrl, directOpts);
+          if (directRes.ok) {
+            upstreamRes = directRes;
+          } else {
+            console.warn(`[Segment Proxy] Direct also returned ${directRes.status} for ${signedUrl}`);
+            res.status(directRes.status).end();
+            return;
+          }
+        } catch (directErr) {
+          console.error(`[Segment Proxy] Direct fallback also failed: ${directErr.message}`);
+          res.status(502).end();
+          return;
+        }
+      } else {
+        console.warn(`[Segment Proxy] Upstream returned status ${upstreamRes.status} for ${signedUrl}`);
+        res.status(upstreamRes.status).end();
+        return;
+      }
+    }
+
+    // Set segment content headers
+    res.writeHead(upstreamRes.status, {
+      'Content-Type': upstreamRes.headers.get('content-type') || 'video/MP2T',
+      'Content-Length': upstreamRes.headers.get('content-length'),
       'Access-Control-Allow-Origin': '*',
-      'Cache-Control': 'no-store'
+      'Cache-Control': 'public, max-age=86400', // Cache segments for 1 day
     });
+
+    if (upstreamRes.body) {
+      if (typeof upstreamRes.body[Symbol.asyncIterator] === 'function') {
+        for await (const chunk of upstreamRes.body) {
+          res.write(chunk);
+        }
+      } else {
+        const reader = upstreamRes.body.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          res.write(value);
+        }
+      }
+    }
     res.end();
   } catch (e) {
     console.error('[Segment Proxy] Error:', e);
-    res.status(500).end();
-  }
-}
-
-async function handleVideoProxy(videoUrl, res) {
-  try {
-    res.writeHead(302, {
-      'Location': videoUrl,
-      'Access-Control-Allow-Origin': '*',
-      'Cache-Control': 'no-store'
-    });
-    res.end();
-  } catch (e) {
-    console.error('[Video Proxy] Error:', e);
     if (!res.headersSent) {
       res.status(500).end();
     }
+  }
+}
+
+// ─── KissKH stream extractor ─────────────────────────────────────────────────
+// kisskh resource URLs look like: https://kisskh.co//3967834-480P
+// We need to:
+// 1. Hit kisskh.do homepage to get a Cloudflare sid cookie
+// 2. Solve the JS challenge redirect
+// 3. Hit /api/DramaList/GetEpisodeStream?id=EPISODE_ID&captionType=1
+// 4. Parse the JSON to get the HLS/MP4 stream URL
+
+let kisskHSessionCookie = null; // { cookie, expiresAt }
+
+async function resolveKissKHStream(kisskHUrl) {
+  // Extract episode ID from: https://kisskh.co//3967834-480P
+  const match = kisskHUrl.match(/\/\/?(\/?)([0-9]+)-/);
+  const episodeId = match ? match[2] : null;
+  if (!episodeId) throw new Error(`Cannot parse KissKH episode ID from: ${kisskHUrl}`);
+
+  const base = 'https://kisskh.do';
+  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+  const fetchOpts = proxyDispatcher ? { dispatcher: proxyDispatcher } : {};
+
+  // Reuse session cookie if valid (within 60 minutes)
+  const now = Date.now();
+  if (!kisskHSessionCookie || now > kisskHSessionCookie.expiresAt) {
+    console.log('[KissKH] Fetching new session cookie...');
+    // Step 1: homepage challenge
+    const r1 = await fetch(base + '/', {
+      ...fetchOpts,
+      headers: { 'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8' },
+      signal: AbortSignal.timeout(15000),
+    });
+    const html1 = await r1.text();
+    let cookieHeader = '';
+    const setCookie1 = r1.headers.get('set-cookie');
+    if (setCookie1) { const m = setCookie1.match(/sid=[^;]+/); if (m) cookieHeader = m[0]; }
+
+    const jsMatch = html1.match(/window\.location\.replace\('([^']+)'\)/);
+    if (jsMatch) {
+      // Step 2: solve challenge
+      const r2 = await fetch(jsMatch[1], {
+        ...fetchOpts,
+        headers: { 'User-Agent': UA, 'Referer': base + '/', 'Cookie': cookieHeader, 'Accept': 'text/html,*/*' },
+        signal: AbortSignal.timeout(15000),
+      });
+      const setCookie2 = r2.headers.get('set-cookie');
+      if (setCookie2) { const m = setCookie2.match(/sid=[^;]+/); if (m) cookieHeader = m[0]; }
+    }
+    kisskHSessionCookie = { cookie: cookieHeader, expiresAt: now + 55 * 60 * 1000 };
+    console.log('[KissKH] Session cookie obtained:', cookieHeader);
+  }
+
+  const { cookie } = kisskHSessionCookie;
+
+  // Step 3: fetch stream API
+  const streamApiUrl = `${base}/api/DramaList/GetEpisodeStream?id=${episodeId}&captionType=1`;
+  const r3 = await fetch(streamApiUrl, {
+    ...fetchOpts,
+    headers: {
+      'User-Agent': UA,
+      'Accept': 'application/json, text/plain, */*',
+      'Referer': `${base}/`,
+      'Origin': base,
+      'Cookie': cookie,
+    },
+    signal: AbortSignal.timeout(15000),
+  });
+
+  const ct = r3.headers.get('content-type') || '';
+  const body = await r3.text();
+
+  // If challenge appears again, clear session and retry once
+  if (!ct.includes('json') || body.trim().startsWith('<!')) {
+    console.warn('[KissKH] Got HTML instead of JSON from stream API. Clearing session and retrying...');
+    kisskHSessionCookie = null;
+    // Avoid infinite recursion – just throw so caller can handle
+    throw new Error('KissKH: stream API returned HTML (Cloudflare challenge). Retry needed.');
+  }
+
+  let data;
+  try { data = JSON.parse(body); } catch(e) { throw new Error(`KissKH JSON parse error: ${e.message} body=${body.slice(0,200)}`); }
+
+  // Response is: { value: "https://cdn.../video.m3u8", sub: [...] }
+  const streamUrl = data?.value || data?.stream || data?.url;
+  if (!streamUrl) throw new Error(`KissKH: no stream URL in response: ${JSON.stringify(data).slice(0, 200)}`);
+
+  console.log('[KissKH] Resolved stream URL:', streamUrl.slice(0, 100));
+  return { url: streamUrl, isHLS: streamUrl.includes('.m3u8') };
+}
+
+// ─── FzMovies stream extractor ────────────────────────────────────────────────
+// fzmovies resource URLs look like: https://www.fzmovies.cms/tv-Show_1_1_1080P-.html/season-1/episode-1-r480P-264
+// We rewrite .cms → .co, solve the JS challenge on homepage, then on video page
+
+let fzMoviesSession = null; // { cookie, expiresAt }
+
+async function resolveFzMoviesStream(videoUrl) {
+  // Rewrite .cms → .co
+  let targetUrl = videoUrl.replace('fzmovies.cms', 'fzmovies.co').replace('fzmovies.net', 'fzmovies.co');
+  const base = 'https://www.fzmovies.co';
+  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+  const fetchOpts = proxyDispatcher ? { dispatcher: proxyDispatcher } : {};
+
+  const now = Date.now();
+  // Step 1: get homepage session if not cached
+  if (!fzMoviesSession || now > fzMoviesSession.expiresAt) {
+    console.log('[FzMovies] Fetching new session cookie...');
+    const r1 = await fetch(base + '/', {
+      ...fetchOpts,
+      headers: { 'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8' },
+      signal: AbortSignal.timeout(15000),
+    });
+    const html1 = await r1.text();
+    let cookieHeader = '';
+    const sc1 = r1.headers.get('set-cookie');
+    if (sc1) { const m = sc1.match(/sid=[^;]+/); if (m) cookieHeader = m[0]; }
+
+    const m1 = html1.match(/window\.location\.replace\('([^']+)'\)/);
+    if (m1) {
+      const r2 = await fetch(m1[1], {
+        ...fetchOpts,
+        headers: { 'User-Agent': UA, 'Referer': base + '/', 'Cookie': cookieHeader, 'Accept': 'text/html,*/*' },
+        signal: AbortSignal.timeout(15000),
+      });
+      const sc2 = r2.headers.get('set-cookie');
+      if (sc2) { const m = sc2.match(/sid=[^;]+/); if (m) cookieHeader = m[0]; }
+    }
+    fzMoviesSession = { cookie: cookieHeader, expiresAt: now + 55 * 60 * 1000 };
+    console.log('[FzMovies] Session cookie obtained:', cookieHeader);
+  }
+
+  let { cookie } = fzMoviesSession;
+
+  // Step 2: fetch video page (may have its own challenge)
+  const r3 = await fetch(targetUrl, {
+    ...fetchOpts,
+    headers: { 'User-Agent': UA, 'Accept': 'text/html,*/*', 'Referer': base + '/', 'Cookie': cookie },
+    signal: AbortSignal.timeout(15000),
+  });
+  let html3 = await r3.text();
+  const sc3 = r3.headers.get('set-cookie');
+  if (sc3) { const m = sc3.match(/sid=[^;]+/); if (m) cookie = m[0]; }
+
+  const m3 = html3.match(/window\.location\.replace\('([^']+)'\)/);
+  if (m3) {
+    // Step 3: solve video page challenge
+    const r4 = await fetch(m3[1], {
+      ...fetchOpts,
+      headers: { 'User-Agent': UA, 'Referer': targetUrl, 'Cookie': cookie, 'Accept': 'text/html,*/*' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(15000),
+    });
+    const sc4 = r4.headers.get('set-cookie');
+    if (sc4) { const m = sc4.match(/sid=[^;]+/); if (m) cookie = m[0]; }
+
+    // r4 may be 302 → advertising redirect, or 200 with real page
+    const loc = r4.headers.get('location');
+    if (loc && !loc.includes('fzmovies')) {
+      // This is an ad redirect — the actual file will be served from the URL itself with correct cookie
+      // Try fetching the original targetUrl again but with the updated cookie
+      console.log('[FzMovies] Got ad redirect from challenge. Retrying original URL with cookie...');
+      const r5 = await fetch(targetUrl, {
+        ...fetchOpts,
+        headers: { 'User-Agent': UA, 'Accept': '*/*', 'Referer': base + '/', 'Cookie': cookie, 'Range': 'bytes=0-1023' },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (r5.ok || r5.status === 206) {
+        const ct5 = r5.headers.get('content-type') || '';
+        if (ct5.includes('video') || ct5.includes('octet')) {
+          return { url: targetUrl, cookie, isHLS: false };
+        }
+      }
+      // Still not working — fzmovies.co is fully broken for this content
+      throw new Error(`FzMovies: video not accessible (status ${r5.status}). Domain may be down.`);
+    }
+
+    // r4 was 200 or a fzmovies redirect — let's try fetching targetUrl with the cookie
+  }
+
+  // Try direct fetch with cookie
+  const rTest = await fetch(targetUrl, {
+    ...fetchOpts,
+    headers: { 'User-Agent': UA, 'Accept': '*/*', 'Referer': base + '/', 'Cookie': cookie, 'Range': 'bytes=0-1023' },
+    signal: AbortSignal.timeout(15000),
+  });
+
+  if ((rTest.ok || rTest.status === 206)) {
+    const ct = rTest.headers.get('content-type') || '';
+    if (ct.includes('video') || ct.includes('octet') || ct.includes('mp4')) {
+      console.log('[FzMovies] Direct video fetch successful! Content-Type:', ct);
+      return { url: targetUrl, cookie, isHLS: false };
+    }
+  }
+
+  throw new Error(`FzMovies: unable to resolve video stream for ${targetUrl} (status ${rTest.status}, content-type: ${rTest.headers.get('content-type')})`);
+}
+
+// ─── Video proxy ──────────────────────────────────────────────────────────────
+
+async function handleVideoProxy(videoUrl, req, res) {
+  try {
+    let targetUrl = videoUrl;
+    let extraHeaders = {};
+    let resolvedForHLS = false;
+
+    // ── KissKH source ────────────────────────────────────────────────────────
+    if (targetUrl.includes('kisskh.co') || targetUrl.includes('kisskh.do')) {
+      try {
+        const result = await resolveKissKHStream(targetUrl);
+        if (result.isHLS) {
+          // Return a 302 redirect to an HLS proxy action so the player can handle it
+          const exp = Date.now() + 6 * 60 * 60 * 1000;
+          const token = generateStreamSignature('hls', result.url, '', exp);
+          const hlsProxyUrl = `/api/cinephile?action=hls&url=${encodeURIComponent(result.url)}&exp=${exp}&token=${token}`;
+          res.writeHead(302, { 'Location': hlsProxyUrl, 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+          res.end();
+          return;
+        }
+        // MP4 direct link
+        targetUrl = result.url;
+      } catch (e) {
+        console.error('[Video Proxy] KissKH resolution failed:', e.message);
+        // Fall through to attempt direct fetch anyway
+      }
+    }
+
+    // ── FzMovies source ──────────────────────────────────────────────────────
+    else if (targetUrl.includes('fzmovies.cms') || targetUrl.includes('fzmovies.net') || targetUrl.includes('fzmovies.co')) {
+      try {
+        const result = await resolveFzMoviesStream(targetUrl);
+        targetUrl = result.url;
+        if (result.cookie) extraHeaders['Cookie'] = result.cookie;
+      } catch (e) {
+        console.error('[Video Proxy] FzMovies resolution failed:', e.message);
+        // Fall through to attempt direct fetch (likely fail but no harm)
+        if (targetUrl.includes('fzmovies.cms')) targetUrl = targetUrl.replace('fzmovies.cms', 'fzmovies.co');
+        if (targetUrl.includes('fzmovies.net')) targetUrl = targetUrl.replace('fzmovies.net', 'fzmovies.co');
+      }
+    }
+
+    console.log('[Video Proxy] Proxying target URL:', targetUrl);
+
+    // Forward the Range header from client if available
+    let refererBase = 'https://movie-box.co';
+    if (targetUrl.includes('kisskh') || targetUrl.includes('kisskh.do')) {
+      refererBase = 'https://kisskh.do';
+    } else if (targetUrl.includes('fzmovies.cms') || targetUrl.includes('fzmovies.net') || targetUrl.includes('fzmovies.co')) {
+      refererBase = 'https://fzmovies.co';
+    }
+    const headers = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      'Accept': '*/*',
+      'Accept-Language': 'en-US,en;q=0.9',
+      'Referer': refererBase + '/',
+      'Origin': refererBase,
+      ...extraHeaders,
+    };
+
+    if (req.headers && req.headers['range']) {
+      headers['Range'] = req.headers['range'];
+      console.log(`[Video Proxy] Forwarding Range header: ${req.headers['range']}`);
+    }
+
+    const fetchOpts = {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(30000), // 30s timeout for video chunks
+    };
+
+    // For aoneroom/hakunaymatata CDN, the signed URLs are IP-locked to the
+    // residential proxy IP that originally fetched the token. So we MUST use
+    // the proxy dispatcher to successfully fetch these video segments.
+    const isAoneroomOrHakuna = targetUrl.includes('aoneroom.com') || targetUrl.includes('hakunaymatata.com') || targetUrl.includes('hkm2.com');
+    const isMp4 = targetUrl.toLowerCase().includes('.mp4');
+    if (proxyDispatcher && !isMp4) {
+      fetchOpts.dispatcher = proxyDispatcher;
+    }
+
+    let upstreamRes;
+    try {
+      upstreamRes = await fetch(targetUrl, fetchOpts);
+    } catch (e) {
+      // If proxy dispatcher fails, try without it (direct)
+      if (fetchOpts.dispatcher) {
+        console.log('[Video Proxy] Proxy dispatcher fetch failed. Retrying direct...');
+        const directOpts = { ...fetchOpts };
+        delete directOpts.dispatcher;
+        upstreamRes = await fetch(targetUrl, directOpts);
+      } else {
+        throw e;
+      }
+    }
+    
+    console.log(`[Video Proxy] Upstream responded with status ${upstreamRes.status}`);
+
+    // If upstream returns 403 and we haven't tried direct yet, do 302 redirect as last resort
+    if (!upstreamRes.ok && upstreamRes.status !== 206) {
+      if (isAoneroomOrHakuna && fetchOpts.dispatcher) {
+        // Try direct fetch as last resort for CDN URLs
+        console.warn(`[Video Proxy] Proxy fetch returned ${upstreamRes.status}. Trying direct fetch...`);
+        try {
+          const directOpts = { ...fetchOpts };
+          delete directOpts.dispatcher;
+          upstreamRes = await fetch(targetUrl, directOpts);
+          if (upstreamRes.ok || upstreamRes.status === 206) {
+            // direct worked, continue below
+          } else {
+            throw new Error(`Direct also failed: ${upstreamRes.status}`);
+          }
+        } catch (directErr) {
+          console.warn(`[Video Proxy] Direct fetch also failed: ${directErr.message}. Falling back to 302 redirect.`);
+          res.writeHead(302, {
+            'Location': targetUrl,
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'no-store'
+          });
+          res.end();
+          return;
+        }
+      } else {
+        console.warn(`[Video Proxy] Upstream returned error status ${upstreamRes.status}. Falling back to 302 redirect.`);
+        res.writeHead(302, {
+          'Location': targetUrl,
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'no-store'
+        });
+        res.end();
+        return;
+      }
+    }
+
+    // Copy important headers from upstream response
+    const copyHeaders = [
+      'content-type',
+      'content-length',
+      'content-range',
+      'accept-ranges',
+      'cache-control',
+      'content-disposition'
+    ];
+
+    const responseHeaders = {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Range',
+    };
+
+    copyHeaders.forEach(h => {
+      const val = upstreamRes.headers.get(h);
+      if (val) {
+        responseHeaders[h] = val;
+      }
+    });
+
+    res.writeHead(upstreamRes.status, responseHeaders);
+
+    // Stream the body chunks safely across Node fetch versions
+    if (upstreamRes.body) {
+      if (typeof upstreamRes.body[Symbol.asyncIterator] === 'function') {
+        for await (const chunk of upstreamRes.body) {
+          res.write(chunk);
+        }
+      } else {
+        const reader = upstreamRes.body.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          res.write(value);
+        }
+      }
+    }
+    res.end();
+  } catch (e) {
+    console.error('[Video Proxy] Error:', e);
+    // Fallback to error response
+    try {
+      if (!res.headersSent) {
+        res.status(502).json({ ok: false, error: `Video proxy error: ${e.message}` });
+      }
+    } catch (_) {}
   }
 }
 
@@ -2617,7 +3564,7 @@ export default async function handler(req, res) {
       case 'sign_playinfo': {
         const { raw } = req.body;
         if (!raw) return res.status(400).json({ error: 'Missing raw data' });
-        const result = await shapePlayInfo(raw, baseUrl);
+        const result = shapePlayInfo(raw, baseUrl);
         return res.status(200).json({ ok: true, data: result });
       }
 
@@ -2661,10 +3608,16 @@ export default async function handler(req, res) {
         result = await handleResources(baseUrl, id, Number(se ?? 0), Number(ep ?? 0));
         break;
 
+      case 'season_info':
+        res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=7200');
+        if (!id) return res.status(400).json({ error: 'Missing id' });
+        result = await apiRequest('/wefeed-mobile-bff/subject-api/season-info', { params: { subjectId: id } });
+        break;
+
       case 'playinfo':
         res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=7200');
         if (!id) return res.status(400).json({ error: 'Missing id' });
-        result = await handlePlayInfo(baseUrl, id, Number(se ?? 0), Number(ep ?? 0));
+        result = await handlePlayInfo(baseUrl, id, Number(se ?? 0), Number(ep ?? 0), slug);
         break;
 
       case 'captions':
@@ -2685,30 +3638,33 @@ export default async function handler(req, res) {
       case 'mpd': {
         const { url: mpdUrl, sign, exp, token } = req.query;
         if (!mpdUrl) return res.status(400).json({ error: 'Missing url' });
-        if (!verifyStreamSignature('mpd', decodeURIComponent(mpdUrl), sign ? decodeURIComponent(sign) : '', exp, token)) {
+        const mpdSign = decodeSignCookie(sign ? decodeURIComponent(sign) : '');
+        if (!verifyStreamSignature('mpd', decodeURIComponent(mpdUrl), mpdSign, exp, token)) {
           return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
         }
-        await handleMpdProxy(decodeURIComponent(mpdUrl), sign ? decodeURIComponent(sign) : '', exp, token, res);
+        await handleMpdProxy(decodeURIComponent(mpdUrl), mpdSign, exp, token, res);
         return;
       }
 
       case 'hls': {
         const { url: hlsUrl, sign, exp, token } = req.query;
         if (!hlsUrl) return res.status(400).json({ error: 'Missing url' });
-        if (!verifyStreamSignature('hls', decodeURIComponent(hlsUrl), sign ? decodeURIComponent(sign) : '', exp, token)) {
+        const hlsSign = decodeSignCookie(sign ? decodeURIComponent(sign) : '');
+        if (!verifyStreamSignature('hls', decodeURIComponent(hlsUrl), hlsSign, exp, token)) {
           return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
         }
-        await handleHlsProxy(baseUrl, decodeURIComponent(hlsUrl), sign ? decodeURIComponent(sign) : '', exp, token, res);
+        await handleHlsProxy(baseUrl, decodeURIComponent(hlsUrl), hlsSign, exp, token, res);
         return;
       }
 
       case 'segment': {
         const { url: segUrl, sign, exp, token } = req.query;
         if (!segUrl) return res.status(400).json({ error: 'Missing url' });
-        if (!verifyStreamSignature('segment', decodeURIComponent(segUrl), sign ? decodeURIComponent(sign) : '', exp, token)) {
+        const segSign = decodeSignCookie(sign ? decodeURIComponent(sign) : '');
+        if (!verifyStreamSignature('segment', decodeURIComponent(segUrl), segSign, exp, token)) {
           return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
         }
-        await handleSegmentProxy(decodeURIComponent(segUrl), sign ? decodeURIComponent(sign) : '', res);
+        await handleSegmentProxy(decodeURIComponent(segUrl), segSign, res);
         return;
       }
 
@@ -2718,7 +3674,7 @@ export default async function handler(req, res) {
         if (!verifyStreamSignature('video', decodeURIComponent(videoUrl), '', exp, token)) {
           return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
         }
-        await handleVideoProxy(decodeURIComponent(videoUrl), res);
+        await handleVideoProxy(decodeURIComponent(videoUrl), req, res);
         return;
       }
 

@@ -1,4 +1,4 @@
-/**
+2/**
  * useCinephileStream.js
  *
  * Custom hook that resolves stream URLs + all quality options + subtitles
@@ -23,24 +23,25 @@ const API_BASE = getApiBase();
 // Cached value for HEVC support
 let _hevcSupported = null;
 
+// Clear any stale stream cache versions (like v2/v3 which might have had HEVC issues)
+if (typeof window !== 'undefined') {
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const key = sessionStorage.key(i);
+      if (key && (key.startsWith('cinephile_stream_cache_v2_') || key.startsWith('cinephile_stream_cache_v3_') || key.startsWith('cinephile_stream_cache_v4_') || key.startsWith('cinephile_stream_cache_v5_'))) {
+        sessionStorage.removeItem(key);
+      }
+    }
+  } catch (e) {}
+}
+
+
 /**
  * Checks if the browser supports playing HEVC/H.265 encoded streams.
  */
 function isHEVCSupported() {
   if (typeof window === 'undefined') return false;
   if (_hevcSupported !== null) return _hevcSupported;
-
-  // Force HEVC to false on Linux Chrome/Firefox since hardware decode is rarely supported/functional
-  if (navigator.platform && navigator.platform.toLowerCase().includes('linux')) {
-    console.log('[isHEVCSupported] Linux platform detected. Forcing HEVC support to false for compatibility.');
-    _hevcSupported = false;
-    return false;
-  }
-  if (navigator.userAgent && navigator.userAgent.toLowerCase().includes('linux')) {
-    console.log('[isHEVCSupported] Linux user agent detected. Forcing HEVC support to false for compatibility.');
-    _hevcSupported = false;
-    return false;
-  }
 
   const hevcMimeTypes = [
     'video/mp4; codecs="hvc1.1.6.L93.B0"',
@@ -103,6 +104,53 @@ function resolveSubtitleUrl(url) {
     return url.replace('/api/cinephile', API_BASE);
   }
   return upgradeToHttps(url);
+}
+
+/**
+ * Resolves KissKH stream URL directly from the browser.
+ * KissKH API is accessible from the user's browser (no ISP block on client side),
+ * but not from our server (Jio blocks our server IP).
+ * Returns the resolved HLS/MP4 stream URL, or null on failure.
+ */
+const _kisskHStreamCache = new Map(); // episodeId → { url, expiresAt }
+
+async function resolveKissKHClientSide(episodeId) {
+  if (!episodeId) return null;
+
+  // Check cache
+  const cached = _kisskHStreamCache.get(episodeId);
+  if (cached && Date.now() < cached.expiresAt) return cached.url;
+
+  // KissKH may have moved to kisskh.do
+  const bases = ['https://kisskh.do', 'https://kisskh.co', 'https://kisskh.me'];
+
+  for (const base of bases) {
+    try {
+      const apiUrl = `${base}/api/DramaList/GetEpisodeStream?id=${episodeId}&captionType=1`;
+      const res = await fetch(apiUrl, {
+        headers: {
+          'Accept': 'application/json, text/plain, */*',
+          'Referer': `${base}/`,
+          'Origin': base,
+        },
+        signal: AbortSignal.timeout(12000),
+      });
+
+      const ct = res.headers.get('content-type') || '';
+      if (!res.ok || !ct.includes('json')) continue;
+
+      const data = await res.json();
+      const streamUrl = data?.value || data?.stream || data?.url;
+      if (!streamUrl || typeof streamUrl !== 'string') continue;
+
+      console.log(`[KissKH Client] Resolved stream for episode ${episodeId}:`, streamUrl.slice(0, 80));
+      _kisskHStreamCache.set(episodeId, { url: streamUrl, expiresAt: Date.now() + 4 * 60 * 60 * 1000 });
+      return streamUrl;
+    } catch (e) {
+      console.warn(`[KissKH Client] Failed on ${base}:`, e.message);
+    }
+  }
+  return null;
 }
 
 async function mbFetch(params) {
@@ -214,15 +262,45 @@ const LANG_MAP = [
 /**
  * Find all language versions of the title within the search results.
  */
-function findLanguageCandidates(items, title, year) {
+function findLanguageCandidates(items, title, year, type = 'movie', targetSeason = 1) {
   const candidates = [];
   const seenLangs = new Set();
 
   // Sort items to prioritize those that actually have resources
   const sortedItems = [...items].sort((a, b) => (b.hasResource ? 1 : 0) - (a.hasResource ? 1 : 0));
 
+  const targetSeasonNum = Number(targetSeason);
+
   for (const item of sortedItems) {
     const rawTitle = (item.title || '').toLowerCase();
+
+    // For TV shows, ensure we match the correct season-specific entry.
+    // MovieBox titles use varied formats: "S1", "S3", "S1-S3", "S1-4", "Season 2" etc.
+    // We must check if the target season is WITHIN the range the title covers.
+    if (type === 'tv') {
+      // Check for season range format like "S1-S3" or "S1-3"
+      const rangeMatch = rawTitle.match(/\bS(\d+)\s*[-–]\s*(?:S)?(\d+)\b/i)
+                      || rawTitle.match(/\bseason\s+(\d+)\s*[-–]\s*(\d+)\b/i);
+      if (rangeMatch) {
+        const seasonFrom = Number(rangeMatch[1]);
+        const seasonTo   = Number(rangeMatch[2]);
+        // Target season must be within the range — if so, include this entry
+        if (targetSeasonNum < seasonFrom || targetSeasonNum > seasonTo) {
+          continue; // Out of range
+        }
+        // else: in range, include this item (fall through)
+      } else {
+        // Single season format: "S1", "Season 3", etc.
+        const seasonMatch = rawTitle.match(/\b(?:season|s)\s*(\d+)\b/i);
+        if (seasonMatch) {
+          const itemSeason = Number(seasonMatch[1]);
+          if (itemSeason !== targetSeasonNum) {
+            continue; // Season mismatch
+          }
+        }
+        // No season number in title → treat as Season 1 (or all-season pack)
+      }
+    }
 
     // Check year penalty check (allow up to 6 years difference to handle late dub releases or season differences)
     const itemYear = Number(item.year);
@@ -230,7 +308,7 @@ function findLanguageCandidates(items, title, year) {
     const yearDiff = (!targetYear || !itemYear) ? 0 : Math.abs(itemYear - targetYear);
 
     // Filter items matching title closely and year correctly
-    if (titlesMatch(title, item.title) && yearDiff <= 6) {
+    if (titlesMatch(title, item.title) && (type === 'tv' || yearDiff <= 6)) {
       let code = 'en';
       let label = 'English';
 
@@ -282,12 +360,12 @@ function parsePlayInfoResult(playData, hevcSupported) {
   const isStreamHevc = (s) => {
     return (s.codecName || '').toLowerCase().includes('hevc') ||
            (s.codecName || '').toLowerCase().includes('h265') ||
-           (s.url || '').toLowerCase().includes('/h265/');
+           (s.url || '').toLowerCase().includes('/h265/') ||
+           (s.url || '').toLowerCase().includes('/hevc/');
   };
 
-  // Keep all streams so all options (like 1080p HEVC) show up in the quality switcher.
-  // We will demote HEVC from being the default (primary) stream if it's not supported by the browser.
   const filteredStreams = streams;
+  const allAreHevc = filteredStreams.every(isStreamHevc);
 
   // Detect mobile device
   const isMobile = typeof navigator !== 'undefined' && 
@@ -297,7 +375,7 @@ function parsePlayInfoResult(playData, hevcSupported) {
   // and DASH > HLS > MP4 on desktop. Prefer highest resolution within the same format.
   // If HEVC is not supported, we sort H.264 streams to the top.
   const ranked = [...filteredStreams].sort((a, b) => {
-    if (!hevcSupported) {
+    if (!hevcSupported && !allAreHevc) {
       const isHevcA = isStreamHevc(a);
       const isHevcB = isStreamHevc(b);
       if (isHevcA !== isHevcB) {
@@ -318,8 +396,6 @@ function parsePlayInfoResult(playData, hevcSupported) {
   });
 
   // Select primary stream intelligently:
-  // - For DASH/HLS: prefer the master manifest (resolution 0/empty/Auto) to enable Adaptive Bitrate Streaming (ABR)
-  // - For MP4: prefer 720p to prevent heavy buffering on start
   let primary = ranked[0];
   const fmt = primary.format?.toUpperCase();
   const isDash = fmt === 'DASH';
@@ -328,18 +404,36 @@ function parsePlayInfoResult(playData, hevcSupported) {
   if (isDash || isHls) {
     const masterManifest = filteredStreams.find(s => 
       s.format?.toUpperCase() === fmt && 
-      (!s.resolutions || parseInt(s.resolutions, 10) === 0) &&
-      (hevcSupported || !isStreamHevc(s))
+      s.url &&
+      (!s.resolutions || parseInt(s.resolutions, 10) === 0)
     );
     if (masterManifest) {
       primary = masterManifest;
+    } else if (!hevcSupported && !allAreHevc) {
+      // Find non-HEVC streams of the same format (DASH/HLS)
+      const nonHevcStreams = filteredStreams.filter(s =>
+        s.format?.toUpperCase() === fmt &&
+        s.url &&
+        s.resolutions &&
+        parseInt(s.resolutions, 10) > 0 &&
+        !isStreamHevc(s)
+      );
+      if (nonHevcStreams.length > 0) {
+        const sortedByResolution = [...nonHevcStreams].sort((a, b) => {
+          const resA = parseInt(a.resolutions, 10) || 0;
+          const resB = parseInt(b.resolutions, 10) || 0;
+          return resB - resA;
+        });
+        primary = sortedByResolution[0];
+      }
     }
   } else {
     // For MP4, prefer 720p for smooth progressive loading
     const targetRes = 720;
-    const mp4Streams = filteredStreams.filter(s => 
+    const mp4Streams = filteredStreams.filter(s =>
       s.format?.toUpperCase() === 'MP4' &&
-      (hevcSupported || !isStreamHevc(s))
+      s.url &&
+      (hevcSupported || allAreHevc || !isStreamHevc(s))
     );
     if (mp4Streams.length > 0) {
       const sortedByPreference = [...mp4Streams].sort((a, b) => {
@@ -360,7 +454,7 @@ function parsePlayInfoResult(playData, hevcSupported) {
   const qualities = [];
   if (isHls) {
     const hlsStreams = filteredStreams
-      .filter(s => s.format?.toUpperCase() === 'HLS')
+      .filter(s => s.format?.toUpperCase() === 'HLS' && s.url && (hevcSupported || allAreHevc || !isStreamHevc(s)))
       .sort((a, b) => {
         const resA = parseInt(a.resolutions, 10) || 0;
         const resB = parseInt(b.resolutions, 10) || 0;
@@ -368,8 +462,7 @@ function parsePlayInfoResult(playData, hevcSupported) {
       });
 
     hlsStreams.forEach(s => {
-      const isMaster = !s.resolutions || s.resolutions.includes(',') || parseInt(s.resolutions, 10) === 0;
-      const label = isMaster ? 'Auto' : `${parseInt(s.resolutions, 10)}p`;
+      const label = s.resolutions ? `${parseInt(s.resolutions, 10)}p` : 'Auto';
       qualities.push({
         label,
         url: s.url,
@@ -377,14 +470,30 @@ function parsePlayInfoResult(playData, hevcSupported) {
       });
     });
   } else if (isDash) {
-    qualities.push({
-      label: 'Auto',
-      url: streamUrl,
-      default: true,
-    });
+    if (primary.resolutions) {
+      const resList = String(primary.resolutions)
+        .split(',')
+        .map(r => r.trim())
+        .filter(Boolean)
+        .sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0));
+
+      resList.forEach((r, i) => {
+        qualities.push({
+          label: `${parseInt(r, 10)}p`,
+          url: streamUrl,
+          default: i === resList.length - 1,
+        });
+      });
+    } else {
+      qualities.push({
+        label: 'Auto',
+        url: streamUrl,
+        default: true,
+      });
+    }
   } else {
     const mp4Streams = filteredStreams
-      .filter(s => s.format?.toUpperCase() === 'MP4')
+      .filter(s => s.format?.toUpperCase() === 'MP4' && s.url && (hevcSupported || allAreHevc || !isStreamHevc(s)))
       .sort((a, b) => {
         const resA = parseInt(a.resolutions, 10) || 0;
         const resB = parseInt(b.resolutions, 10) || 0;
@@ -407,7 +516,48 @@ function parsePlayInfoResult(playData, hevcSupported) {
     url:  resolveSubtitleUrl(c.url),
   }));
 
-  return { streamUrl, streamFormat, qualities, subtitles };
+  // Extract a synchronous H.264 MP4 fallback url if primary stream is DASH or HLS
+  let fallbackUrl = null;
+  if (streamFormat === 'dash' || streamFormat === 'hls') {
+    const mp4Fallback = filteredStreams.find(s => 
+      s.format?.toUpperCase() === 'MP4' && (allAreHevc || !isStreamHevc(s))
+    );
+    if (mp4Fallback) {
+      fallbackUrl = mp4Fallback.url;
+    }
+  }
+
+  return { streamUrl, streamFormat, qualities, subtitles, fallbackUrl };
+}
+
+function inferResolution(r) {
+  // 1. Check resolution field
+  let res = parseInt(r.resolution, 10);
+  if (res && res > 0) return res;
+
+  // 2. Check title
+  const title = (r.title || '').toLowerCase();
+  if (title.includes('2160') || title.includes('4k')) return 2160;
+  if (title.includes('1080')) return 1080;
+  if (title.includes('720')) return 720;
+  if (title.includes('480')) return 480;
+  if (title.includes('360')) return 360;
+
+  // 3. Check url path
+  const url = (r.resourceLink || '').toLowerCase();
+  if (url.includes('2160') || url.includes('4k')) return 2160;
+  if (url.includes('1080')) return 1080;
+  if (url.includes('720')) return 720;
+  if (url.includes('480')) return 480;
+  if (url.includes('360')) return 360;
+
+  // 4. Infer from file size
+  const size = parseInt(r.size, 10) || 0;
+  if (size > 4.5 * 1024 * 1024 * 1024) return 1080; // > 4.5 GB
+  if (size > 1.8 * 1024 * 1024 * 1024) return 720;  // > 1.8 GB
+  if (size > 600 * 1024 * 1024) return 480;         // > 600 MB
+  
+  return 720; // Default fallback for movies is 720p if completely unknown
 }
 
 /**
@@ -416,38 +566,71 @@ function parsePlayInfoResult(playData, hevcSupported) {
 function parseResourcesResult(resources) {
   if (!resources?.length) return null;
 
+  const hevcSupported = isHEVCSupported();
+
+  const isResHevc = (r) =>
+    (r.codecName || '').toLowerCase().includes('hevc') ||
+    (r.codecName || '').toLowerCase().includes('h265') ||
+    (r.resourceLink || '').toLowerCase().includes('/h265/') ||
+    (r.resourceLink || '').toLowerCase().includes('/hevc/');
+
+  // Sort resources by resolution desc, then size desc
   const sorted = [...resources]
     .filter(r => r.resourceLink)
     .sort((a, b) => {
-      const resDiff = (parseInt(b.resolution, 10) || 0) - (parseInt(a.resolution, 10) || 0);
-      if (resDiff !== 0) return resDiff;
-      return (Number(b.size) || 0) - (Number(a.size) || 0);
+      const resA = inferResolution(a);
+      const resB = inferResolution(b);
+      if (resB !== resA) return resB - resA;
+      const sizeA = parseInt(a.size, 10) || 0;
+      const sizeB = parseInt(b.size, 10) || 0;
+      return sizeB - sizeA;
     });
 
   if (!sorted.length) return null;
 
   const uniqueQualities = [];
-  const seen = new Set();
+  const seenLabels = new Set();
+
+  const allAreHevc = sorted.every(isResHevc);
+
   for (const r of sorted) {
-    const res = parseInt(r.resolution, 10) || 0;
-    if (!seen.has(res)) {
-      seen.add(res);
-      uniqueQualities.push({ label: res ? `${res}p` : 'Auto', url: r.resourceLink });
+    if (!hevcSupported && isResHevc(r) && !allAreHevc) {
+      // Skip HEVC streams/resources only if we have at least one H.264 stream available as alternative
+      continue;
     }
+    const baseRes = inferResolution(r);
+    let label = `${baseRes}p`;
+
+    if (seenLabels.has(label)) {
+      const isHevc = isResHevc(r);
+      const suffix = isHevc ? ' (HEVC)' : ' (Backup)';
+      label = `${baseRes}p${suffix}`;
+
+      let counter = 2;
+      while (seenLabels.has(label)) {
+        label = `${baseRes}p${suffix} ${counter}`;
+        counter++;
+      }
+    }
+
+    seenLabels.add(label);
+    uniqueQualities.push({ label, url: r.resourceLink, sourceType: r.sourceType, sourceEpisodeId: r.sourceEpisodeId });
   }
 
-  // Mobile check: prefer 720p or 480p default streamUrl (to avoid Dolby AC3 silence on phones)
-  const isMobile = typeof window !== 'undefined' && /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
-  let defaultQuality = uniqueQualities[0];
-  if (isMobile) {
-    const mobilePreferred = uniqueQualities.find(q => q.label === '720p') ||
-                            uniqueQualities.find(q => q.label === '480p') ||
-                            uniqueQualities[0];
-    if (mobilePreferred) {
-      defaultQuality = mobilePreferred;
+  // Pick the best primary stream: prefer non-HEVC if browser doesn't support HEVC
+  let primaryQuality = uniqueQualities[0];
+  if (!hevcSupported) {
+    // sorted is highest-res first; find first non-HEVC resource from original sorted list
+    const firstNonHevc = sorted.find(r => !isResHevc(r));
+    if (firstNonHevc) {
+      // Find the matching quality entry
+      const match = uniqueQualities.find(q => q.url === firstNonHevc.resourceLink);
+      if (match) primaryQuality = match;
     }
+    // If all resources are HEVC, primaryQuality stays as uniqueQualities[0] (we have no choice)
   }
-  const streamUrl = defaultQuality?.url || null;
+
+  const streamUrl = primaryQuality?.url || null;
 
   const qualities = [...uniqueQualities]
     .sort((a, b) => {
@@ -463,14 +646,54 @@ function parseResourcesResult(resources) {
     url:  resolveSubtitleUrl(c.url),
   }));
 
-  return { streamUrl, streamFormat: 'mp4', qualities, subtitles };
+  // Carry sourceType and sourceEpisodeId on the top-level result
+  const primarySource = sorted[0];
+  return {
+    streamUrl,
+    streamFormat: 'mp4',
+    qualities,
+    subtitles,
+    sourceType: primarySource?.sourceType || 'direct',
+    sourceEpisodeId: primarySource?.sourceEpisodeId || null,
+  };
 }
 
-const STREAM_CACHE_TTL = 4 * 60 * 60 * 1000; // 4 hours cache since token lasts 24 hours
+/**
+ * Like parseResourcesResult but resolves KissKH streams client-side when needed.
+ * Returns the parsed result with streamUrl already resolved to actual HLS/MP4 URL.
+ */
+async function resolveResourcesWithClientExtraction(resources) {
+  const parsed = parseResourcesResult(resources);
+  if (!parsed) return null;
+
+  // If sourced from KissKH, resolve client-side
+  if (parsed.sourceType === 'kisskh' && parsed.sourceEpisodeId) {
+    console.log('[useCinephileStream] KissKH source detected. Resolving stream client-side...');
+    const resolvedUrl = await resolveKissKHClientSide(parsed.sourceEpisodeId);
+    if (resolvedUrl) {
+      const isHLS = resolvedUrl.includes('.m3u8');
+      return {
+        ...parsed,
+        streamUrl: resolvedUrl,
+        streamFormat: isHLS ? 'hls' : 'mp4',
+        // Replace all quality URLs with the resolved URL (KissKH only provides one stream)
+        qualities: parsed.qualities.map((q, i) => ({
+          ...q,
+          url: i === 0 ? resolvedUrl : q.url,
+        })),
+      };
+    }
+    console.warn('[useCinephileStream] KissKH client-side resolution failed. Using proxy fallback.');
+  }
+
+  return parsed;
+}
+
+const STREAM_CACHE_TTL = 2 * 60 * 1000; // 2 minutes cache since signed CDN links expire quickly
 
 const getStreamCacheKey = (subjectId, title, season, episode, lang) => {
   const identifier = subjectId || title;
-  return `cinephile_stream_cache_v3_${identifier}_${season}_${episode}_${lang}`;
+  return `cinephile_stream_cache_v6_${identifier}_${season}_${episode}_${lang}`;
 };
 
 const getCachedStream = (key) => {
@@ -498,6 +721,7 @@ export function useCinephileStream({
   enabled = true,
   subjectId: subjectIdProp = null,
   dubs = null,
+  slug = '',
 }) {
   const prefLang = typeof window !== 'undefined'
     ? localStorage.getItem('cinephile_pref_lang') || targetLang
@@ -621,13 +845,14 @@ export function useCinephileStream({
 
         // ── Step 1: Resolve subjectId via search (skip if already known) ──────
         let resolvedSubjectId = subjectIdProp;
+        let searchItems = null;
 
         if (!resolvedSubjectId) {
-          const searchItems = await mbFetch({ action: 'search', q: title, type });
+          searchItems = await mbFetch({ action: 'search', q: title, type });
           if (!alive.current) return;
           if (!searchItems?.length) throw new Error('No results found for this title.');
 
-          const candidates = findLanguageCandidates(searchItems, title, year);
+          const candidates = findLanguageCandidates(searchItems, title, year, type, season);
           let match = candidates.find(c => c.code === prefLang);
           if (!match) match = candidates.find(c => c.code === 'en') || candidates[0];
           resolvedSubjectId = match.subjectId;
@@ -653,10 +878,7 @@ export function useCinephileStream({
           : Promise.resolve(null);
         
         // ── OPTIMIZATION: Single playinfo request (was 3 separate requests) ──
-        const playinfoPromise = type !== 'movie'
-          ? mbFetch({ action: 'playinfo', id: resolvedSubjectId, se, ep })
-          : Promise.resolve(null);
-        const resourcesPromise = mbFetch({ action: 'resources', id: resolvedSubjectId, se, ep });
+        const playinfoPromise = mbFetch({ action: 'playinfo', id: resolvedSubjectId, se, ep, slug });
 
         const [detailRes, playinfoRes] = await Promise.allSettled([
           detailPromise,
@@ -668,9 +890,28 @@ export function useCinephileStream({
         // Extract dubs from detail response (if we fetched it)
         if (searchDubs === null) {
           if (detailRes.status === 'fulfilled' && detailRes.value?.dubs?.length) {
-            searchDubs = detailRes.value.dubs.filter(d => !d.langName.toLowerCase().includes('sub'));
+            searchDubs = detailRes.value.dubs.filter(d => d.langName && typeof d.langName === 'string' && !d.langName.toLowerCase().includes('sub'));
           } else {
             searchDubs = [];
+          }
+        }
+
+        // Fallback: If detail API returned no dubs, compile language options from search candidates
+        if (searchDubs.length === 0) {
+          if (!searchItems) {
+            try {
+              searchItems = await mbFetch({ action: 'search', q: title, type });
+            } catch (_) {}
+          }
+          if (searchItems && searchItems.length > 0) {
+            const candidates = findLanguageCandidates(searchItems, title, year, type, season);
+            if (candidates && candidates.length > 1) { // Only if there are multiple languages
+              searchDubs = candidates.map(c => ({
+                langCode: c.code,
+                langName: c.label,
+                subjectId: c.subjectId,
+              }));
+            }
           }
         }
 
@@ -707,18 +948,14 @@ export function useCinephileStream({
         // ── Step 3: Re-fetch streams if dub resolved to a different subjectId ─
         // e.g. user prefers Hindi but search/detail returned English ID.
         let finalPlayinfoRes = playinfoRes;
-        let finalResourcesPromise = resourcesPromise;
 
         if (String(subjectId) !== String(prefetchSubjectId)) {
           // Re-fetch with correct subjectId using single playinfo endpoint
           const [correctedPlayinfo] = await Promise.allSettled([
-            type !== 'movie'
-              ? mbFetch({ action: 'playinfo', id: subjectId, se, ep })
-              : Promise.resolve(null)
+            mbFetch({ action: 'playinfo', id: subjectId, se, ep, slug })
           ]);
           if (!alive.current) return;
           finalPlayinfoRes = correctedPlayinfo;
-          finalResourcesPromise = mbFetch({ action: 'resources', id: subjectId, se, ep });
         }
 
         // ── Step 4: Parse stream results ──────────────────────────────────────
@@ -745,7 +982,7 @@ export function useCinephileStream({
             error:        null,
             streamUrl:    upgradedUrl,
             streamFormat: primaryParsed.streamFormat,
-            fallbackUrl:  null,
+            fallbackUrl:  primaryParsed.fallbackUrl ? upgradeToHttps(primaryParsed.fallbackUrl) : null,
             qualities:    upgradedQualities,
             subtitles:    upgradedSubtitles,
             subjectId,
@@ -760,68 +997,22 @@ export function useCinephileStream({
             sessionStorage.setItem(cacheKeyToStore, JSON.stringify({ data: resultState, timestamp: Date.now() }));
           } catch (e) {}
 
-          finalResourcesPromise.then(resData => {
-            if (!alive.current) return;
-            let resources = resData;
-            if (type === 'tv' && ep > 0) {
-              resources = resources.filter(r =>
-                Number(r.se) === se &&
-                (Number(r.ep) === ep || Number(r.episode) === ep)
-              );
-            }
-            const fallbackParsed = parseResourcesResult(resources);
-            if (fallbackParsed) {
-              const upgradedFallbackUrl = fallbackParsed.streamUrl ? upgradeToHttps(fallbackParsed.streamUrl) : null;
-              const upgradedQualities = (fallbackParsed.qualities || []).map(q => ({
-                ...q,
-                url: upgradeToHttps(q.url),
-              }));
-              const upgradedSubtitles = (fallbackParsed.subtitles || []).map(s => ({
-                ...s,
-                url: resolveSubtitleUrl(s.url),
-              }));
-
-              setState(prev => {
-                if (prev.streamUrl !== upgradedUrl) return prev;
-                const updated = {
-                  ...prev,
-                  fallbackUrl: upgradedFallbackUrl || prev.fallbackUrl,
-                  qualities: [
-                    ...prev.qualities,
-                    ...upgradedQualities.filter(q => !prev.qualities.some(pq => pq.label === q.label))
-                  ],
-                  subtitles: [
-                    ...prev.subtitles,
-                    ...upgradedSubtitles.filter(sub => !prev.subtitles.some(ps => ps.lan === sub.lan))
-                  ]
-                };
-                try {
-                  const cacheKeyToStore = getStreamCacheKey(subjectIdProp, title, type === 'tv' ? season : 0, type === 'tv' ? episode : 0, prefLang);
-                  sessionStorage.setItem(cacheKeyToStore, JSON.stringify({ data: updated, timestamp: Date.now() }));
-                } catch (e) {}
-                return updated;
-              });
-            }
-          }).catch(err => {
-            console.warn('[useCinephileStream] background resources resolution failed:', err);
-          });
-
           return;
         }
 
-        // If playinfo failed, wait for resources fallback
+        // If playinfo failed, fetch resources fallback dynamically
         let fallbackParsed = null;
         try {
-          const fallbackData = await finalResourcesPromise;
+          const resources = await mbFetch({ action: 'resources', id: subjectId, se, ep });
           if (!alive.current) return;
-          let resources = fallbackData;
+          let filteredResources = resources;
           if (type === 'tv' && ep > 0) {
-            resources = resources.filter(r =>
+            filteredResources = resources.filter(r =>
               Number(r.se) === se &&
               (Number(r.ep) === ep || Number(r.episode) === ep)
             );
           }
-          fallbackParsed = parseResourcesResult(resources);
+          fallbackParsed = await resolveResourcesWithClientExtraction(filteredResources);
         } catch (err) {
           console.warn('[useCinephileStream] fallback resources fetch failed:', err);
         }
@@ -873,7 +1064,7 @@ export function useCinephileStream({
 
     return () => { alive.current = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [title, year, type, season, episode, targetLang, enabled, subjectIdProp, dubsKey]);
+  }, [title, year, type, season, episode, targetLang, enabled, subjectIdProp, dubsKey, slug]);
 
   return state;
 }

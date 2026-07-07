@@ -20,8 +20,15 @@ const getCachedData = (url) => {
     const cached = localStorage.getItem(cacheKey);
     if (!cached) return null;
     const { data, timestamp } = JSON.parse(cached);
+    const result = data.data ?? data;
+    
+    // Invalidate stale cache: if subjectId exists but detailPath is missing/null, ignore cache
+    if (result && result.subjectId && !result.detailPath) {
+      return null;
+    }
+    
     if (Date.now() - timestamp < CACHE_TTL) {
-      return data.data ?? data;
+      return result;
     }
     return null;
   } catch (e) {

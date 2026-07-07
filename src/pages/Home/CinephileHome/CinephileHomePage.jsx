@@ -177,7 +177,7 @@ export default function CinephileHomePage() {
       )}
 
       {/* Content Sections */}
-      <div className="flex flex-col gap-8 py-8">
+      <div className={`flex flex-col gap-8 pb-8 ${bannerMovies.length > 0 ? 'pt-8' : 'pt-24 md:pt-28'}`}>
         {contentSections.map((sec, idx) => (
           <CinephileSectionRow
             key={sec.section}

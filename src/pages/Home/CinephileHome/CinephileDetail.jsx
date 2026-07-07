@@ -49,6 +49,40 @@ function EmbeddedPlayer({ streamUrl, streamFormat, fallbackUrl, qualities = [], 
   );
 }
 
+// ── Netfilm / Loklok Iframe Player ─────────────────────────────────────────────
+function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
+  // Netfilm Player (Commented Out)
+  /*
+  const iframeSrc = isTV
+    ? `https://netfilm.world/spa/videoPlayPage/movies/${slug}?id=${subjectId}&detailSe=${season}&detailEp=${episode}&lang=en&type=/tv/detail`
+    : `https://netfilm.world/spa/videoPlayPage/movies/${slug}?id=${subjectId}&lang=en&type=/movie/detail`;
+  */
+
+  // Loklok Player (Active)
+  const iframeSrc = isTV
+    ? `https://lok-lok.cc/spa/videoPlayPage/movies/${slug}?id=${subjectId}&detailSe=${season}&detailEp=${episode}&lang=en&type=/tv/detail`
+    : `https://lok-lok.cc/spa/videoPlayPage/movies/${slug}?id=${subjectId}&lang=en&type=/movie/detail`;
+
+  return (
+    <div className="relative w-full aspect-[16/9] md:aspect-[100/41.0] overflow-hidden bg-black z-10 rounded-none md:rounded-2xl ring-0 md:ring-1 ring-white/10 shadow-none md:shadow-2xl">
+      {/* Cinematic Theater Ambient Backlight Glow */}
+      <div className="absolute -inset-10 bg-gradient-to-tr from-red-600/20 via-purple-600/10 to-transparent filter blur-3xl opacity-50 pointer-events-none -z-10 animate-pulse duration-[4000ms]" />
+
+      {/* Absolute wrapper to crop top title and bottom footer warning/ads */}
+      <div className="absolute inset-0 overflow-hidden">
+        <iframe
+          src={iframeSrc}
+          className="absolute left-0 w-full border-none z-10 top-[-60px] md:top-[-70px] h-[calc(100%+120px)] md:h-[calc(100%+140px)]"
+          scrolling="no"
+          allowFullScreen
+          allow="autoplay; encrypted-media"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
+        />
+      </div>
+    </div>
+  );
+}
+
 // ── Main Detail + Stream Page ─────────────────────────────────────────────────
 export default function CinephileDetail() {
   const { slug } = useParams();
@@ -56,7 +90,8 @@ export default function CinephileDetail() {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const subjectIdFromUrl = searchParams.get('sid');
-  const [playing, setPlaying] = useState(false);
+  const [playing, setPlaying] = useState(true);
+  const [useNetfilmPlayer, setUseNetfilmPlayer] = useState(false);
   const [season, setSeason] = useState(() => {
     const s = Number(searchParams.get('se') || searchParams.get('season'));
     return s > 0 ? s : 1;
@@ -70,6 +105,12 @@ export default function CinephileDetail() {
       return localStorage.getItem('cinephile_pref_lang') || 'en';
     }
     return 'en';
+  });
+  const [format, setFormat] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('cinephile_pref_format') || 'dash';
+    }
+    return 'dash';
   });
 
   // BUG #4 FIX: Ref guard to break the circular URL sync loop.
@@ -96,12 +137,71 @@ export default function CinephileDetail() {
     badge: stateMovie.badge,
   } : null);
 
+
+
+  const isTV = detail?.subjectType === 2;
+
+  const [seasonsList, setSeasonsList] = useState([]);
+  const [loadingSeasons, setLoadingSeasons] = useState(false);
+
+  useEffect(() => {
+    if (!detail?.subjectId || !isTV) return;
+    
+    if (detail.seasons && Array.isArray(detail.seasons) && detail.seasons.length > 0) {
+      setSeasonsList(detail.seasons);
+      return;
+    }
+
+    setLoadingSeasons(true);
+    const base = getApiBase();
+    fetchWithCache(`${base}?action=season_info&id=${detail.subjectId}`, 'session', 24 * 60 * 60 * 1000)
+      .then(json => {
+        if (json && json.ok && json.data && json.data.seasons) {
+          setSeasonsList(json.data.seasons);
+        }
+      })
+      .catch(err => console.error('Error fetching season info:', err))
+      .finally(() => setLoadingSeasons(false));
+  }, [detail?.subjectId, detail?.seasons, isTV]);
+
   const filteredDubs = React.useMemo(() => {
-    return detail?.dubs ? detail.dubs.filter(d => d.langName && typeof d.langName === 'string' && !d.langName.toLowerCase().includes('sub')) : [];
+    if (!detail?.dubs) return [];
+    
+    // 1. Filter out non-original sub tracks
+    const rawFiltered = detail.dubs.filter(d => 
+      d.langName && typeof d.langName === 'string' && 
+      (!d.langName.toLowerCase().includes('sub') || d.original === true)
+    );
+
+    // 2. Deduplicate by langCode (e.g. en vs en-sub)
+    const codeMap = new Map();
+    for (const d of rawFiltered) {
+      const code = d.langCode || 'en';
+      if (!codeMap.has(code)) {
+        codeMap.set(code, d);
+      } else {
+        const existing = codeMap.get(code);
+        if (!existing.original && d.original) {
+          codeMap.set(code, d);
+        }
+      }
+    }
+
+    // 3. Deduplicate by langName to prevent duplicate display options (like multiple Original Audio entries)
+    const nameMap = new Map();
+    for (const d of codeMap.values()) {
+      const name = d.langName.trim();
+      if (!nameMap.has(name)) {
+        nameMap.set(name, d);
+      }
+    }
+
+    return Array.from(nameMap.values());
   }, [detail?.dubs]);
 
 
   const activeSubjectId = detail?.subjectId || subjectIdFromUrl || null;
+
 
   // Sync selectedLang with the active dub language when details load
   useEffect(() => {
@@ -120,25 +220,39 @@ export default function CinephileDetail() {
           if (String(activeSubjectId) !== String(prefDub.subjectId)) {
             const params = new URLSearchParams(window.location.search);
             params.set('sid', prefDub.subjectId);
-            navigate({ search: `?${params.toString()}` }, { replace: true });
+            navigate({ search: `?${params.toString()}` }, { replace: true, state: location.state });
           }
         }
       }
     }
   }, [filteredDubs, activeSubjectId, selectedLang, searchParams, navigate]);
 
-  const isTV = detail?.subjectType === 2;
-  // Derive real season count: prefer seasons array length, then API season_count, then 1
+  // Moviebox link builder — uses Aoneroom's original detailPath for Netfilm compatibility
+  const getMovieboxLink = useCallback(() => {
+    const targetSubjectId = activeSubjectId || detail?.subjectId;
+    const netfilmSlug = detail?.detailPath || slug;
+    return isTV
+      ? `https://netfilm.world/spa/videoPlayPage/movies/${netfilmSlug}?id=${targetSubjectId}&detailSe=${season}&detailEp=${episode}&lang=en&type=/tv/detail`
+      : `https://netfilm.world/spa/videoPlayPage/movies/${netfilmSlug}?id=${targetSubjectId}&lang=en&type=/movie/detail`;
+  }, [slug, detail?.detailPath, activeSubjectId, detail?.subjectId, isTV, season, episode]);
+
+  // Derive real season count: prefer seasonsList length, then seasons array length, then API season_count, then 1
   const seasonCount = React.useMemo(() => {
+    if (seasonsList && Array.isArray(seasonsList) && seasonsList.length > 0) {
+      return seasonsList.length;
+    }
     if (detail?.seasons && Array.isArray(detail.seasons) && detail.seasons.length > 0) {
       return detail.seasons.length;
     }
     return detail?.season_count ?? 1;
-  }, [detail?.seasons, detail?.season_count]);
+  }, [seasonsList, detail?.seasons, detail?.season_count]);
+
   const type = isTV ? 'tv' : 'movie';
 
   const [maxEpisodes, setMaxEpisodes] = useState(50);
-  const [loadingEpisodes, setLoadingEpisodes] = useState(false);
+  const [loadingEpisodes, setLoadingEpisodes] = useState(() => {
+    return isTV && (!detail?.seasons || detail.seasons.length === 0);
+  });
 
   useEffect(() => {
     if (!detail?.subjectId || !isTV) {
@@ -146,8 +260,15 @@ export default function CinephileDetail() {
       return;
     }
 
-    if (detail?.seasons && Array.isArray(detail.seasons) && detail.seasons.length > 0) {
-      const seasonObj = detail.seasons.find(s => Number(s.se) === Number(season));
+    if (loadingSeasons) {
+      setLoadingEpisodes(true);
+      return;
+    }
+
+    const currentSeasons = seasonsList.length > 0 ? seasonsList : (detail?.seasons ?? []);
+
+    if (currentSeasons && Array.isArray(currentSeasons) && currentSeasons.length > 0) {
+      const seasonObj = currentSeasons.find(s => Number(s.se) === Number(season));
       if (seasonObj) {
         let maxEp = 0;
         if (seasonObj.maxEp && Number(seasonObj.maxEp) > 0) {
@@ -196,8 +317,8 @@ export default function CinephileDetail() {
           });
           const source = seasonResources.length > 0 ? seasonResources : json.data;
           const eps = source
-            .map(r => Number(r.ep ?? r.episode ?? 0))
-            .filter(n => !isNaN(n) && n > 0);
+              .map(r => Number(r.ep ?? r.episode ?? 0))
+              .filter(n => !isNaN(n) && n > 0);
           const maxEp = eps.length > 0 ? Math.max(...eps) : 50;
           setMaxEpisodes(maxEp);
         } else {
@@ -222,8 +343,8 @@ export default function CinephileDetail() {
       active = false;
       clearTimeout(timeoutId);
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail?.subjectId, detail?.seasons, season, isTV]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail?.subjectId, detail?.seasons, seasonsList, loadingSeasons, season, isTV]);
 
   // Sync state to URL params when state changes
   useEffect(() => {
@@ -236,7 +357,7 @@ export default function CinephileDetail() {
       const params = new URLSearchParams(window.location.search);
       params.set('se', String(season));
       params.set('ep', String(episode));
-      navigate({ search: `?${params.toString()}` }, { replace: true });
+      navigate({ search: `?${params.toString()}` }, { replace: true, state: location.state });
       // Clear the guard after React flushes the navigation
       setTimeout(() => { isSyncingUrlRef.current = false; }, 0);
     }
@@ -259,7 +380,8 @@ export default function CinephileDetail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, isTV]);
 
-  // Stream — starts when user hits Play
+  // Stream — starts when user hits Play. We use this hook to resolve the correct
+  // season-specific subjectId when season or language changes.
   const {
     loading: streamLoading,
     error: streamError,
@@ -268,6 +390,7 @@ export default function CinephileDetail() {
     fallbackUrl,
     qualities,
     subtitles,
+    subjectId: streamSubjectId,
   } = useCinephileStream({
     title: detail?.title ?? '',
     year: detail?.release_date ? String(detail.release_date).slice(0, 4) : '',
@@ -276,8 +399,9 @@ export default function CinephileDetail() {
     episode,
     subjectId: activeSubjectId || detail?.subjectId || null,
     targetLang: selectedLang,
-    enabled: playing && !!detail,
+    enabled: !!detail,
     dubs: detail?.dubs || null,
+    slug,
   });
 
   const languages = React.useMemo(() => {
@@ -299,9 +423,7 @@ export default function CinephileDetail() {
       // Update URL search params
       const params = new URLSearchParams(window.location.search);
       params.set('sid', dub.subjectId);
-      navigate({
-        search: `?${params.toString()}`
-      }, { replace: true });
+      navigate({ search: `?${params.toString()}` }, { replace: true, state: location.state });
     }
   }, [filteredDubs, navigate]);
 
@@ -312,9 +434,9 @@ export default function CinephileDetail() {
   // ── Loading state ──────────────────────────────────────────────────────────
   if (detailLoading && !hasDetail) {
     const isTvLoadingFallback = !detail && (
-      searchParams.has('se') || 
-      searchParams.has('season') || 
-      searchParams.has('ep') || 
+      searchParams.has('se') ||
+      searchParams.has('season') ||
+      searchParams.has('ep') ||
       searchParams.has('episode') ||
       (decodedSlug && (decodedSlug.toLowerCase().includes('season') || decodedSlug.toLowerCase().includes('episode')))
     );
@@ -414,7 +536,7 @@ export default function CinephileDetail() {
           <div className="flex flex-wrap items-center gap-4 mb-6 mt-4 md:mt-6">
             <div className="flex items-center gap-2.5">
               <label className="text-gray-400 text-sm font-semibold">Season</label>
-              {detailLoading && !detailApi ? (
+              {!detail ? (
                 <div className="h-9 w-28 rounded-xl bg-white/5 animate-pulse" />
               ) : (
                 <select
@@ -430,7 +552,7 @@ export default function CinephileDetail() {
             </div>
             <div className="flex items-center gap-2.5">
               <label className="text-gray-400 text-sm font-semibold">Episode</label>
-              {(detailLoading && !detailApi) || loadingEpisodes ? (
+              {(!detail) || loadingEpisodes || loadingSeasons ? (
                 <div className="h-9 w-28 rounded-xl bg-white/5 animate-pulse flex items-center justify-center text-[10px] text-gray-500 font-bold">
                   Loading...
                 </div>
@@ -487,7 +609,7 @@ export default function CinephileDetail() {
           </div>
         )}
 
-        {/* Description */}
+        {/* Description (Commented out per user request)
         <div className="mb-8">
           <h2 className="text-white text-[15px] font-bold mb-2">Overview</h2>
           {detail.description ? (
@@ -502,6 +624,7 @@ export default function CinephileDetail() {
             <p className="text-gray-500 text-[14px] italic">No description available.</p>
           )}
         </div>
+        */}
 
       </div>
     </div>

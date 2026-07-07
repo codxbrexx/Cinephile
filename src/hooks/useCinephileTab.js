@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { getApiBase } from '../utils/cinephileCache';
 
 const getCacheKey = (tabId) => `cinephile_cache_tab_${tabId}`;
-const CACHE_TTL = 12 * 60 * 60 * 1000; // 12 hours client cache
+const CACHE_TTL = 30 * 60 * 1000; // 30 minutes client cache
 
 const getCachedRecord = (tabId) => {
   try {
@@ -29,11 +29,14 @@ export function useCinephileTab(tabId = '0') {
     let cancelled = false;
     const record = getCachedRecord(tabId);
     
-    // Check if cache is fresh
+    // Check if cache is fresh and not empty
     if (record && record.timestamp && (Date.now() - record.timestamp < CACHE_TTL)) {
-      setData(record.data);
-      setLoading(false);
-      return;
+      const hasSections = record.data?.sections && record.data.sections.length > 0;
+      if (hasSections) {
+        setData(record.data);
+        setLoading(false);
+        return;
+      }
     }
 
     if (!data) {

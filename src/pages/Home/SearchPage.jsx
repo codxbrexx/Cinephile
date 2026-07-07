@@ -222,7 +222,7 @@ export default function SearchPage() {
             imdb: item.imdb,
             year: item.year,
             subjectType: item.subjectType,
-            slug: makeSlug(item.title)
+            slug: item.slug || makeSlug(item.title)
           }));
 
         // Sort results by relevance score, year, and rating
