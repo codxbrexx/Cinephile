@@ -173,35 +173,11 @@ export default function SearchPage() {
 
     const runSearch = async () => {
       try {
-        let items = [];
-        if (mediaType === 'all') {
-          const [movies, tvShows] = await Promise.all([
-            fetchFromMB('movie', q).catch(err => {
-              console.error('Movie search failed:', err);
-              return [];
-            }),
-            fetchFromMB('tv', q).catch(err => {
-              console.error('TV search failed:', err);
-              return [];
-            })
-          ]);
-          // Interleave results or merge them
-          const movieItems = movies.map(item => ({ ...item, subjectType: 1 }));
-          const tvItems = tvShows.map(item => ({ ...item, subjectType: 2 }));
-
-          // Merge based on relevance / direct order
-          const maxLength = Math.max(movieItems.length, tvItems.length);
-          for (let i = 0; i < maxLength; i++) {
-            if (movieItems[i]) items.push(movieItems[i]);
-            if (tvItems[i]) items.push(tvItems[i]);
-          }
-        } else {
-          const rawItems = await fetchFromMB(mediaType, q);
-          items = rawItems.map(item => ({
-            ...item,
-            subjectType: mediaType === 'tv' ? 2 : 1
-          }));
-        }
+        const rawItems = await fetchFromMB(mediaType, q);
+        const items = rawItems.map(item => ({
+          ...item,
+          subjectType: item.subjectType || (mediaType === 'tv' ? 2 : 1)
+        }));
 
         if (!active) return;
 

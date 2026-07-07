@@ -1293,9 +1293,6 @@ async function handleSearch(q, type) {
   const cachedData = await cacheGet(cacheKey);
   if (cachedData) return cachedData;
 
-  const subjectType = type === 'tv' ? 2 : 1;
-
-  // ── Single Query Optimization to Prevent Rate Limits ──
   const cleanQ = q.trim();
   const queries = [cleanQ];
 
@@ -1322,38 +1319,52 @@ async function handleSearch(q, type) {
     }
   }
 
-  // Fetch page 1
-  const results = await Promise.all(
-    queries.map(async (queryText) => {
-      try {
-        if (process.env.VERCEL_SEARCH_PROXY && !process.env.VERCEL) {
-          const proxyUrl = `${getVercelProxyUrl()}?action=search&q=${encodeURIComponent(queryText)}&type=${encodeURIComponent(type)}`;
-          const res = await fetch(proxyUrl, {
-            headers: {
-              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            },
-            signal: AbortSignal.timeout(6000),
-          });
-          if (res.ok) {
-            const json = await res.json();
-            return (json.data || []).map(r => ({
-              subjectId: r.subjectId,
-              title: r.title,
-              detailPath: r.slug,
-              releaseDate: r.year ? `${r.year}-01-01` : null,
-              cover: { url: r.cover },
-              imdbRatingValue: r.imdb,
-              hasResource: r.hasResource
-            }));
+  // Determine which subjectTypes to fetch (1 = movie, 2 = tv)
+  const typesToFetch = type === 'all' ? [1, 2] : [type === 'tv' ? 2 : 1];
+
+  // Fetch page 1 for all queries and types in parallel
+  const fetchPromises = [];
+  for (const queryText of queries) {
+    for (const subjectType of typesToFetch) {
+      fetchPromises.push((async () => {
+        try {
+          if (process.env.VERCEL_SEARCH_PROXY && !process.env.VERCEL) {
+            const currentTypeStr = subjectType === 2 ? 'tv' : 'movie';
+            const proxyUrl = `${getVercelProxyUrl()}?action=search&q=${encodeURIComponent(queryText)}&type=${currentTypeStr}`;
+            const res = await fetch(proxyUrl, {
+              headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+              },
+              signal: AbortSignal.timeout(6000),
+            });
+            if (res.ok) {
+              const json = await res.json();
+              return (json.data || []).map(r => ({
+                subjectId: r.subjectId,
+                title: r.title,
+                detailPath: r.slug,
+                releaseDate: r.year ? `${r.year}-01-01` : null,
+                cover: { url: r.cover },
+                imdbRatingValue: r.imdb,
+                hasResource: r.hasResource,
+                subjectType
+              }));
+            }
           }
+          const items = await h5Search(queryText, 1, 20, subjectType);
+          return (items || []).map(item => ({
+            ...item,
+            subjectType
+          }));
+        } catch (err) {
+          console.error(`[handleSearch] Search failed for query "${queryText}" type ${subjectType}:`, err);
+          return [];
         }
-        return await h5Search(queryText, 1, 20, subjectType);
-      } catch (err) {
-        console.error(`[handleSearch] Search failed for query "${queryText}":`, err);
-        return [];
-      }
-    })
-  );
+      })());
+    }
+  }
+
+  const results = await Promise.all(fetchPromises);
 
   const seenIds = new Set();
   const mergedItems = [];
@@ -1373,10 +1384,11 @@ async function handleSearch(q, type) {
           subjectId: item.subjectId,
           title: item.title,
           slug: item.detailPath ?? null,
-          year: item.releaseDate?.slice(0, 4),
-          cover: item.cover?.url,
-          imdb: item.imdbRatingValue,
+          year: item.releaseDate ? item.releaseDate.slice(0, 4) : (item.year ?? null),
+          cover: item.cover?.url || item.cover,
+          imdb: item.imdbRatingValue || item.imdb,
           hasResource: item.hasResource,
+          subjectType: item.subjectType,
           directUrl: null,
           resourceId: null,
         });
