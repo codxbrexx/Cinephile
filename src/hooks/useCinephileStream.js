@@ -20,15 +20,17 @@ import { fetchWithCache, getApiBase } from '../utils/cinephileCache';
 
 const API_BASE = getApiBase();
 
-// Cached value for HEVC support
+// Cached value for HEVC support (native video element)
 let _hevcSupported = null;
+// Cached value for HEVC support via MediaSource (MSE) — needed for DASH/HLS
+let _hevcMseSupported = null;
 
 // Clear any stale stream cache versions (like v2/v3 which might have had HEVC issues)
 if (typeof window !== 'undefined') {
   try {
     for (let i = sessionStorage.length - 1; i >= 0; i--) {
       const key = sessionStorage.key(i);
-      if (key && (key.startsWith('cinephile_stream_cache_v2_') || key.startsWith('cinephile_stream_cache_v3_') || key.startsWith('cinephile_stream_cache_v4_') || key.startsWith('cinephile_stream_cache_v5_'))) {
+      if (key && (key.startsWith('cinephile_stream_cache_v2_') || key.startsWith('cinephile_stream_cache_v3_') || key.startsWith('cinephile_stream_cache_v4_') || key.startsWith('cinephile_stream_cache_v5_') || key.startsWith('cinephile_stream_cache_v6_'))) {
         sessionStorage.removeItem(key);
       }
     }
@@ -36,12 +38,52 @@ if (typeof window !== 'undefined') {
 }
 
 
+
 /**
- * Checks if the browser supports playing HEVC/H.265 encoded streams.
+ * Checks if the browser supports HEVC/H.265 via MediaSource Extensions (MSE).
+ * This is required for DASH and HLS streaming. Android Chrome supports HEVC
+ * natively via <video src> but NOT via MSE — so this distinction is critical.
+ */
+function isHEVCMSESupported() {
+  if (typeof window === 'undefined') return false;
+  if (_hevcMseSupported !== null) return _hevcMseSupported;
+
+  const hevcMseTypes = [
+    'video/mp4; codecs="hvc1.1.6.L93.B0"',
+    'video/mp4; codecs="hev1.1.6.L93.B0"',
+    'video/mp4; codecs="hvc1"',
+    'video/mp4; codecs="hev1"',
+  ];
+
+  if ('MediaSource' in window) {
+    for (const mime of hevcMseTypes) {
+      try {
+        if (MediaSource.isTypeSupported(mime)) {
+          _hevcMseSupported = true;
+          return true;
+        }
+      } catch (_) {}
+    }
+  }
+
+  _hevcMseSupported = false;
+  return false;
+}
+
+/**
+ * Checks if the browser supports playing HEVC/H.265 via native <video> element.
+ * This covers both MSE (DASH) and progressive MP4 playback.
+ * NOTE: Android Chrome supports HEVC MP4 natively but NOT via MSE/DASH.
  */
 function isHEVCSupported() {
   if (typeof window === 'undefined') return false;
   if (_hevcSupported !== null) return _hevcSupported;
+
+  // First check MSE (stricter — needed for DASH)
+  if (isHEVCMSESupported()) {
+    _hevcSupported = true;
+    return true;
+  }
 
   const hevcMimeTypes = [
     'video/mp4; codecs="hvc1.1.6.L93.B0"',
@@ -51,19 +93,7 @@ function isHEVCSupported() {
     'video/mp4; codecs="hvc1.1.6.L93.B0,mp4a.40.2"'
   ];
 
-  // 1. Check MediaSource support (for DASH/HLS)
-  if ('MediaSource' in window) {
-    for (const mime of hevcMimeTypes) {
-      try {
-        if (MediaSource.isTypeSupported(mime)) {
-          _hevcSupported = true;
-          return true;
-        }
-      } catch (_) {}
-    }
-  }
-
-  // 2. Check HTMLVideoElement support (for progressive MP4)
+  // Check HTMLVideoElement support (for progressive MP4 only)
   try {
     const video = document.createElement('video');
     for (const mime of hevcMimeTypes) {
@@ -370,6 +400,23 @@ function parsePlayInfoResult(playData, hevcSupported) {
   // Detect mobile device
   const isMobile = typeof navigator !== 'undefined' && 
     (/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 0));
+
+  // CRITICAL FIX: On mobile, if ALL streams are HEVC and the browser cannot decode
+  // HEVC via MediaSource Extensions (MSE), return null so the hook falls through to
+  // the resources API which serves HEVC MP4 files. Android Chrome supports HEVC MP4
+  // natively via <video src> (hardware decode) but DOES NOT support HEVC via MSE/DASH.
+  // This is the root cause of "Your browser does not support" errors on Android.
+  if (isMobile && allAreHevc && !isHEVCMSESupported()) {
+    const hasDashOrHls = filteredStreams.some(s => {
+      const fmt = (s.format || '').toUpperCase();
+      return fmt === 'DASH' || fmt === 'HLS';
+    });
+    if (hasDashOrHls) {
+      // All streaming formats are HEVC and MSE can't decode them — fall through to MP4
+      console.log('[parsePlayInfoResult] Mobile + HEVC-only DASH/HLS streams + no MSE HEVC support → falling through to MP4 resources');
+      return null;
+    }
+  }
 
   // Prefer HLS > DASH > MP4 on mobile (to avoid 5.1 surround sound dialogue issues),
   // and DASH > HLS > MP4 on desktop. Prefer highest resolution within the same format.
@@ -693,7 +740,7 @@ const STREAM_CACHE_TTL = 2 * 60 * 1000; // 2 minutes cache since signed CDN link
 
 const getStreamCacheKey = (subjectId, title, season, episode, lang) => {
   const identifier = subjectId || title;
-  return `cinephile_stream_cache_v6_${identifier}_${season}_${episode}_${lang}`;
+  return `cinephile_stream_cache_v7_${identifier}_${season}_${episode}_${lang}`;
 };
 
 const getCachedStream = (key) => {
