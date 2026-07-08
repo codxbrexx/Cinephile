@@ -1394,11 +1394,12 @@ export default function VideoJsPlayer({
         }`}
         style={{
           filter: brightness > 1.0 ? `brightness(${brightness})` : 'none',
-          // In fullscreen + cover mode, ensure video stays cropped (object-cover clips via overflow:hidden on parent)
-          // This explicit inline style overrides any browser fullscreen UA stylesheet that may reset object-fit
           objectFit: scalingMode === 'contain' ? 'contain' : 'cover',
           width: '100%',
           height: '100%',
+          // Hide the video element entirely when there's a playback error so
+          // third-party "not available" pages (e.g. Netnaija) are never visible.
+          visibility: playbackError ? 'hidden' : 'visible',
         }}
         onError={(e) => {
           const videoErr = videoRef.current ? videoRef.current.error : null;
@@ -1408,7 +1409,7 @@ export default function VideoJsPlayer({
             setCurrentUrl(fallbackUrl);
           } else {
             setIsBuffering(false);
-            const isCodecError = videoErr && (videoErr.code === 4 || videoErr.code === 3); // 4 = MEDIA_ERR_SRC_NOT_SUPPORTED, 3 = MEDIA_ERR_DECODE
+            const isCodecError = videoErr && (videoErr.code === 4 || videoErr.code === 3);
             setPlaybackError(isCodecError ? 'codec' : 'generic');
           }
         }}
@@ -1432,51 +1433,13 @@ export default function VideoJsPlayer({
         </div>
       )}
 
-      {/* ── Playback Error Overlay ── */}
+      {/* ── Playback Error: Pure Black Screen ──
+           Jab bhi video load fail ho (codec error, blocked source, third-party
+           "not available" page etc.) — pura black screen dikha do.
+           Video element pehle se `visibility:hidden` set hai taaki koi bhi
+           third-party content andar se leak na ho. */}
       {playbackError && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/95 text-center px-6 z-20 pointer-events-auto">
-          <div className="w-16 h-16 rounded-full bg-red-600/10 flex items-center justify-center mb-4 border border-red-500/20">
-            <span className="text-red-500 text-3xl font-bold">⚠️</span>
-          </div>
-          <h3 className="text-white text-lg font-bold mb-2">Playback Error</h3>
-          <p className="text-gray-400 text-xs sm:text-sm max-w-md mb-6 leading-relaxed">
-            {playbackError === 'codec'
-              ? 'Your browser does not support H.265 (HEVC) decoding. Please use a browser that supports HEVC (like Chrome or Safari with hardware acceleration enabled), or try switching to a different language/version.'
-              : 'An error occurred while trying to play this video. Please check your internet connection or try switching to a different audio track/version.'}
-          </p>
-          <div className="flex gap-4">
-            <button
-              onClick={() => {
-                setPlaybackError(null);
-                setIsBuffering(true);
-                // Force video reload
-                const video = videoRef.current;
-                if (video) {
-                  const currentPos = video.currentTime;
-                  setCurrentUrl('');
-                  setTimeout(() => {
-                    setCurrentUrl(url);
-                    resumeTimeRef.current = currentPos;
-                  }, 100);
-                }
-              }}
-              className="px-5 py-2.5 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-bold rounded-xl transition-all text-xs cursor-pointer shadow-lg shadow-red-900/20"
-            >
-              Try Again
-            </button>
-            {languages.length > 1 && (
-              <button
-                onClick={() => {
-                  setActiveMenu('audio');
-                  setShowSettings(true);
-                }}
-                className="px-5 py-2.5 bg-white/10 hover:bg-white/20 text-white font-bold rounded-xl transition-all text-xs cursor-pointer"
-              >
-                Switch Audio/Dub
-              </button>
-            )}
-          </div>
-        </div>
+        <div className="absolute inset-0 bg-black z-20 pointer-events-none" />
       )}
 
       {/* ── Custom Subtitle Overlay ──
