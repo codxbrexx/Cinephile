@@ -1194,19 +1194,44 @@ export default function VideoJsPlayer({
 
   const toggleFullscreen = () => {
     const container = containerRef.current;
+    const video = videoRef.current;
     if (!container) return;
 
     if (!document.fullscreenElement) {
-      container.requestFullscreen().then(() => {
-        setIsFullscreen(true);
-        container.focus();
-      }).catch((err) => {
-        console.error('Error entering fullscreen:', err);
-      });
+      // On mobile with 'cover' (Fill/crop) mode:
+      // Request fullscreen on the container (which has overflow:hidden + the video with object-cover).
+      // This ensures the crop is preserved in fullscreen just like in the player.
+      const fsTarget = container;
+      const fsRequest =
+        fsTarget.requestFullscreen ??
+        fsTarget.webkitRequestFullscreen ??
+        fsTarget.mozRequestFullScreen ??
+        fsTarget.msRequestFullscreen;
+
+      if (fsRequest) {
+        fsRequest.call(fsTarget).then(() => {
+          setIsFullscreen(true);
+          container.focus();
+        }).catch((err) => {
+          console.error('Error entering fullscreen:', err);
+          // Fallback: try video element directly
+          if (video) {
+            const vReq = video.requestFullscreen ?? video.webkitRequestFullscreen ?? video.webkitEnterFullscreen;
+            if (vReq) vReq.call(video).catch(() => {});
+          }
+        });
+      }
     } else {
-      document.exitFullscreen().then(() => {
-        setIsFullscreen(false);
-      });
+      const exitFs =
+        document.exitFullscreen ??
+        document.webkitExitFullscreen ??
+        document.mozCancelFullScreen ??
+        document.msExitFullscreen;
+      if (exitFs) {
+        exitFs.call(document).then(() => {
+          setIsFullscreen(false);
+        }).catch(() => {});
+      }
     }
   };
 
@@ -1336,7 +1361,11 @@ export default function VideoJsPlayer({
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
       className="relative w-full h-full bg-black select-none overflow-hidden outline-none font-sans group text-white rounded-xl touch-none"
-      style={{ ...style }}
+      style={{
+        ...style,
+        // When fullscreen + cover mode: force clip so no extra content leaks outside the crop boundary
+        ...(isFullscreen && scalingMode === 'cover' ? { overflow: 'hidden' } : {}),
+      }}
     >
       {/* ── HTML5 Native Video Tag ── */}
       <video
@@ -1365,6 +1394,11 @@ export default function VideoJsPlayer({
         }`}
         style={{
           filter: brightness > 1.0 ? `brightness(${brightness})` : 'none',
+          // In fullscreen + cover mode, ensure video stays cropped (object-cover clips via overflow:hidden on parent)
+          // This explicit inline style overrides any browser fullscreen UA stylesheet that may reset object-fit
+          objectFit: scalingMode === 'contain' ? 'contain' : 'cover',
+          width: '100%',
+          height: '100%',
         }}
         onError={(e) => {
           const videoErr = videoRef.current ? videoRef.current.error : null;

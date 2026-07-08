@@ -332,3 +332,40 @@ video::-webkit-media-text-track-display {
   animation: fadeInUp 0.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: transform, opacity;
 }
+
+/* ── Fullscreen: Preserve video crop (object-fit) ──
+   Some browsers reset video styling when entering fullscreen.
+   These rules ensure the player container and video maintain the correct
+   object-fit (contain or cover) so the crop stays exactly the same. */
+
+/* Container stays black, clips overflow so cover mode stays cropped */
+:fullscreen,
+:-webkit-full-screen,
+:-moz-full-screen,
+:-ms-fullscreen {
+  background: #000 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  overflow: hidden !important;
+}
+
+/* Make sure the video inside fullscreen container stays object-cover/contain */
+:fullscreen video,
+:-webkit-full-screen video,
+:-moz-full-screen video,
+:-ms-fullscreen video {
+  width: 100% !important;
+  height: 100% !important;
+  /* object-fit is set via inline style from React — don't override here */
+}
+
+/* Fallback: video element itself when going fullscreen directly (iOS WebKit) */
+video:fullscreen,
+video:-webkit-full-screen {
+  object-fit: cover;
+  width: 100vw !important;
+  height: 100vh !important;
+}
