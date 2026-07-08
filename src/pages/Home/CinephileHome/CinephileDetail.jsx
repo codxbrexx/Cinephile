@@ -120,10 +120,50 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
     checkDevice();
   }, []);
 
+  const [isFs, setIsFs] = useState(false);
+  const [windowWidth, setWindowWidth] = useState(window.innerWidth);
+
+  useEffect(() => {
+    const handleFsChange = () => {
+      const fsEl = document.fullscreenElement ||
+                   document.webkitFullscreenElement ||
+                   document.mozFullScreenElement ||
+                   document.msFullscreenElement;
+      setIsFs(!!fsEl);
+    };
+
+    const handleResize = () => {
+      setWindowWidth(window.innerWidth);
+    };
+
+    document.addEventListener('fullscreenchange', handleFsChange);
+    document.addEventListener('webkitfullscreenchange', handleFsChange);
+    document.addEventListener('mozfullscreenchange', handleFsChange);
+    document.addEventListener('MSFullscreenChange', handleFsChange);
+    window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', handleResize);
+
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFsChange);
+      document.removeEventListener('webkitfullscreenchange', handleFsChange);
+      document.removeEventListener('mozfullscreenchange', handleFsChange);
+      document.removeEventListener('MSFullscreenChange', handleFsChange);
+      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('orientationchange', handleResize);
+    };
+  }, []);
+
   // Proportional responsive math based on desktop configuration (1600x1876 native iframe dimensions)
-  const scale = (1.04 * containerWidth) / 1600;
-  const topOffset = -145 * (containerWidth / 1152);
-  const leftOffset = -0.02 * containerWidth;
+  const activeWidth = isFs ? windowWidth : containerWidth;
+  const activeHeight = isFs ? window.innerHeight : (activeWidth / 2.318);
+
+  const scale = (1.04 * activeWidth) / 1600;
+  const leftOffset = -0.02 * activeWidth;
+  
+  // Center vertically when in fullscreen mode, otherwise use baseline offset
+  const topOffset = isFs
+    ? (activeHeight / 2 - 525.5 * scale)
+    : -145 * (activeWidth / 1152);
 
   return (
     <div
@@ -175,6 +215,9 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
               transformOrigin: 'top left',
               left: `${leftOffset}px`,
               top: `${topOffset}px`,
+              '--iframe-scale': scale,
+              '--iframe-left': `${leftOffset}px`,
+              '--iframe-top': `${topOffset}px`,
             }}
             className="absolute border-none z-10"
             scrolling="no"
