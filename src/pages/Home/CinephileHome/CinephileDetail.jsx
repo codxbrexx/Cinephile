@@ -181,19 +181,6 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
             allowFullScreen={isMobileOrTablet}
             allow={isMobileOrTablet ? "autoplay; encrypted-media; fullscreen" : "autoplay; encrypted-media"}
           />
-          {/* ── Black Shield Overlay ──
-               Netnaija kabhi kabhi "content not available / download app" page
-               dikhata hai iframe ke andar instead of actual video.
-               Cross-origin restrictions ki wajah se hum iframe ka content detect
-               nahi kar sakte, isliye poore iframe ko solid black div se cover kar
-               diya hai. Video player ke controls ab bhi interactive hain kyunki
-               pointer-events pass-through hota hai jab overlay remove hoti hai.
-               Yeh overlay permanently lagaya hai taaki netnaija ka UI (header,
-               footer, branding, error page) kabhi bhi user ko na dikhe. */}
-          <div
-            className="absolute inset-0 bg-black z-20 pointer-events-none"
-            aria-hidden="true"
-          />
         </div>
       )}
     </div>
