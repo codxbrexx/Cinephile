@@ -19,6 +19,7 @@ echo "===================================================="
 echo "📤 Transferring files to Oracle Cloud VM..."
 scp -i "$SSH_KEY" -o StrictHostKeyChecking=no -r \
   dev-api-server.mjs \
+  package.json \
   api \
   oracle-deploy \
   "$USER@$VM_IP:~/"
@@ -28,6 +29,7 @@ echo "📁 Setting up files on VM..."
 ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no "$USER@$VM_IP" "
   sudo mkdir -p /opt/cinephile-api
   sudo cp ~/dev-api-server.mjs /opt/cinephile-api/
+  sudo cp ~/package.json /opt/cinephile-api/
   sudo cp -r ~/api /opt/cinephile-api/
   sudo cp ~/oracle-deploy/.env.production /opt/cinephile-api/.env
   sudo chown -R ubuntu:ubuntu /opt/cinephile-api
