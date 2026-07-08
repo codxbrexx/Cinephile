@@ -132,7 +132,7 @@ export default function CinephileHomePage() {
             <div className="h-5 w-40 rounded bg-white/8 animate-pulse mb-4" />
             <div className="flex gap-3">
               {[0, 1, 2, 3, 4, 5].map(j => (
-                <div key={j} className="shrink-0 rounded-xl bg-white/5 animate-pulse" style={{ width: 148, height: 222 }} />
+                <div key={j} className="shrink-0 rounded-xl bg-white/5 animate-pulse" style={{ width: 'clamp(118px, 15vw, 152px)', aspectRatio: '2/2.8' }} />
               ))}
             </div>
           </div>

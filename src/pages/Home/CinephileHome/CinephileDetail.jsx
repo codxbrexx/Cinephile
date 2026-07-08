@@ -51,34 +51,136 @@ function EmbeddedPlayer({ streamUrl, streamFormat, fallbackUrl, qualities = [], 
 
 // ── Netfilm / Loklok Iframe Player ─────────────────────────────────────────────
 function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
-  // Netfilm Player (Commented Out)
-  /*
+  // Netnaija Player (Active)
   const iframeSrc = isTV
-    ? `https://netfilm.world/spa/videoPlayPage/movies/${slug}?id=${subjectId}&detailSe=${season}&detailEp=${episode}&lang=en&type=/tv/detail`
-    : `https://netfilm.world/spa/videoPlayPage/movies/${slug}?id=${subjectId}&lang=en&type=/movie/detail`;
-  */
+    ? `https://netnaija.film/videoPlayPage/${slug}?type=/tv/detail&detailSe=${season}&detailEp=${episode}&lang=en`
+    : `https://netnaija.film/videoPlayPage/${slug}?type=/movie/detail&lang=en`;
 
-  // Loklok Player (Active)
-  const iframeSrc = isTV
-    ? `https://lok-lok.cc/spa/videoPlayPage/movies/${slug}?id=${subjectId}&detailSe=${season}&detailEp=${episode}&lang=en&type=/tv/detail`
-    : `https://lok-lok.cc/spa/videoPlayPage/movies/${slug}?id=${subjectId}&lang=en&type=/movie/detail`;
+  const [status, setStatus] = useState('checking'); // 'checking' | 'ready' | 'failed'
+  const [containerWidth, setContainerWidth] = useState(1152);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    setStatus('checking');
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => {
+      controller.abort();
+    }, 4500); // 4.5 seconds timeout
+
+    // Ping the domain to see if it is reachable
+    fetch('https://netnaija.film/favicon.ico', {
+      mode: 'no-cors',
+      signal: controller.signal
+    })
+      .then(() => {
+        if (active) setStatus('ready');
+      })
+      .catch((err) => {
+        if (active) {
+          console.warn('Embed connection check failed:', err);
+          setStatus('failed');
+        }
+      })
+      .finally(() => {
+        clearTimeout(timeoutId);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+      clearTimeout(timeoutId);
+    };
+  }, [iframeSrc]);
+
+  // Track parent width for proportional scaling
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const observer = new ResizeObserver((entries) => {
+      for (let entry of entries) {
+        setContainerWidth(entry.contentRect.width);
+      }
+    });
+    observer.observe(containerRef.current);
+    return () => observer.disconnect();
+  }, []);
+
+  const [isMobileOrTablet, setIsMobileOrTablet] = useState(false);
+
+  useEffect(() => {
+    const checkDevice = () => {
+      const ua = navigator.userAgent || navigator.vendor || window.opera;
+      const isMobileUA = /android|webos|iphone|ipad|ipod|blackberry|iemobile|opera mini|mobile|tablet/i.test(ua);
+      const isIPadOS = (navigator.maxTouchPoints && navigator.maxTouchPoints > 2 && /Macintosh/.test(ua));
+      setIsMobileOrTablet(isMobileUA || isIPadOS);
+    };
+    checkDevice();
+  }, []);
+
+  // Proportional responsive math based on desktop configuration (1600x1876 native iframe dimensions)
+  const scale = (1.04 * containerWidth) / 1600;
+  const topOffset = -145 * (containerWidth / 1152);
+  const leftOffset = -0.02 * containerWidth;
 
   return (
-    <div className="relative w-full aspect-[16/9] md:aspect-[100/41.0] overflow-hidden bg-black z-10 rounded-none md:rounded-2xl ring-0 md:ring-1 ring-white/10 shadow-none md:shadow-2xl">
+    <div
+      ref={containerRef}
+      className="relative w-full aspect-[16/6.90] md:aspect-[16/6.94] overflow-hidden bg-black z-10 rounded-sm md:rounded-md ring-1 ring-white/10 shadow-2xl"
+    >
       {/* Cinematic Theater Ambient Backlight Glow */}
       <div className="absolute -inset-10 bg-gradient-to-tr from-red-600/20 via-purple-600/10 to-transparent filter blur-3xl opacity-50 pointer-events-none -z-10 animate-pulse duration-[4000ms]" />
 
-      {/* Absolute wrapper to crop top title and bottom footer warning/ads */}
-      <div className="absolute inset-0 overflow-hidden">
-        <iframe
-          src={iframeSrc}
-          className="absolute left-0 w-full border-none z-10 top-[-60px] md:top-[-70px] h-[calc(100%+120px)] md:h-[calc(100%+140px)]"
-          scrolling="no"
-          allowFullScreen
-          allow="autoplay; encrypted-media"
-          sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
-        />
-      </div>
+      {status === 'checking' && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#070b14]/90 backdrop-blur-sm z-20 text-white gap-4">
+          <FaSpinner className="animate-spin text-red-600 text-3xl md:text-4xl" />
+          <p className="text-gray-400 text-xs md:text-sm font-medium animate-pulse">Establishing secure connection to streaming server...</p>
+        </div>
+      )}
+
+      {status === 'failed' && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#070b14]/95 backdrop-blur-md z-20 text-white p-2 sm:p-4 md:p-6 text-center select-none overflow-y-auto">
+          <div className="flex flex-col gap-1.5 sm:gap-2 text-left w-fit max-w-xs sm:max-w-sm md:max-w-md text-[9px] sm:text-[11px] md:text-sm text-gray-300 font-sans">
+            <div className="flex items-start gap-1.5">
+              <span className="flex items-center justify-center w-3 h-3 sm:w-4 sm:h-4 rounded-full bg-red-600/20 text-red-400 text-[7px] sm:text-[9px] font-bold mt-0.5 shrink-0">1</span>
+              <span>Go to browser <strong>Settings</strong></span>
+            </div>
+            <div className="flex items-start gap-1.5">
+              <span className="flex items-center justify-center w-3 h-3 sm:w-4 sm:h-4 rounded-full bg-red-600/20 text-red-400 text-[7px] sm:text-[9px] font-bold mt-0.5 shrink-0">2</span>
+              <span>Go to <strong>Privacy and security</strong> → <strong>Security</strong></span>
+            </div>
+            <div className="flex items-start gap-1.5">
+              <span className="flex items-center justify-center w-3 h-3 sm:w-4 sm:h-4 rounded-full bg-red-600/20 text-red-400 text-[7px] sm:text-[9px] font-bold mt-0.5 shrink-0">3</span>
+              <span>Enable <strong>Use secure DNS</strong> → <strong>Select DNS provider</strong></span>
+            </div>
+            <div className="flex items-start gap-1.5">
+              <span className="flex items-center justify-center w-3 h-3 sm:w-4 sm:h-4 rounded-full bg-red-600/20 text-red-400 text-[7px] sm:text-[9px] font-bold mt-0.5 shrink-0">4</span>
+              <span>Choose <strong>Google (Public DNS)</strong> or <strong>Cloudflare</strong></span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {status === 'ready' && (
+        <div className="absolute inset-0 overflow-hidden">
+          <iframe
+            src={iframeSrc}
+            referrerPolicy="no-referrer"
+            style={{
+              width: '1600px',
+              height: '1876px',
+              transform: `scale(${scale})`,
+              transformOrigin: 'top left',
+              left: `${leftOffset}px`,
+              top: `${topOffset}px`,
+            }}
+            className="absolute border-none z-10"
+            scrolling="no"
+            allowFullScreen={isMobileOrTablet}
+            allow={isMobileOrTablet ? "autoplay; encrypted-media; fullscreen" : "autoplay; encrypted-media"}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -146,7 +248,7 @@ export default function CinephileDetail() {
 
   useEffect(() => {
     if (!detail?.subjectId || !isTV) return;
-    
+
     if (detail.seasons && Array.isArray(detail.seasons) && detail.seasons.length > 0) {
       setSeasonsList(detail.seasons);
       return;
@@ -166,10 +268,10 @@ export default function CinephileDetail() {
 
   const filteredDubs = React.useMemo(() => {
     if (!detail?.dubs) return [];
-    
+
     // 1. Filter out non-original sub tracks
-    const rawFiltered = detail.dubs.filter(d => 
-      d.langName && typeof d.langName === 'string' && 
+    const rawFiltered = detail.dubs.filter(d =>
+      d.langName && typeof d.langName === 'string' &&
       (!d.langName.toLowerCase().includes('sub') || d.original === true)
     );
 
@@ -227,13 +329,13 @@ export default function CinephileDetail() {
     }
   }, [filteredDubs, activeSubjectId, selectedLang, searchParams, navigate]);
 
-  // Moviebox link builder — uses Aoneroom's original detailPath for Netfilm compatibility
+  // Moviebox link builder — uses Aoneroom's original detailPath for Netnaija compatibility
   const getMovieboxLink = useCallback(() => {
     const targetSubjectId = activeSubjectId || detail?.subjectId;
     const netfilmSlug = detail?.detailPath || slug;
     return isTV
-      ? `https://netfilm.world/spa/videoPlayPage/movies/${netfilmSlug}?id=${targetSubjectId}&detailSe=${season}&detailEp=${episode}&lang=en&type=/tv/detail`
-      : `https://netfilm.world/spa/videoPlayPage/movies/${netfilmSlug}?id=${targetSubjectId}&lang=en&type=/movie/detail`;
+      ? `https://netnaija.film/videoPlayPage/${netfilmSlug}?id=${targetSubjectId}&detailSe=${season}&detailEp=${episode}&lang=en&type=/tv/detail`
+      : `https://netnaija.film/videoPlayPage/${netfilmSlug}?id=${targetSubjectId}&lang=en&type=/movie/detail`;
   }, [slug, detail?.detailPath, activeSubjectId, detail?.subjectId, isTV, season, episode]);
 
   // Derive real season count: prefer seasonsList length, then seasons array length, then API season_count, then 1
@@ -317,8 +419,8 @@ export default function CinephileDetail() {
           });
           const source = seasonResources.length > 0 ? seasonResources : json.data;
           const eps = source
-              .map(r => Number(r.ep ?? r.episode ?? 0))
-              .filter(n => !isNaN(n) && n > 0);
+            .map(r => Number(r.ep ?? r.episode ?? 0))
+            .filter(n => !isNaN(n) && n > 0);
           const maxEp = eps.length > 0 ? Math.max(...eps) : 50;
           setMaxEpisodes(maxEp);
         } else {
@@ -399,7 +501,7 @@ export default function CinephileDetail() {
     episode,
     subjectId: activeSubjectId || detail?.subjectId || null,
     targetLang: selectedLang,
-    enabled: !!detail,
+    enabled: false,
     dubs: detail?.dubs || null,
     slug,
   });
@@ -474,7 +576,7 @@ export default function CinephileDetail() {
       <SEO title={`${title} — Watch on Cinephile`} description={detail.description || `Watch ${title} on Cinephile.`} />
 
       {/* Backdrop hero */}
-      <div className="relative w-full overflow-hidden" style={{ height: 'clamp(260px, 44vw, 500px)' }}>
+      <div className="relative w-full overflow-hidden" style={{ height: 'clamp(280px, 45vw, 500px)' }}>
         {detail.poster_url && (
           <>
             <img
@@ -528,86 +630,69 @@ export default function CinephileDetail() {
         </div>
       </div>
 
+      {/* Video Player area (Centered Premium Card Layout) */}
+      {playing && (
+        <div className="w-full bg-[#070b14] pb-8 mt-8 md:mt-12">
+          <div className="max-w-6xl mx-auto px-4 md:px-8 mt-30">
+            <NetfilmIframePlayer
+              slug={detail?.detailPath || slug}
+              subjectId={activeSubjectId || detail?.subjectId}
+              season={season}
+              episode={episode}
+              isTV={isTV}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Main content */}
-      <div className="max-w-4xl mx-auto px-4 md:px-8 pb-16 mt-8 md:mt-12">
+      <div className={`max-w-7xl mx-auto px-4 md:px-8 pb-16 ${playing ? 'mt-8' : 'mt-8 md:mt-12'}`}>
 
-        {/* TV Season/Episode picker */}
-        {isTV && (
-          <div className="flex flex-wrap items-center gap-4 mb-6 mt-4 md:mt-6">
-            <div className="flex items-center gap-2.5">
-              <label className="text-gray-400 text-sm font-semibold">Season</label>
-              {!detail ? (
-                <div className="h-9 w-28 rounded-xl bg-white/5 animate-pulse" />
-              ) : (
-                <select
-                  value={season}
-                  onChange={e => { setSeason(Number(e.target.value)); setEpisode(1); }}
-                  className="bg-[#151926] border border-white/10 text-white text-sm rounded-xl px-4 py-2 focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500/35 transition-all cursor-pointer font-medium hover:bg-[#1a1f30] hover:border-white/20"
-                >
-                  {Array.from({ length: seasonCount || 1 }, (_, i) => i + 1).map(s => (
-                    <option key={s} value={s}>Season {s}</option>
-                  ))}
-                </select>
-              )}
+        {/* Controls Row (Commented Out per User Request) */}
+        {/*
+        <div className="flex flex-wrap items-center justify-between gap-4 mb-6 mt-4 md:mt-6">
+          {isTV ? (
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2.5">
+                <label className="text-gray-400 text-sm font-semibold">Season</label>
+                {!detail ? (
+                  <div className="h-9 w-28 rounded-xl bg-white/5 animate-pulse" />
+                ) : (
+                  <select
+                    value={season}
+                    onChange={e => { setSeason(Number(e.target.value)); setEpisode(1); }}
+                    className="bg-[#151926] border border-white/10 text-white text-sm rounded-xl px-4 py-2 focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500/35 transition-all cursor-pointer font-medium hover:bg-[#1a1f30] hover:border-white/20"
+                  >
+                    {Array.from({ length: seasonCount || 1 }, (_, i) => i + 1).map(s => (
+                      <option key={s} value={s}>Season {s}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              <div className="flex items-center gap-2.5">
+                <label className="text-gray-400 text-sm font-semibold">Episode</label>
+                {(!detail) || loadingEpisodes || loadingSeasons ? (
+                  <div className="h-9 w-28 rounded-xl bg-white/5 animate-pulse flex items-center justify-center text-[10px] text-gray-500 font-bold">
+                    Loading...
+                  </div>
+                ) : (
+                  <select
+                    value={episode}
+                    onChange={e => { setEpisode(Number(e.target.value)); }}
+                    className="bg-[#151926] border border-white/10 text-white text-sm rounded-xl px-4 py-2 focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500/35 transition-all cursor-pointer font-medium hover:bg-[#1a1f30] hover:border-white/20"
+                  >
+                    {Array.from({ length: maxEpisodes }, (_, i) => i + 1).map(ep => (
+                      <option key={ep} value={ep}>Episode {ep}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
             </div>
-            <div className="flex items-center gap-2.5">
-              <label className="text-gray-400 text-sm font-semibold">Episode</label>
-              {(!detail) || loadingEpisodes || loadingSeasons ? (
-                <div className="h-9 w-28 rounded-xl bg-white/5 animate-pulse flex items-center justify-center text-[10px] text-gray-500 font-bold">
-                  Loading...
-                </div>
-              ) : (
-                <select
-                  value={episode}
-                  onChange={e => { setEpisode(Number(e.target.value)); }}
-                  className="bg-[#151926] border border-white/10 text-white text-sm rounded-xl px-4 py-2 focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500/35 transition-all cursor-pointer font-medium hover:bg-[#1a1f30] hover:border-white/20"
-                >
-                  {Array.from({ length: maxEpisodes }, (_, i) => i + 1).map(ep => (
-                    <option key={ep} value={ep}>Episode {ep}</option>
-                  ))}
-                </select>
-              )}
-            </div>
-          </div>
-        )}
+          ) : <div />}
+        </div>
+        */}
 
-        {/* Video Player area */}
-        {playing && (
-          <div className="mb-8">
-            {streamLoading && !streamUrl && (
-              <div className="w-full aspect-video rounded-2xl bg-[#0d1117] flex items-center justify-center ring-1 ring-white/8">
-                <div className="flex flex-col items-center gap-3">
-                  <FaSpinner className="text-red-500 text-3xl animate-spin" />
-                  <p className="text-gray-400 text-sm">Finding stream…</p>
-                </div>
-              </div>
-            )}
-            {!streamLoading && streamError && (
-              <div className="w-full aspect-video rounded-2xl bg-[#0d1117] flex items-center justify-center ring-1 ring-red-900/30">
-                <div className="text-center space-y-2">
-                  <p className="text-red-400 font-semibold">Stream not available</p>
-                  <p className="text-gray-500 text-sm">{streamError}</p>
-                  <button onClick={() => setPlaying(false)} className="text-sm text-gray-400 underline">Cancel</button>
-                </div>
-              </div>
-            )}
-            {streamUrl && (
-              <EmbeddedPlayer
-                key={isTV ? `${slug}-${season}-${episode}` : slug}
-                streamUrl={streamUrl}
-                streamFormat={streamFormat}
-                fallbackUrl={fallbackUrl}
-                qualities={qualities}
-                subtitles={subtitles}
-                title={isTV ? `${title} — S${season}E${episode}` : title}
-                languages={languages}
-                activeLang={activeLang}
-                onLangChange={handleLangChange}
-                isLoading={streamLoading}
-              />
-            )}
-          </div>
-        )}
+        {/* Video Player rendered above */}
 
         {/* Description (Commented out per user request)
         <div className="mb-8">

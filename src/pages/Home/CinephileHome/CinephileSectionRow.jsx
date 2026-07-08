@@ -60,7 +60,7 @@ export default function CinephileSectionRow({ section, movies = [], onMovieClick
             key={movie.subjectId ?? `${section}-${i}`}
             className="shrink-0 animate-fadeInUp"
             style={{
-              width: 'clamp(130px, 16vw, 168px)',
+              width: 'clamp(118px, 15vw, 152px)',
               scrollSnapAlign: 'start',
               animationDelay: `${Math.min(i, 6) * 60}ms`,
               animationFillMode: 'both',

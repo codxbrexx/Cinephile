@@ -705,7 +705,55 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
         }
       }
 
-        // 2. Retry via rotating residential proxy dispatcher (only if we have active proxies)
+        // 2. Strategy 1: Vercel Proxy Fallback (High Quality, bypassing VM geo-blocks - Fast)
+        if (!process.env.VERCEL && process.env.VERCEL_SEARCH_PROXY) {
+          try {
+            const requestHeaders = buildSignedHeaders(method, originalUrl, 'application/json', contentType, body, includePlayMode, token, true);
+            const res = await fetch(`${getVercelProxyUrl()}?action=proxy_client`, {
+              method: 'POST',
+              headers: { 
+                'Content-Type': 'application/json',
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+              },
+              body: JSON.stringify({
+                url: originalUrl,
+                headers: requestHeaders
+              }),
+              signal: AbortSignal.timeout(timeout)
+            });
+            if (res.ok) {
+              const text = await res.text();
+              let data;
+              try {
+                data = JSON.parse(text);
+              } catch (jsonErr) {
+                throw new Error(`Vercel Proxy HTTP ${res.status} JSON parse failed: ${jsonErr.message}`);
+              }
+              if (data.code === 440 || data.code === 406 || data.code === 403) {
+                throw new Error(`API block code ${data.code}: ${data.message}`);
+              }
+              if (data.code === 441) {
+                throw new Error('MOBILE_TOKEN_EXPIRED');
+              }
+              if (data.code !== 0 && data.code !== undefined) {
+                throw new Error(`API error code ${data.code}: ${data.message}`);
+              }
+              if (hostIdx !== -1) {
+                activeHostIndex = hostIdx;
+              }
+              return data.data ?? data;
+            }
+            throw new Error(`Vercel Proxy returned HTTP ${res.status}`);
+          } catch (proxyErr) {
+            if (proxyErr.message === 'MOBILE_TOKEN_EXPIRED') {
+              throw proxyErr;
+            }
+            lastErr = proxyErr;
+            console.warn(`[apiRequest] Vercel proxy request to ${base} failed: ${proxyErr.message}. Trying SOCKS proxy fallback...`);
+          }
+        }
+
+        // 3. Strategy 2: Rotating residential proxy dispatcher (SOCKS/HTTP)
         try {
           if (proxyDispatchers.length > 0) {
             return await tryFetch(false, false);
@@ -716,71 +764,24 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
           if (socksErr.message === 'MOBILE_TOKEN_EXPIRED') {
             throw socksErr;
           }
-          console.warn(`[apiRequest] SOCKS proxy request to ${base} failed: ${socksErr.message}. Trying fallbacks...`);
+          lastErr = socksErr;
+          console.warn(`[apiRequest] SOCKS proxy request to ${base} failed: ${socksErr.message}. Trying CF Worker fallback...`);
+        }
 
-          // Strategy 1: Vercel Proxy Fallback (High Quality, bypassing VM geo-blocks)
-          if (!process.env.VERCEL && process.env.VERCEL_SEARCH_PROXY) {
-            try {
-              const requestHeaders = buildSignedHeaders(method, originalUrl, 'application/json', contentType, body, includePlayMode, token, true);
-              const res = await fetch(`${getVercelProxyUrl()}?action=proxy_client`, {
-                method: 'POST',
-                headers: { 
-                  'Content-Type': 'application/json',
-                  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-                },
-                body: JSON.stringify({
-                  url: originalUrl,
-                  headers: requestHeaders
-                }),
-                signal: AbortSignal.timeout(timeout)
-              });
-              if (res.ok) {
-                const text = await res.text();
-                let data;
-                try {
-                  data = JSON.parse(text);
-                } catch (jsonErr) {
-                  throw new Error(`Vercel Proxy HTTP ${res.status} JSON parse failed: ${jsonErr.message}`);
-                }
-                if (data.code === 440 || data.code === 406 || data.code === 403) {
-                  throw new Error(`API block code ${data.code}: ${data.message}`);
-                }
-                if (data.code === 441) {
-                  throw new Error('MOBILE_TOKEN_EXPIRED');
-                }
-                if (data.code !== 0 && data.code !== undefined) {
-                  throw new Error(`API error code ${data.code}: ${data.message}`);
-                }
-                if (hostIdx !== -1) {
-                  activeHostIndex = hostIdx;
-                }
-                return data.data ?? data;
-              }
-              throw new Error(`Vercel Proxy returned HTTP ${res.status}`);
-            } catch (proxyErr) {
-              if (proxyErr.message === 'MOBILE_TOKEN_EXPIRED') {
-                throw proxyErr;
-              }
-              lastErr = proxyErr;
-              console.warn(`[apiRequest] Vercel proxy request to ${base} failed: ${proxyErr.message}`);
+        // 4. Strategy 3: Fallback to Cloudflare Worker proxies (slowest backup)
+        if (CF_PROXIES.length > 0) {
+          try {
+            return await tryFetch(true);
+          } catch (proxyErr) {
+            if (proxyErr.message === 'MOBILE_TOKEN_EXPIRED') {
+              throw proxyErr;
             }
+            lastErr = proxyErr;
+            console.warn(`[apiRequest] CF Proxy request to ${base} failed: ${proxyErr.message}`);
           }
-
-          // Strategy 2: Fallback to Cloudflare Worker proxies (if configured and Vercel/SOCKS failed)
-          if (CF_PROXIES.length > 0) {
-            try {
-              return await tryFetch(true);
-            } catch (proxyErr) {
-              if (proxyErr.message === 'MOBILE_TOKEN_EXPIRED') {
-                throw proxyErr;
-              }
-              lastErr = proxyErr;
-              console.warn(`[apiRequest] CF Proxy request to ${base} failed: ${proxyErr.message}`);
-            }
-          } else {
-            lastErr = lastErr ?? socksErr;
-          }
-      }
+        } else {
+          lastErr = lastErr ?? new Error('All proxy strategies failed.');
+        }
     }
     throw lastErr ?? new Error('All hosts exhausted');
   };

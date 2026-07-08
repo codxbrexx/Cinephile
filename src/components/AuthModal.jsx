@@ -185,28 +185,28 @@ export default function AuthModal({ isOpen, onClose }) {
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.95, opacity: 0, y: 20 }}
               transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-              className="w-full max-w-[400px] bg-[#0b0f19]/95 backdrop-blur-2xl border border-white/10 rounded-3xl shadow-2xl shadow-black overflow-hidden pointer-events-auto"
+              className="w-full max-w-[360px] sm:max-w-[400px] bg-[#0b0f19]/95 backdrop-blur-2xl border border-white/10 rounded-2xl sm:rounded-3xl shadow-2xl shadow-black overflow-hidden pointer-events-auto"
             >
-              <div className="p-8">
+              <div className="p-5 sm:p-8">
                 {/* Header */}
-                <div className="flex justify-between items-center mb-8">
+                <div className="flex justify-between items-center mb-5 sm:mb-8">
                   <div className="flex items-center gap-2">
-                    <img src="/logo.svg" alt="Cinephile" className="w-40" />
+                    <img src="/logo.svg" alt="Cinephile" className="w-32 sm:w-40" />
                   </div>
                   <button
                     onClick={onClose}
-                    className="p-2 bg-white/5 hover:bg-white/10 rounded-full text-gray-400 hover:text-white transition-colors"
+                    className="p-1.5 sm:p-2 bg-white/5 hover:bg-white/10 rounded-full text-gray-400 hover:text-white transition-colors"
                   >
-                    <FaTimes />
+                    <FaTimes className="text-xs sm:text-sm" />
                   </button>
                 </div>
 
                 {/* Tabs */}
-                <div className="flex gap-1 p-1 bg-white/5 rounded-xl mb-6">
+                <div className="flex gap-1 p-1 bg-white/5 rounded-xl mb-5 sm:mb-6">
                   <button
                     type="button"
                     onClick={() => handleSwitchTab(true)}
-                    className={`flex-1 py-2 text-sm font-semibold rounded-lg transition-all duration-300 ${
+                    className={`flex-1 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold rounded-lg transition-all duration-300 ${
                       isLogin ? 'bg-red-600 text-white shadow-lg' : 'text-gray-400 hover:text-white'
                     }`}
                   >
@@ -215,7 +215,7 @@ export default function AuthModal({ isOpen, onClose }) {
                   <button
                     type="button"
                     onClick={() => handleSwitchTab(false)}
-                    className={`flex-1 py-2 text-sm font-semibold rounded-lg transition-all duration-300 ${
+                    className={`flex-1 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold rounded-lg transition-all duration-300 ${
                       !isLogin ? 'bg-red-600 text-white shadow-lg' : 'text-gray-400 hover:text-white'
                     }`}
                   >
@@ -232,10 +232,10 @@ export default function AuthModal({ isOpen, onClose }) {
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -4 }}
                       transition={{ duration: 0.2 }}
-                      className="flex items-start gap-2.5 mb-6 bg-red-500/10 border border-red-500/25 rounded-xl px-4 py-3"
+                      className="flex items-start gap-2 mb-4 sm:mb-6 bg-red-500/10 border border-red-500/25 rounded-xl px-3 sm:px-4 py-2.5 sm:py-3"
                     >
-                      <FaExclamationCircle className="text-red-400 text-base shrink-0 mt-0.5" />
-                      <p className="text-red-300 text-sm font-medium leading-snug">{error}</p>
+                      <FaExclamationCircle className="text-red-400 text-sm sm:text-base shrink-0 mt-0.5" />
+                      <p className="text-red-300 text-xs sm:text-sm font-medium leading-snug">{error}</p>
                     </motion.div>
                   ) : (
                     <motion.p
@@ -243,7 +243,7 @@ export default function AuthModal({ isOpen, onClose }) {
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
-                      className="text-gray-400 text-sm mb-6 text-center"
+                      className="text-gray-400 text-xs sm:text-sm mb-5 sm:mb-6 text-center"
                     >
                       {isLogin
                         ? 'Welcome back! Sign in to access your Watchlist.'
@@ -254,7 +254,7 @@ export default function AuthModal({ isOpen, onClose }) {
 
                 {/* Form OR Forgot Password */}
                 {showReset ? (
-                  <form className="space-y-4" onSubmit={handleForgotPassword}>
+                  <form className="space-y-3 sm:space-y-4" onSubmit={handleForgotPassword}>
                     {/* Honeypot field for bot protection */}
                     <div className="absolute opacity-0 -z-50 pointer-events-none" aria-hidden="true">
                       <input
@@ -270,15 +270,15 @@ export default function AuthModal({ isOpen, onClose }) {
                       <motion.div
                         initial={{ opacity: 0, scale: 0.95 }}
                         animate={{ opacity: 1, scale: 1 }}
-                        className="flex flex-col items-center gap-3 py-4 text-center"
+                        className="flex flex-col items-center gap-2 sm:gap-3 py-3 sm:py-4 text-center"
                       >
-                        <FaCheckCircle className="text-green-400 text-4xl" />
-                        <p className="text-green-300 font-semibold text-sm">Reset email sent!</p>
-                        <p className="text-gray-500 text-xs">Check your inbox for a password reset link from Firebase.</p>
+                        <FaCheckCircle className="text-green-400 text-3xl sm:text-4xl" />
+                        <p className="text-green-300 font-semibold text-xs sm:text-sm">Reset email sent!</p>
+                        <p className="text-gray-500 text-[10px] sm:text-xs">Check your inbox for a password reset link from Firebase.</p>
                         <button
                           type="button"
                           onClick={() => { setShowReset(false); setResetSent(false); setError(''); }}
-                          className="mt-2 text-sm text-red-400 hover:text-red-300 font-semibold underline underline-offset-2 transition-colors"
+                          className="mt-1 text-xs sm:text-sm text-red-400 hover:text-red-300 font-semibold underline underline-offset-2 transition-colors"
                         >
                           ← Back to Log In
                         </button>
@@ -286,8 +286,8 @@ export default function AuthModal({ isOpen, onClose }) {
                     ) : (
                       <>
                         <div className="relative">
-                          <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none">
-                            <FaEnvelope className="text-gray-500 text-sm" />
+                          <div className="absolute inset-y-0 left-3 sm:left-4 flex items-center pointer-events-none">
+                            <FaEnvelope className="text-gray-500 text-xs sm:text-sm" />
                           </div>
                           <input
                             type="email"
@@ -295,21 +295,21 @@ export default function AuthModal({ isOpen, onClose }) {
                             value={resetEmail}
                             onChange={(e) => setResetEmail(e.target.value)}
                             placeholder="Your email address"
-                            className="w-full bg-black/20 border border-white/10 rounded-xl py-3 pl-11 pr-4 text-white placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-red-500 focus:border-red-500 transition-all font-medium text-sm"
+                            className="w-full bg-black/20 border border-white/10 rounded-xl py-2.5 sm:py-3 pl-10 sm:pl-11 pr-4 text-white placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-red-500 focus:border-red-500 transition-all font-medium text-xs sm:text-sm"
                           />
                         </div>
                         <button
                           type="submit"
                           disabled={loading}
-                          className="w-full py-3.5 flex justify-center items-center gap-2 bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white font-bold rounded-xl shadow-[0_0_20px_rgba(220,38,38,0.3)] transition-all active:scale-[0.98]"
+                          className="w-full py-3 sm:py-3.5 flex justify-center items-center gap-2 bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white text-xs sm:text-sm font-bold rounded-xl shadow-[0_0_20px_rgba(220,38,38,0.3)] transition-all active:scale-[0.98]"
                         >
-                          {loading && <FaSpinner className="animate-spin" />}
+                          {loading && <FaSpinner className="animate-spin text-xs" />}
                           Send Reset Link
                         </button>
                         <button
                           type="button"
                           onClick={() => { setShowReset(false); setError(''); }}
-                          className="w-full text-sm text-gray-500 hover:text-gray-300 font-semibold transition-colors py-1"
+                          className="w-full text-xs sm:text-sm text-gray-500 hover:text-gray-300 font-semibold transition-colors py-1"
                         >
                           ← Back to Log In
                         </button>
@@ -320,24 +320,24 @@ export default function AuthModal({ isOpen, onClose }) {
                   <motion.div
                     initial={{ opacity: 0, scale: 0.95 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    className="flex flex-col items-center gap-3 py-4 text-center"
+                    className="flex flex-col items-center gap-2 sm:gap-3 py-3 sm:py-4 text-center"
                   >
-                    <FaCheckCircle className="text-green-400 text-4xl" />
-                    <h2 className="text-white font-bold text-lg mt-2">Verify your email</h2>
-                    <p className="text-gray-400 text-sm">
+                    <FaCheckCircle className="text-green-400 text-3xl sm:text-4xl" />
+                    <h2 className="text-white font-bold text-base sm:text-lg mt-1">Verify your email</h2>
+                    <p className="text-gray-400 text-xs sm:text-sm">
                       We've sent a verification link to <strong className="text-white">{email}</strong>. 
                       Please check your inbox and click the link to activate your account.
                     </p>
                     <button
                       type="button"
                       onClick={() => handleSwitchTab(true)}
-                      className="mt-4 w-full py-3.5 bg-white/10 hover:bg-white/20 text-white font-bold rounded-xl transition-all"
+                      className="mt-3 w-full py-3 bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-bold rounded-xl transition-all"
                     >
                       Return to Log In
                     </button>
                   </motion.div>
                 ) : (
-                <form className="space-y-4" onSubmit={handleSubmit}>
+                <form className="space-y-3.5 sm:space-y-4" onSubmit={handleSubmit}>
                   {/* Honeypot field for bot protection */}
                   <div className="absolute opacity-0 -z-50 pointer-events-none" aria-hidden="true">
                     <input
@@ -356,8 +356,8 @@ export default function AuthModal({ isOpen, onClose }) {
                       exit={{ opacity: 0, height: 0 }}
                       className="relative"
                     >
-                      <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none">
-                        <FaUser className="text-gray-500 text-sm" />
+                      <div className="absolute inset-y-0 left-3 sm:left-4 flex items-center pointer-events-none">
+                        <FaUser className="text-gray-500 text-xs sm:text-sm" />
                       </div>
                       <input
                         type="text"
@@ -365,14 +365,14 @@ export default function AuthModal({ isOpen, onClose }) {
                         value={name}
                         onChange={(e) => setName(e.target.value)}
                         placeholder="Full Name"
-                        className="w-full bg-black/20 border border-white/10 rounded-xl py-3 pl-11 pr-4 text-white placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-red-500 focus:border-red-500 transition-all font-medium text-sm"
+                        className="w-full bg-black/20 border border-white/10 rounded-xl py-2.5 sm:py-3 pl-10 sm:pl-11 pr-4 text-white placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-red-500 focus:border-red-500 transition-all font-medium text-xs sm:text-sm"
                       />
                     </motion.div>
                   )}
 
                   <div className="relative">
-                    <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none">
-                      <FaEnvelope className="text-gray-500 text-sm" />
+                    <div className="absolute inset-y-0 left-3 sm:left-4 flex items-center pointer-events-none">
+                      <FaEnvelope className="text-gray-500 text-xs sm:text-sm" />
                     </div>
                     <input
                       type="email"
@@ -380,13 +380,13 @@ export default function AuthModal({ isOpen, onClose }) {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="Email Address"
-                      className="w-full bg-black/20 border border-white/10 rounded-xl py-3 pl-11 pr-4 text-white placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-red-500 focus:border-red-500 transition-all font-medium text-sm"
+                      className="w-full bg-black/20 border border-white/10 rounded-xl py-2.5 sm:py-3 pl-10 sm:pl-11 pr-4 text-white placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-red-500 focus:border-red-500 transition-all font-medium text-xs sm:text-sm"
                     />
                   </div>
 
                   <div className="relative">
-                    <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none">
-                      <FaLock className="text-gray-500 text-sm" />
+                    <div className="absolute inset-y-0 left-3 sm:left-4 flex items-center pointer-events-none">
+                      <FaLock className="text-gray-500 text-xs sm:text-sm" />
                     </div>
                     <input
                       type="password"
@@ -394,16 +394,16 @@ export default function AuthModal({ isOpen, onClose }) {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Password"
-                      className="w-full bg-black/20 border border-white/10 rounded-xl py-3 pl-11 pr-4 text-white placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-red-500 focus:border-red-500 transition-all font-medium text-sm"
+                      className="w-full bg-black/20 border border-white/10 rounded-xl py-2.5 sm:py-3 pl-10 sm:pl-11 pr-4 text-white placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-red-500 focus:border-red-500 transition-all font-medium text-xs sm:text-sm"
                     />
                   </div>
 
                   {isLogin && (
-                    <div className="flex justify-end -mt-1">
+                    <div className="flex justify-end -mt-1.5">
                       <button
                         type="button"
                         onClick={() => { setShowReset(true); setResetEmail(email); setError(''); }}
-                        className="text-xs text-gray-500 hover:text-red-400 font-semibold underline underline-offset-2 transition-colors"
+                        className="text-[10px] sm:text-xs text-gray-500 hover:text-red-400 font-semibold underline underline-offset-2 transition-colors"
                       >
                         Forgot password?
                       </button>
@@ -413,13 +413,13 @@ export default function AuthModal({ isOpen, onClose }) {
                   <button
                     type="submit"
                     disabled={loading}
-                    className={`w-full py-3.5 mt-2 flex justify-center items-center gap-2 disabled:opacity-50 text-white font-bold rounded-xl transition-all active:scale-[0.98] ${
+                    className={`w-full py-3 mt-1.5 flex justify-center items-center gap-2 disabled:opacity-50 text-white font-bold rounded-xl transition-all active:scale-[0.98] text-xs sm:text-sm ${
                       pendingGoogleCred
                         ? 'bg-blue-600 hover:bg-blue-500 shadow-[0_0_20px_rgba(37,99,235,0.3)]'
                         : 'bg-red-600 hover:bg-red-500 shadow-[0_0_20px_rgba(220,38,38,0.3)]'
                     }`}
                   >
-                    {loading && <FaSpinner className="animate-spin" />}
+                    {loading && <FaSpinner className="animate-spin text-xs" />}
                     {pendingGoogleCred
                       ? <><FaGoogle /> Sign In & Link Google</>
                       : (isLogin ? 'Continue' : 'Create Account')
@@ -429,9 +429,9 @@ export default function AuthModal({ isOpen, onClose }) {
                 )}
 
                 {/* Divider */}
-                <div className="flex items-center gap-3 my-6">
+                <div className="flex items-center gap-3 my-4 sm:my-6">
                   <div className="flex-1 h-px bg-white/10" />
-                  <span className="text-xs text-gray-500 uppercase font-semibold">Or</span>
+                  <span className="text-[10px] sm:text-xs text-gray-500 uppercase font-semibold">Or</span>
                   <div className="flex-1 h-px bg-white/10" />
                 </div>
 
@@ -440,9 +440,9 @@ export default function AuthModal({ isOpen, onClose }) {
                   type="button"
                   disabled={loading}
                   onClick={handleGoogleSignIn}
-                  className="w-full flex items-center justify-center gap-3 py-3 bg-white/5 hover:bg-white/10 border border-white/10 text-white font-bold rounded-xl transition-all active:scale-[0.98] disabled:opacity-50"
+                  className="w-full flex items-center justify-center gap-3 py-2.5 sm:py-3 bg-white/5 hover:bg-white/10 border border-white/10 text-white text-xs sm:text-sm font-bold rounded-xl transition-all active:scale-[0.98] disabled:opacity-50"
                 >
-                  <FaGoogle className="text-red-500" />
+                  <FaGoogle className="text-red-500 text-xs sm:text-sm" />
                   Continue with Google
                 </button>
               </div>

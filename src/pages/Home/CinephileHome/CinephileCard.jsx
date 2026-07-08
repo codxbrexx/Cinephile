@@ -34,7 +34,7 @@ const CinephileCard = memo(({ movie, onClick }) => {
       aria-label={name}
     >
       {/* Poster */}
-      <div className="relative w-full aspect-[2/3] bg-[#111827] overflow-hidden">
+      <div className="relative w-full aspect-[2/2.8] bg-[#111827] overflow-hidden">
         {/* Skeleton shimmer */}
         {!imgLoaded && !imgError && (
           <div className="absolute inset-0 animate-pulse bg-gradient-to-b from-white/5 to-transparent" />
