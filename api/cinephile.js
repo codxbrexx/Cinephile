@@ -17,6 +17,7 @@ import crypto from 'node:crypto';
 import Redis from 'ioredis';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fetch, ProxyAgent, Agent } from 'undici';
 
 // Disable TLS reject unauthorized globally to allow proxying third-party streams with invalid certs
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
@@ -230,7 +231,6 @@ async function fetchLatestWebshareProxies() {
 }
 
 async function validateProxies() {
-  const { ProxyAgent, Agent } = await import('undici');
   const { SocksClient } = await import('socks');
   
   const createSocksDispatcher = (proxyUrl) => {
@@ -668,6 +668,9 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
               throw new Error(`HTTP ${res.status} JSON parse failed: ${jsonErr.message}. Content: ${text.slice(0, 500)}`);
             }
             if (data.code === 440 || data.code === 406 || data.code === 403) {
+              if (data.code === 406 && (data.message === 'find no content' || (data.message || '').toLowerCase().includes('no content'))) {
+                return { searchResults: [] };
+              }
               throw new Error(`API block code ${data.code}: ${data.message}`);
             }
             if (data.code === 441) {
@@ -730,6 +733,9 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
                 throw new Error(`Vercel Proxy HTTP ${res.status} JSON parse failed: ${jsonErr.message}`);
               }
               if (data.code === 440 || data.code === 406 || data.code === 403) {
+                if (data.code === 406 && (data.message === 'find no content' || (data.message || '').toLowerCase().includes('no content'))) {
+                  return { searchResults: [] };
+                }
                 throw new Error(`API block code ${data.code}: ${data.message}`);
               }
               if (data.code === 441) {
@@ -824,7 +830,7 @@ async function h5Fetch(path, options = {}) {
       const fetchOpts = { ...options };
       // On Vercel production, direct cloud IP is blocked by Aoneroom (406), so we MUST route through residential SOCKS proxies.
       // Locally, we bypass proxyDispatcher for sub-second speed since our residential IP is not blocked.
-      if (process.env.VERCEL && proxyDispatcher) {
+      if (proxyDispatcher) {
         fetchOpts.dispatcher = proxyDispatcher;
       }
       
@@ -1197,68 +1203,14 @@ function reportTokenFailure(token) {
 }
 
 async function h5Search(q, page, perPage, subjectType) {
-  const token = await getOrFetchH5Token();
-  const path = '/wefeed-h5api-bff/subject/search';
-  const bodyObj = { keyword: q, page, perPage, subjectType };
-
-  const headers = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-    'Content-Type': 'application/json',
-    'Accept': 'application/json',
-    'Authorization': `Bearer ${token}`,
-  };
-
-  const makeRequest = async () => {
-    const res = await h5Fetch(path, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(bodyObj),
-      signal: AbortSignal.timeout(8000),
-      forceProxy: false, // Try direct fetch first for speed, fallback to proxy if blocked (status 406)
-    });
-
-    if (res.status === 429 || res.status === 406) {
-      reportTokenFailure(token);
-      throw new Error('H5_TOKEN_EXPIRED');
-    }
-
-    if (res.status === 400 || res.status === 401) {
-      const text = await res.text();
-      let isTokenErr = false;
-      try {
-        const json = JSON.parse(text);
-        if (json.message === 'invalid token' || json.reason === 'PARAMS_ERROR') {
-          isTokenErr = true;
-        }
-      } catch {}
-      if (isTokenErr) {
-        reportTokenFailure(token);
-        throw new Error('H5_TOKEN_EXPIRED');
-      }
-      throw new Error(`H5 Search HTTP ${res.status}: ${text}`);
-    }
-
-    if (!res.ok) {
-      throw new Error(`H5 Search HTTP ${res.status}`);
-    }
-
-    const json = await res.json();
-    if (json.code !== 0) {
-      throw new Error(`H5 Search API code ${json.code}: ${json.message}`);
-    }
-
-    return json.data?.items ?? [];
-  };
-
   try {
-    return await makeRequest();
+    const data = await apiRequest('/wefeed-mobile-bff/subject-api/search', {
+      method: 'POST',
+      json: { keyword: q, page, perPage, subjectType }
+    });
+    return data?.items ?? [];
   } catch (err) {
-    if (err.message === 'H5_TOKEN_EXPIRED') {
-      console.warn('[Cinephile API] H5 token expired/invalid/rate-limited, refetching...');
-      const newToken = await getOrFetchH5Token();
-      headers['Authorization'] = `Bearer ${newToken}`;
-      return await makeRequest();
-    }
+    console.error('[Cinephile API] Mobile API search failed:', err.message);
     throw err;
   }
 }
@@ -1341,6 +1293,7 @@ async function handleSearch(q, type) {
 
   const results = await Promise.all(fetchPromises);
 
+
   const seenIds = new Set();
   const mergedItems = [];
 
@@ -1358,7 +1311,7 @@ async function handleSearch(q, type) {
         mergedItems.push({
           subjectId: item.subjectId,
           title: item.title,
-          slug: item.detailPath ?? null,
+          slug: item.detailPath || (item.detailUrl ? item.detailUrl.split('/detail/')[1] : null),
           year: item.releaseDate ? item.releaseDate.slice(0, 4) : (item.year ?? null),
           cover: item.cover?.url || item.cover,
           imdb: item.imdbRatingValue || item.imdb,
@@ -3549,6 +3502,8 @@ export default async function handler(req, res) {
         if (!id) return res.status(400).json({ error: 'Missing id' });
         result = await handleResources(baseUrl, id, Number(se ?? 0), Number(ep ?? 0));
         break;
+
+
 
       case 'season_info':
         res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=7200');

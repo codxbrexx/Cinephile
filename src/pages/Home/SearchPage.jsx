@@ -128,7 +128,7 @@ export default function SearchPage() {
   useEffect(() => {
     const id = setTimeout(() => {
       setDebouncedQuery(query);
-    }, 350);
+    }, 200);
     return () => clearTimeout(id);
   }, [query]);
 
