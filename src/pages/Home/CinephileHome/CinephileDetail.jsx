@@ -124,32 +124,48 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
 
   useEffect(() => {
-    const handleFsChange = () => {
-      const fsEl = document.fullscreenElement ||
-                   document.webkitFullscreenElement ||
-                   document.mozFullScreenElement ||
-                   document.msFullscreenElement;
-      setIsFs(!!fsEl);
+    const checkFullscreen = () => {
+      const isNativeFs = !!(
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.mozFullScreenElement ||
+        document.msFullscreenElement
+      );
+
+      // On mobile, if native fullscreen API doesn't report it correctly due to cross-origin isolation,
+      // check if the current window dimensions match the device screen size (with minor leeway)
+      const isDimensionFs = 
+        Math.abs(window.innerWidth - window.screen.width) < 15 || 
+        Math.abs(window.innerHeight - window.screen.height) < 15 ||
+        Math.abs(window.innerWidth - window.screen.height) < 15 ||
+        Math.abs(window.innerHeight - window.screen.width) < 15;
+
+      setIsFs(isNativeFs || isDimensionFs);
     };
 
-    const handleResize = () => {
-      setWindowWidth(window.innerWidth);
+    const handleFsChange = () => {
+      checkFullscreen();
+      // Double check after layout settles
+      setTimeout(checkFullscreen, 350);
     };
 
     document.addEventListener('fullscreenchange', handleFsChange);
     document.addEventListener('webkitfullscreenchange', handleFsChange);
     document.addEventListener('mozfullscreenchange', handleFsChange);
     document.addEventListener('MSFullscreenChange', handleFsChange);
-    window.addEventListener('resize', handleResize);
-    window.addEventListener('orientationchange', handleResize);
+    window.addEventListener('resize', handleFsChange);
+    window.addEventListener('orientationchange', handleFsChange);
+
+    // Initial check
+    checkFullscreen();
 
     return () => {
       document.removeEventListener('fullscreenchange', handleFsChange);
       document.removeEventListener('webkitfullscreenchange', handleFsChange);
       document.removeEventListener('mozfullscreenchange', handleFsChange);
       document.removeEventListener('MSFullscreenChange', handleFsChange);
-      window.removeEventListener('resize', handleResize);
-      window.removeEventListener('orientationchange', handleResize);
+      window.removeEventListener('resize', handleFsChange);
+      window.removeEventListener('orientationchange', handleFsChange);
     };
   }, []);
 
@@ -168,7 +184,9 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
   return (
     <div
       ref={containerRef}
-      className="relative w-full aspect-[16/6.90] md:aspect-[16/6.94] overflow-hidden bg-black z-10 rounded-sm md:rounded-md ring-1 ring-white/10 shadow-2xl"
+      className={`relative w-full overflow-hidden bg-black z-10 rounded-sm md:rounded-md ring-1 ring-white/10 shadow-2xl ${
+        isFs ? 'fixed inset-0 w-screen h-screen z-50' : 'aspect-[16/6.90] md:aspect-[16/6.94]'
+      }`}
     >
       {/* Cinematic Theater Ambient Backlight Glow */}
       <div className="absolute -inset-10 bg-gradient-to-tr from-red-600/20 via-purple-600/10 to-transparent filter blur-3xl opacity-50 pointer-events-none -z-10 animate-pulse duration-[4000ms]" />
@@ -221,8 +239,8 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
             }}
             className="absolute border-none z-10"
             scrolling="no"
-            allowFullScreen={isMobileOrTablet}
-            allow={isMobileOrTablet ? "autoplay; encrypted-media; fullscreen" : "autoplay; encrypted-media"}
+            allowFullScreen={true} // Allow native player's fullscreen button to trigger it
+            allow="autoplay; encrypted-media; fullscreen"
           />
         </div>
       )}

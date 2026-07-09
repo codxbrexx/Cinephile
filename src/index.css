@@ -373,10 +373,50 @@ video:-webkit-full-screen {
 /* ── Fullscreen: Preserve iframe crop and scaling ──
    Overrides browser user-agent styles when the iframe is requested
    to enter fullscreen mode natively, restoring our custom scaling variables
-   and positions to keep the player cropped exactly. */
-iframe:fullscreen,
-iframe:-webkit-full-screen,
-iframe:-moz-full-screen,
+   and positions to keep the player cropped exactly.
+   Written as separate blocks to prevent browsers from discarding rules due to unknown prefixed selectors. */
+iframe:fullscreen {
+  position: fixed !important;
+  width: 1600px !important;
+  height: 1876px !important;
+  transform: scale(var(--iframe-scale)) !important;
+  transform-origin: top left !important;
+  left: var(--iframe-left) !important;
+  top: var(--iframe-top) !important;
+  background: #000 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+}
+
+iframe:-webkit-full-screen {
+  position: fixed !important;
+  width: 1600px !important;
+  height: 1876px !important;
+  transform: scale(var(--iframe-scale)) !important;
+  transform-origin: top left !important;
+  left: var(--iframe-left) !important;
+  top: var(--iframe-top) !important;
+  background: #000 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+}
+
+iframe:-moz-full-screen {
+  position: fixed !important;
+  width: 1600px !important;
+  height: 1876px !important;
+  transform: scale(var(--iframe-scale)) !important;
+  transform-origin: top left !important;
+  left: var(--iframe-left) !important;
+  top: var(--iframe-top) !important;
+  background: #000 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+}
+
 iframe:-ms-fullscreen {
   position: fixed !important;
   width: 1600px !important;
