@@ -97,6 +97,18 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
     return () => observer.disconnect();
   }, []);
 
+  const [isMobileOrTablet, setIsMobileOrTablet] = useState(false);
+
+  useEffect(() => {
+    const checkDevice = () => {
+      const ua = navigator.userAgent || navigator.vendor || window.opera;
+      const isMobileUA = /android|webos|iphone|ipad|ipod|blackberry|iemobile|opera mini|mobile|tablet/i.test(ua);
+      const isIPadOS = (navigator.maxTouchPoints && navigator.maxTouchPoints > 2 && /Macintosh/.test(ua));
+      setIsMobileOrTablet(isMobileUA || isIPadOS);
+    };
+    checkDevice();
+  }, []);
+
   // ── Fullscreen swap ──────────────────────────────────────────────────────────
   // When the user taps netnaija's own fullscreen button the IFRAME element itself
   // goes fullscreen (document.fullscreenElement === iframeRef.current).
@@ -115,27 +127,41 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
         document.mozFullScreenElement ||
         document.msFullscreenElement;
 
-      // Only intercept when the iframe (not our container) went fullscreen
-      if (fsEl && iframeRef.current && fsEl === iframeRef.current) {
-        swappingRef.current = true;
-        const container = containerRef.current;
+      // Only swap on mobile/tablet devices
+      if (isMobileOrTablet) {
+        // If the iframe went fullscreen (native netnaija player button), swap to container fullscreen
+        if (fsEl && iframeRef.current && fsEl === iframeRef.current) {
+          swappingRef.current = true;
+          const container = containerRef.current;
 
-        const doExit =
-          document.exitFullscreen?.bind(document) ||
-          document.webkitExitFullscreen?.bind(document) ||
-          document.mozCancelFullScreen?.bind(document) ||
-          document.msExitFullscreen?.bind(document);
+          const doExit =
+            document.exitFullscreen?.bind(document) ||
+            document.webkitExitFullscreen?.bind(document) ||
+            document.mozCancelFullScreen?.bind(document) ||
+            document.msExitFullscreen?.bind(document);
 
-        const doEnter = (el) =>
-          el?.requestFullscreen?.() ||
-          el?.webkitRequestFullscreen?.() ||
-          el?.mozRequestFullScreen?.() ||
-          el?.msRequestFullscreen?.();
+          const doEnter = (el) =>
+            el?.requestFullscreen?.() ||
+            el?.webkitRequestFullscreen?.() ||
+            el?.mozRequestFullScreen?.() ||
+            el?.msRequestFullscreen?.();
 
-        Promise.resolve(doExit?.())
-          .then(() => doEnter(container))
-          .catch(() => {})
-          .finally(() => { swappingRef.current = false; });
+          Promise.resolve(doExit?.())
+            .then(() => doEnter(container))
+            .catch(() => {})
+            .finally(() => { swappingRef.current = false; });
+        }
+
+        // Lock to landscape layout when container enters fullscreen, unlock when it exits
+        if (fsEl && containerRef.current && fsEl === containerRef.current) {
+          if (screen.orientation && screen.orientation.lock) {
+            screen.orientation.lock('landscape').catch(() => {});
+          }
+        } else if (!fsEl) {
+          if (screen.orientation && screen.orientation.unlock) {
+            screen.orientation.unlock();
+          }
+        }
       }
     };
 
@@ -150,7 +176,7 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
       document.removeEventListener('mozfullscreenchange', handleFsChange);
       document.removeEventListener('MSFullscreenChange', handleFsChange);
     };
-  }, []);
+  }, [isMobileOrTablet]);
 
   // Scale math — containerWidth updates automatically (ResizeObserver) when
   // fullscreen changes, so the crop stays consistent at every size.
@@ -212,8 +238,9 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
             }}
             className="absolute border-none z-10"
             scrolling="no"
-            allowFullScreen
-            allow="autoplay; encrypted-media; fullscreen"
+            /* PC pe full screen disabled: allowFullScreen and allow values adjusted dynamically for mobile only */
+            allowFullScreen={isMobileOrTablet}
+            allow={isMobileOrTablet ? "autoplay; encrypted-media; fullscreen" : "autoplay; encrypted-media"}
           />
         </div>
       )}
