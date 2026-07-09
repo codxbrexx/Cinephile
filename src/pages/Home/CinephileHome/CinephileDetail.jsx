@@ -124,48 +124,32 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
 
   useEffect(() => {
-    const checkFullscreen = () => {
-      const isNativeFs = !!(
-        document.fullscreenElement ||
-        document.webkitFullscreenElement ||
-        document.mozFullScreenElement ||
-        document.msFullscreenElement
-      );
-
-      // On mobile, if native fullscreen API doesn't report it correctly due to cross-origin isolation,
-      // check if the current window dimensions match the device screen size (with minor leeway)
-      const isDimensionFs = 
-        Math.abs(window.innerWidth - window.screen.width) < 15 || 
-        Math.abs(window.innerHeight - window.screen.height) < 15 ||
-        Math.abs(window.innerWidth - window.screen.height) < 15 ||
-        Math.abs(window.innerHeight - window.screen.width) < 15;
-
-      setIsFs(isNativeFs || isDimensionFs);
+    const handleFsChange = () => {
+      const fsEl = document.fullscreenElement ||
+                   document.webkitFullscreenElement ||
+                   document.mozFullScreenElement ||
+                   document.msFullscreenElement;
+      setIsFs(!!fsEl);
     };
 
-    const handleFsChange = () => {
-      checkFullscreen();
-      // Double check after layout settles
-      setTimeout(checkFullscreen, 350);
+    const handleResize = () => {
+      setWindowWidth(window.innerWidth);
     };
 
     document.addEventListener('fullscreenchange', handleFsChange);
     document.addEventListener('webkitfullscreenchange', handleFsChange);
     document.addEventListener('mozfullscreenchange', handleFsChange);
     document.addEventListener('MSFullscreenChange', handleFsChange);
-    window.addEventListener('resize', handleFsChange);
-    window.addEventListener('orientationchange', handleFsChange);
-
-    // Initial check
-    checkFullscreen();
+    window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', handleResize);
 
     return () => {
       document.removeEventListener('fullscreenchange', handleFsChange);
       document.removeEventListener('webkitfullscreenchange', handleFsChange);
       document.removeEventListener('mozfullscreenchange', handleFsChange);
       document.removeEventListener('MSFullscreenChange', handleFsChange);
-      window.removeEventListener('resize', handleFsChange);
-      window.removeEventListener('orientationchange', handleFsChange);
+      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('orientationchange', handleResize);
     };
   }, []);
 
@@ -180,6 +164,43 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
   const topOffset = isFs
     ? (activeHeight / 2 - 525.5 * scale)
     : -145 * (activeWidth / 1152);
+
+  // Request fullscreen on parent container instead of iframe to preserve cropping perfectly
+  const toggleContainerFullscreen = () => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    if (!document.fullscreenElement &&
+        !document.webkitFullscreenElement &&
+        !document.mozFullScreenElement &&
+        !document.msFullscreenElement) {
+      const fsRequest =
+        container.requestFullscreen ??
+        container.webkitRequestFullscreen ??
+        container.mozRequestFullScreen ??
+        container.msFullscreenElement;
+
+      if (fsRequest) {
+        fsRequest.call(container).then(() => {
+          setIsFs(true);
+        }).catch((err) => {
+          console.error('Error entering fullscreen:', err);
+        });
+      }
+    } else {
+      const exitFs =
+        document.exitFullscreen ??
+        document.webkitExitFullscreen ??
+        document.mozCancelFullScreen ??
+        document.msExitFullscreen;
+
+      if (exitFs) {
+        exitFs.call(document).then(() => {
+          setIsFs(false);
+        }).catch(() => {});
+      }
+    }
+  };
 
   return (
     <div
@@ -222,27 +243,47 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
       )}
 
       {status === 'ready' && (
-        <div className="absolute inset-0 overflow-hidden">
-          <iframe
-            src={iframeSrc}
-            referrerPolicy="no-referrer"
-            style={{
-              width: '1600px',
-              height: '1876px',
-              transform: `scale(${scale})`,
-              transformOrigin: 'top left',
-              left: `${leftOffset}px`,
-              top: `${topOffset}px`,
-              '--iframe-scale': scale,
-              '--iframe-left': `${leftOffset}px`,
-              '--iframe-top': `${topOffset}px`,
-            }}
-            className="absolute border-none z-10"
-            scrolling="no"
-            allowFullScreen={true} // Allow native player's fullscreen button to trigger it
-            allow="autoplay; encrypted-media; fullscreen"
-          />
-        </div>
+        <>
+          <div className="absolute inset-0 overflow-hidden">
+            <iframe
+              src={iframeSrc}
+              referrerPolicy="no-referrer"
+              style={{
+                width: '1600px',
+                height: '1876px',
+                transform: `scale(${scale})`,
+                transformOrigin: 'top left',
+                left: `${leftOffset}px`,
+                top: `${topOffset}px`,
+                '--iframe-scale': scale,
+                '--iframe-left': `${leftOffset}px`,
+                '--iframe-top': `${topOffset}px`,
+              }}
+              className="absolute border-none z-10"
+              scrolling="no"
+              allowFullScreen={false} // Disable direct iframe fullscreen so only our container controls it
+              allow="autoplay; encrypted-media"
+            />
+          </div>
+
+          {/* Premium Custom Floating Fullscreen Trigger */}
+          <button
+            onClick={toggleContainerFullscreen}
+            className="absolute top-4 right-4 z-30 px-3.5 py-2 rounded-xl bg-black/60 hover:bg-black/85 text-white border border-white/10 backdrop-blur-md transition-all active:scale-95 flex items-center justify-center gap-2 text-xs font-bold shadow-lg cursor-pointer select-none"
+          >
+            {isFs ? (
+              <>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 text-red-500"><path d="M4 14h6v6m10-6h-6v6M4 10h6V4m10 6h-6V4"/></svg>
+                <span>Exit Fullscreen</span>
+              </>
+            ) : (
+              <>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 text-red-500"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+                <span>Fullscreen</span>
+              </>
+            )}
+          </button>
+        </>
       )}
     </div>
   );
