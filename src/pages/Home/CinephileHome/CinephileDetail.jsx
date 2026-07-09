@@ -218,6 +218,8 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
               '--iframe-scale': scale,
               '--iframe-left': `${leftOffset}px`,
               '--iframe-top': `${topOffset}px`,
+              clipPath: 'inset(194px 32px 1019px 32px)',
+              WebkitClipPath: 'inset(194px 32px 1019px 32px)',
             }}
             className="absolute border-none z-10"
             scrolling="no"
