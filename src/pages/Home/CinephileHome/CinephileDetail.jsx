@@ -59,111 +59,104 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
   const [status, setStatus] = useState('checking'); // 'checking' | 'ready' | 'failed'
   const [containerWidth, setContainerWidth] = useState(1152);
   const containerRef = useRef(null);
+  const iframeRef = useRef(null);
+  const swappingRef = useRef(false); // prevents re-entrant fullscreen swap
 
+  // Ping check — verify the domain is reachable before showing iframe
   useEffect(() => {
     let active = true;
     setStatus('checking');
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => {
-      controller.abort();
-    }, 4500); // 4.5 seconds timeout
+    const timeoutId = setTimeout(() => controller.abort(), 4500);
 
-    // Ping the domain to see if it is reachable.
-    // Note: mode:'no-cors' always gives an opaque success response even for blocked domains,
-    // so we just use it to check network reachability (abort = genuinely unreachable).
     fetch('https://netnaija.film/favicon.ico', {
       mode: 'no-cors',
       signal: controller.signal
     })
-      .then(() => {
-        if (active) setStatus('ready');
-      })
+      .then(() => { if (active) setStatus('ready'); })
       .catch((err) => {
         if (active) {
           console.warn('Embed connection check failed:', err);
           setStatus('failed');
         }
       })
-      .finally(() => {
-        clearTimeout(timeoutId);
-      });
+      .finally(() => clearTimeout(timeoutId));
 
-    return () => {
-      active = false;
-      controller.abort();
-      clearTimeout(timeoutId);
-    };
+    return () => { active = false; controller.abort(); clearTimeout(timeoutId); };
   }, [iframeSrc]);
 
-  // Track parent width for proportional scaling
+  // Track container width — ResizeObserver fires automatically when the container
+  // enters fullscreen (width changes to window.innerWidth), so scale recalculates.
   useEffect(() => {
     if (!containerRef.current) return;
     const observer = new ResizeObserver((entries) => {
-      for (let entry of entries) {
-        setContainerWidth(entry.contentRect.width);
-      }
+      for (let entry of entries) setContainerWidth(entry.contentRect.width);
     });
     observer.observe(containerRef.current);
     return () => observer.disconnect();
   }, []);
 
-  const [isMobileOrTablet, setIsMobileOrTablet] = useState(false);
-
-  useEffect(() => {
-    const checkDevice = () => {
-      const ua = navigator.userAgent || navigator.vendor || window.opera;
-      const isMobileUA = /android|webos|iphone|ipad|ipod|blackberry|iemobile|opera mini|mobile|tablet/i.test(ua);
-      const isIPadOS = (navigator.maxTouchPoints && navigator.maxTouchPoints > 2 && /Macintosh/.test(ua));
-      setIsMobileOrTablet(isMobileUA || isIPadOS);
-    };
-    checkDevice();
-  }, []);
-
-  const [isFs, setIsFs] = useState(false);
-  const [windowWidth, setWindowWidth] = useState(window.innerWidth);
-
+  // ── Fullscreen swap ──────────────────────────────────────────────────────────
+  // When the user taps netnaija's own fullscreen button the IFRAME element itself
+  // goes fullscreen (document.fullscreenElement === iframeRef.current).
+  // At that point the browser strips our overflow:hidden crop from the container.
+  //
+  // Solution: detect this, immediately exit iframe-fullscreen, then request
+  // fullscreen on our CONTAINER instead.  The container keeps overflow:hidden so
+  // the exact same crop is preserved — just scaled up to fill the whole screen.
   useEffect(() => {
     const handleFsChange = () => {
-      const fsEl = document.fullscreenElement ||
-                   document.webkitFullscreenElement ||
-                   document.mozFullScreenElement ||
-                   document.msFullscreenElement;
-      setIsFs(!!fsEl);
-    };
+      if (swappingRef.current) return;
 
-    const handleResize = () => {
-      setWindowWidth(window.innerWidth);
+      const fsEl =
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.mozFullScreenElement ||
+        document.msFullscreenElement;
+
+      // Only intercept when the iframe (not our container) went fullscreen
+      if (fsEl && iframeRef.current && fsEl === iframeRef.current) {
+        swappingRef.current = true;
+        const container = containerRef.current;
+
+        const doExit =
+          document.exitFullscreen?.bind(document) ||
+          document.webkitExitFullscreen?.bind(document) ||
+          document.mozCancelFullScreen?.bind(document) ||
+          document.msExitFullscreen?.bind(document);
+
+        const doEnter = (el) =>
+          el?.requestFullscreen?.() ||
+          el?.webkitRequestFullscreen?.() ||
+          el?.mozRequestFullScreen?.() ||
+          el?.msRequestFullscreen?.();
+
+        Promise.resolve(doExit?.())
+          .then(() => doEnter(container))
+          .catch(() => {})
+          .finally(() => { swappingRef.current = false; });
+      }
     };
 
     document.addEventListener('fullscreenchange', handleFsChange);
     document.addEventListener('webkitfullscreenchange', handleFsChange);
     document.addEventListener('mozfullscreenchange', handleFsChange);
     document.addEventListener('MSFullscreenChange', handleFsChange);
-    window.addEventListener('resize', handleResize);
-    window.addEventListener('orientationchange', handleResize);
 
     return () => {
       document.removeEventListener('fullscreenchange', handleFsChange);
       document.removeEventListener('webkitfullscreenchange', handleFsChange);
       document.removeEventListener('mozfullscreenchange', handleFsChange);
       document.removeEventListener('MSFullscreenChange', handleFsChange);
-      window.removeEventListener('resize', handleResize);
-      window.removeEventListener('orientationchange', handleResize);
     };
   }, []);
 
-  // Proportional responsive math based on desktop configuration (1600x1876 native iframe dimensions)
-  const activeWidth = isFs ? windowWidth : containerWidth;
-  const activeHeight = isFs ? window.innerHeight : (activeWidth / 2.318);
-
-  const scale = (1.04 * activeWidth) / 1600;
-  const leftOffset = -0.02 * activeWidth;
-  
-  // Center vertically when in fullscreen mode, otherwise use baseline offset
-  const topOffset = isFs
-    ? (activeHeight / 2 - 525.5 * scale)
-    : -145 * (activeWidth / 1152);
+  // Scale math — containerWidth updates automatically (ResizeObserver) when
+  // fullscreen changes, so the crop stays consistent at every size.
+  const scale = (1.04 * containerWidth) / 1600;
+  const topOffset = -145 * (containerWidth / 1152);
+  const leftOffset = -0.02 * containerWidth;
 
   return (
     <div
@@ -206,6 +199,7 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
       {status === 'ready' && (
         <div className="absolute inset-0 overflow-hidden">
           <iframe
+            ref={iframeRef}
             src={iframeSrc}
             referrerPolicy="no-referrer"
             style={{
@@ -215,14 +209,11 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
               transformOrigin: 'top left',
               left: `${leftOffset}px`,
               top: `${topOffset}px`,
-              '--iframe-scale': scale,
-              '--iframe-left': `${leftOffset}px`,
-              '--iframe-top': `${topOffset}px`,
             }}
             className="absolute border-none z-10"
             scrolling="no"
-            allowFullScreen={isMobileOrTablet}
-            allow={isMobileOrTablet ? "autoplay; encrypted-media; fullscreen" : "autoplay; encrypted-media"}
+            allowFullScreen
+            allow="autoplay; encrypted-media; fullscreen"
           />
         </div>
       )}
