@@ -165,6 +165,8 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
     ? (activeHeight / 2 - 525.5 * scale)
     : -145 * (activeWidth / 1152);
 
+  const clipTop = isFs ? Math.round(Math.max(0, (activeHeight - activeWidth / 2.318) / 2)) : 0;
+
   return (
     <div
       ref={containerRef}
@@ -218,8 +220,9 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
               '--iframe-scale': scale,
               '--iframe-left': `${leftOffset}px`,
               '--iframe-top': `${topOffset}px`,
-              clipPath: 'inset(194px 32px 1019px 32px)',
-              WebkitClipPath: 'inset(194px 32px 1019px 32px)',
+              '--clip-top': `${clipTop}px`,
+              clipPath: isFs ? `inset(${clipTop}px 0px)` : 'inset(194px 32px 1019px 32px)',
+              WebkitClipPath: isFs ? `inset(${clipTop}px 0px)` : 'inset(194px 32px 1019px 32px)',
             }}
             className="absolute border-none z-10"
             scrolling="no"
