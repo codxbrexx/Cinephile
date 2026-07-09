@@ -389,6 +389,6 @@ iframe:-ms-fullscreen {
   margin: 0 !important;
   padding: 0 !important;
   border: none !important;
-  clip-path: inset(var(--clip-top) 0px) !important;
-  -webkit-clip-path: inset(var(--clip-top) 0px) !important;
+  clip-path: inset(var(--clip-top) 0px var(--clip-bottom) 0px) !important;
+  -webkit-clip-path: inset(var(--clip-top) 0px var(--clip-bottom) 0px) !important;
 }
