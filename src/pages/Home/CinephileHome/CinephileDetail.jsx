@@ -684,8 +684,8 @@ export default function CinephileDetail() {
 
       {/* Video Player area (Centered Premium Card Layout) */}
       {playing && (
-        <div className="w-full bg-[#070b14] pb-8 mt-6 md:mt-10">
-          <div className="max-w-[1700px] mx-auto px-0 md:px-4 relative">
+        <div className="w-full bg-[#070b14] pb-8 mt-8 md:mt-12 lg:mt-10">
+          <div className="max-w-6xl lg:max-w-[1700px] mx-auto px-4 md:px-8 lg:px-4 relative">
             <NetfilmIframePlayer
               slug={detail?.detailPath || slug}
               subjectId={activeSubjectId || detail?.subjectId}
