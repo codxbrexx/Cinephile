@@ -250,7 +250,7 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
         ) : (
           <button
             onClick={onOpenAuthModal}
-            className="flex items-center gap-1.5 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-bold px-4 py-1.5 rounded-xl text-xs sm:text-sm transition-all shadow-md shadow-red-950/20 hover:scale-105"
+            className="flex items-center gap-1.5 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-bold px-3 py-1.2 sm:px-4 sm:py-1.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs md:text-sm transition-all shadow-md shadow-red-950/20 hover:scale-105"
           >
             <span>Sign In</span>
           </button>
