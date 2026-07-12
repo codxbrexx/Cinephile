@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
 import { useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import { BiSearch, BiBookmark, BiX } from 'react-icons/bi';
-import { FaSignOutAlt } from 'react-icons/fa';
+import { FaSignOutAlt, FaYoutube } from 'react-icons/fa';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth } from '../../firebase';
 
@@ -202,6 +202,18 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
         >
           <BiSearch className="text-xl" />
         </button>
+
+        {/* YouTube Subscribe Icon Button */}
+        <a
+          href="https://www.youtube.com/channel/UCnxUVlaorftoa3oAP4Z4yow?sub_confirmation=1"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center justify-center p-1.5 sm:p-2 rounded-xl bg-red-600/10 hover:bg-red-600/20 text-red-500 border border-red-500/20 hover:scale-105 active:scale-95 transition-all focus:outline-none shadow-md shadow-red-950/10"
+          title="Subscribe on YouTube"
+        >
+          <FaYoutube className="text-base sm:text-lg" />
+          <span className="hidden sm:inline text-[11px] sm:text-xs font-bold ml-1.5 pr-0.5">Subscribe</span>
+        </a>
 
         {/* Profile Dropdown / Sign In Button */}
         {user ? (
