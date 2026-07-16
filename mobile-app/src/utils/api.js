@@ -11,7 +11,7 @@ export const getApiBase = () => {
 
   // 2. If it's a production release build, always use the live online API
   if (!__DEV__) {
-    const url = 'https://cinephile.live/api/cinephile';
+    const url = 'https://api.cinephile.live/api/cinephile';
     console.log('[API] Production Mode - Using Live Backend URL:', url);
     return url;
   }
