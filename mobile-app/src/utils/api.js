@@ -4,9 +4,16 @@ import { Platform } from 'react-native';
 
 export const getApiBase = () => {
   // 1. Check for explicit environment variable if provided
-  if (__DEV__ && process.env.EXPO_PUBLIC_API_URL) {
+  if (process.env.EXPO_PUBLIC_API_URL) {
     console.log('[API] Using EXPO_PUBLIC_API_URL:', process.env.EXPO_PUBLIC_API_URL);
     return process.env.EXPO_PUBLIC_API_URL;
+  }
+
+  // 2. If it's a production release build, always use the live online API
+  if (!__DEV__) {
+    const url = 'https://cinephile.live/api/cinephile';
+    console.log('[API] Production Mode - Using Live Backend URL:', url);
+    return url;
   }
 
   // If running on Web, use the browser's current hostname (localhost or local IP)
@@ -17,7 +24,7 @@ export const getApiBase = () => {
     return url;
   }
 
-  // 2. Auto-detect host IP for local development
+  // 3. Auto-detect host IP for local development
   // hostUri typically looks like "192.168.1.5:8081" (Local)
   // or "mxoiwbu-muntazirali-8081.exp.direct" (Tunnel)
   const hostUri = Constants.expoConfig?.hostUri || '';
