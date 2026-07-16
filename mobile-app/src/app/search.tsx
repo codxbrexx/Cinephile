@@ -66,7 +66,7 @@ export default function SearchScreen() {
       const data = await fetchSuggestions(text);
       if (data && data.length > 0) {
         // Safe search suggestion filter
-        const blockedKeywords = ['sex', 'xxx', 'porn', 'adult', 'nude', 'erotic', 'nsfw', 'x-rated'];
+        const blockedKeywords = ['sex', 'xxx', 'porn', 'adult', 'nude', 'erotic', 'nsfw', 'x-rated', 'fuck'];
         const cleanSugs = data.filter((item: string) => {
           const lowerItem = item.toLowerCase();
           return !blockedKeywords.some(keyword => lowerItem.includes(keyword));
