@@ -6,7 +6,7 @@ import {
 } from 'react-native';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter, useNavigation } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEventListener } from 'expo';
@@ -414,6 +414,23 @@ export default function WatchScreen() {
       p.showNowPlayingNotification = false;
     }
   );
+
+  const navigation = useNavigation();
+
+  // Pause playback when screen loses focus (navigating back, tab switch, etc.)
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('blur', () => {
+      if (player) {
+        try {
+          player.pause();
+          console.log('[Playback] Paused on blur');
+        } catch (e) {
+          console.warn('Failed to pause player on blur:', e);
+        }
+      }
+    });
+    return unsubscribe;
+  }, [navigation, player]);
 
   // Pause playback when component unmounts (navigating back)
   useEffect(() => {
@@ -896,7 +913,15 @@ export default function WatchScreen() {
               <View style={styles.controlsOverlay}>
                 {/* Top bar */}
                 <View style={styles.topBar}>
-                  <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+                  <TouchableOpacity 
+                    onPress={() => {
+                      if (player) {
+                        try { player.pause(); } catch (e) {}
+                      }
+                      router.back();
+                    }} 
+                    style={styles.backBtn}
+                  >
                     <Ionicons name="arrow-back" size={22} color="#fff" />
                   </TouchableOpacity>
                   <Text style={styles.controlTitle} numberOfLines={1}>{title}</Text>
