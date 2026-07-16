@@ -272,7 +272,8 @@ export async function fetchPlayInfo(subjectId, se = 0, ep = 0, detailPath = '') 
       id: subjectId,
       se: String(se),
       ep: String(ep),
-      slug: detailPath
+      slug: detailPath,
+      mobile: 'true'
     });
 
     const streams = data.streams || data.dash || data.hls || [];

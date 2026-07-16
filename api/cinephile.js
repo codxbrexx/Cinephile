@@ -839,8 +839,8 @@ async function h5Fetch(path, options = {}) {
         fetchOpts.dispatcher = proxyDispatcher;
       }
       
-      // Use a strict 3.0s timeout for the direct attempt to avoid hanging
-      fetchOpts.signal = AbortSignal.timeout(3000);
+      // Use a 7.5s timeout for the direct attempt locally to allow slow connections to load H5 stream sources
+      fetchOpts.signal = AbortSignal.timeout(7500);
 
       const res = await fetch(originalUrl, fetchOpts);
       if (res.status === 404) {
@@ -872,7 +872,7 @@ async function h5Fetch(path, options = {}) {
       headers['X-Target-Host'] = H5_BASE;
 
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3500); // 3.5s timeout for proxy request
+      const timeoutId = setTimeout(() => controller.abort(), 9000); // 9.0s timeout for proxy request
 
       let res;
       try {
@@ -1674,7 +1674,7 @@ function shapeResources(list, baseUrl) {
   });
 }
 
-async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0, detailPath = '') {
+async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0, detailPath = '', isMobile = false) {
   const cacheKey = `playinfo:${subjectId}:${se}:${ep}`;
   const cachedData = await cacheGet(cacheKey);
   if (cachedData) return cachedData;
@@ -1706,7 +1706,7 @@ async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0, detailPath = '
           'x-client-info': '{"timezone":"Asia/Kolkata"}'
         },
         maxRetries: 1, // Only try 1 proxy if direct request fails
-        signal: AbortSignal.timeout(3500), // Short 3.5s timeout to avoid hanging
+        signal: AbortSignal.timeout(9000), // Increase timeout to 9.0s to allow slow connections to resolve H5 API
       });
       if (res.ok) {
         const json = await res.json();
@@ -1735,10 +1735,19 @@ async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0, detailPath = '
 
   const rawStreams = [];
   if (data.streams) rawStreams.push(...data.streams);
-  if (data.dash) rawStreams.push(...data.dash);
+  if (data.dash && !isMobile) rawStreams.push(...data.dash); // Exclude DASH streams for mobile requests
   if (data.hls) rawStreams.push(...data.hls);
 
-  const streams = rawStreams.filter(s => s.url).map(s => {
+  const streams = rawStreams.filter(s => {
+    if (!s.url) return false;
+    if (isMobile) {
+      const format = (s.format ?? '').toUpperCase();
+      if (format.includes('DASH') || s.url.includes('.mpd')) {
+        return false; // Skip DASH streams for mobile app
+      }
+    }
+    return true;
+  }).map(s => {
     const format = s.format?.toUpperCase();
     const actionName = format === 'DASH' ? 'mpd' : format === 'HLS' ? 'hls' : 'video';
     const exp = Date.now() + 24 * 60 * 60 * 1000;
@@ -3515,7 +3524,7 @@ export default async function handler(req, res) {
     return res.status(403).json({ error: 'Access Denied: Unauthorized origin or referrer.' });
   }
 
-  const { action, q, id, type, se, ep, rid, tabId, slug, subjectId: subjectIdParam } = req.query;
+  const { action, q, id, type, se, ep, rid, tabId, slug, subjectId: subjectIdParam, mobile } = req.query;
 
   try {
     let result;
@@ -3607,7 +3616,7 @@ export default async function handler(req, res) {
       case 'playinfo':
         res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=7200');
         if (!id) return res.status(400).json({ error: 'Missing id' });
-        result = await handlePlayInfo(baseUrl, id, Number(se ?? 0), Number(ep ?? 0), slug);
+        result = await handlePlayInfo(baseUrl, id, Number(se ?? 0), Number(ep ?? 0), slug, mobile === 'true');
         break;
 
       case 'captions':
