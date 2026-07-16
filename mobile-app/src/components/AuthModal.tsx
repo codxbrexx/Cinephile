@@ -108,12 +108,30 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
         await signInWithPopup(auth, googleProvider);
         onClose();
       } else {
-        // Google Sign-In on native requires @react-native-google-signin/google-signin
-        // which needs extra native setup. Use Email/Password login instead.
-        setError('Google sign-in is not available on this device. Please use Email & Password.');
+        const { GoogleSignin } = require('@react-native-google-signin/google-signin');
+        const { signInWithCredential } = require('firebase/auth');
+        
+        // Configure using the Web Client ID from your Firebase Console.
+        // Go to Firebase -> Authentication -> Sign-in Method -> Google -> Web SDK configuration.
+        // Replace this placeholder with your actual client ID.
+        GoogleSignin.configure({
+          webClientId: '169294085571-o34i16p64plj104278gq73t009q71042.apps.googleusercontent.com',
+        });
+
+        await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+        const { idToken } = await GoogleSignin.signIn();
+        
+        const credential = GoogleAuthProvider.credential(idToken);
+        await signInWithCredential(auth, credential);
+        onClose();
       }
     } catch (err: any) {
-      setError(err.message || 'Google sign-in failed');
+      console.warn('Google Sign-In Error:', err);
+      if (err.message?.includes('DEVELOPER_ERROR') || String(err).includes('10')) {
+        setError('Google Sign-In configuration mismatch (EAS SHA-1 fingerprint not registered in Firebase or incorrect Web Client ID).');
+      } else {
+        setError(err.message || 'Google sign-in failed');
+      }
     } finally {
       setLoading(false);
     }

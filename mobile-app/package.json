@@ -5,6 +5,7 @@
   "dependencies": {
     "@expo/ui": "~57.0.4",
     "@expo/vector-icons": "^15.0.2",
+    "@react-native-google-signin/google-signin": "^16.1.2",
     "crypto-js": "^4.2.0",
     "expo": "~57.0.4",
     "expo-constants": "~57.0.3",
