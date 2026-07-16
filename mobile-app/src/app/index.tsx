@@ -3,7 +3,6 @@ import {
   StyleSheet,
   View,
   Text,
-  Image,
   ScrollView,
   FlatList,
   TouchableOpacity,
@@ -12,6 +11,7 @@ import {
   Alert,
   Platform,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -171,7 +171,7 @@ export default function HomeScreen() {
           {user ? (
             <TouchableOpacity onPress={handleUserPress} style={styles.avatarBtn}>
               {user.photoURL ? (
-                <Image source={{ uri: user.photoURL }} style={styles.avatarImg} />
+                <Image source={{ uri: user.photoURL }} style={styles.avatarImg} contentFit="cover" transition={150} />
               ) : (
                 <Text style={styles.avatarText}>{getInitials()}</Text>
               )}
@@ -211,7 +211,8 @@ export default function HomeScreen() {
                   <Image
                     source={{ uri: item.cover_url || item.poster_url }}
                     style={styles.heroImg}
-                    resizeMode="cover"
+                    contentFit="cover"
+                    transition={200}
                   />
                   <View style={styles.heroGrad} />
                   <View style={styles.heroInfo}>
@@ -249,7 +250,7 @@ export default function HomeScreen() {
             >
               {row.items.map((item: any) => (
                 <TouchableOpacity key={item.subjectId} style={styles.card} onPress={() => handlePlay(item)}>
-                  <Image source={{ uri: item.poster_url }} style={styles.cardImg} resizeMode="cover" />
+                  <Image source={{ uri: item.poster_url }} style={styles.cardImg} contentFit="cover" transition={200} />
                   {item.score && (
                     <View style={styles.ratingBadge}>
                       <Text style={styles.ratingText}>⭐ {Number(item.score).toFixed(1)}</Text>

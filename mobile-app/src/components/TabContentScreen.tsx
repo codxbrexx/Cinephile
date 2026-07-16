@@ -4,9 +4,10 @@
  */
 import React, { useEffect, useState, useCallback } from 'react';
 import {
-  StyleSheet, View, Text, Image, ScrollView,
+  StyleSheet, View, Text, ScrollView,
   TouchableOpacity, ActivityIndicator, Dimensions, RefreshControl, Alert, Platform,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -153,7 +154,7 @@ export default function TabContentScreen({ tabId, headerTitle }: Props) {
           {user ? (
             <TouchableOpacity onPress={handleUserPress} style={styles.avatarBtn}>
               {user.photoURL ? (
-                <Image source={{ uri: user.photoURL }} style={styles.avatarImg} />
+                <Image source={{ uri: user.photoURL }} style={styles.avatarImg} contentFit="cover" transition={150} />
               ) : (
                 <Text style={styles.avatarText}>{getInitials()}</Text>
               )}
@@ -179,7 +180,7 @@ export default function TabContentScreen({ tabId, headerTitle }: Props) {
         {/* Hero Banner */}
         {hero && (
           <TouchableOpacity style={styles.hero} onPress={() => handlePlay(hero)} activeOpacity={0.9}>
-            <Image source={{ uri: hero.cover_url || hero.poster_url || '' }} style={styles.heroImg} resizeMode="cover" />
+            <Image source={{ uri: hero.cover_url || hero.poster_url || '' }} style={styles.heroImg} contentFit="cover" transition={200} />
             <View style={styles.heroGrad} />
             <View style={styles.heroInfo}>
               <Text style={styles.heroTitle} numberOfLines={2}>{hero.title}</Text>
@@ -201,7 +202,7 @@ export default function TabContentScreen({ tabId, headerTitle }: Props) {
             >
               {row.items.map((item) => (
                 <TouchableOpacity key={item.subjectId} style={styles.card} onPress={() => handlePlay(item)}>
-                  <Image source={{ uri: item.poster_url || '' }} style={styles.cardImg} resizeMode="cover" />
+                  <Image source={{ uri: item.poster_url || '' }} style={styles.cardImg} contentFit="cover" transition={200} />
                   {item.subjectType === 2 && (
                     <View style={styles.tvBadge}><Text style={styles.tvBadgeText}>TV</Text></View>
                   )}

@@ -4,13 +4,13 @@ import {
   View,
   Text,
   TextInput,
-  Image,
   FlatList,
   TouchableOpacity,
   ActivityIndicator,
   Dimensions,
   Keyboard,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -213,7 +213,8 @@ export default function SearchScreen() {
               <Image
                 source={{ uri: item.poster_url }}
                 style={styles.cardImg}
-                resizeMode="cover"
+                contentFit="cover"
+                transition={200}
               />
               {item.subjectType === 2 && (
                 <View style={styles.tvBadge}>
