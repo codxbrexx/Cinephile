@@ -1213,8 +1213,8 @@ export default function WatchScreen() {
               </View>
             )}
             <TouchableOpacity style={styles.dlBtn} onPress={handleDownloadClick}>
-              <Ionicons name="download-outline" size={18} color="#fff" style={{ marginRight: 8 }} />
-              <Text style={styles.dlBtnText}>Download This Video</Text>
+              <Ionicons name="download-outline" size={18} color="#e50914" style={{ marginRight: 8 }} />
+              <Text style={styles.dlBtnText}>Download</Text>
             </TouchableOpacity>
           </View>
 
@@ -1445,8 +1445,23 @@ const styles = StyleSheet.create({
   dubTabActive: { backgroundColor: '#e50914', borderColor: '#e50914' },
   dubTabText: { color: '#9ca3af', fontSize: 12, fontWeight: '600' },
   dubTabTextActive: { color: '#fff' },
-  dlBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: '#1f2937', paddingVertical: 14, borderRadius: 8, marginTop: 12, borderWidth: 1, borderColor: '#374151' },
-  dlBtnText: { color: '#fff', fontSize: 14, fontWeight: 'bold' },
+  dlBtn: { 
+    flexDirection: 'row', 
+    alignItems: 'center', 
+    justifyContent: 'center', 
+    backgroundColor: 'rgba(229, 9, 20, 0.12)', 
+    paddingVertical: 12, 
+    borderRadius: 24, 
+    marginTop: 16, 
+    borderWidth: 1.2, 
+    borderColor: '#e50914',
+    shadowColor: '#e50914',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    elevation: 2
+  },
+  dlBtnText: { color: '#fff', fontSize: 13, fontWeight: '700', letterSpacing: 0.5 },
 
   // TV
   tvSection: { padding: 20 },
