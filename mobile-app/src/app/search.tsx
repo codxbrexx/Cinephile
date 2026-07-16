@@ -31,7 +31,7 @@ export default function SearchScreen() {
   const [showSuggestions, setShowSuggestions] = useState<boolean>(false);
   const inputRef = useRef<TextInput>(null);
 
-  // Debounced search: run after user stops typing for 400ms
+  // Debounce suggestions: Fetch suggestions quickly (150ms) as the user types
   useEffect(() => {
     if (!query.trim()) {
       setResults([]);
@@ -41,9 +41,8 @@ export default function SearchScreen() {
       return;
     }
     const t = setTimeout(() => {
-      doSearch(query);
       fetchSugs(query);
-    }, 400);
+    }, 150);
     return () => clearTimeout(t);
   }, [query]);
 
@@ -51,7 +50,7 @@ export default function SearchScreen() {
     try {
       setLoading(true);
       setError(null);
-      setShowSuggestions(false); // ← Hide suggestions when results start loading
+      setShowSuggestions(false); // Hide suggestions when executing full search
       const data = await fetchSearch(q);
       setResults(data);
     } catch (err) {
