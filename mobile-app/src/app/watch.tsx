@@ -50,6 +50,7 @@ export default function WatchScreen() {
   const { subjectId, slug, title, isTV, poster } = useLocalSearchParams();
   const isTvShow = isTV === 'true';
   const { width: windowW, height: windowH } = useWindowDimensions();
+  const [isLandscape, setIsLandscape] = useState<boolean>(false);
 
   // Handle auto screen rotation to landscape
   useEffect(() => {
@@ -92,7 +93,6 @@ export default function WatchScreen() {
 
   // Player UI state
   const [showControls, setShowControls] = useState<boolean>(true);
-  const [isLandscape, setIsLandscape] = useState<boolean>(false);
   const [isLocked, setIsLocked] = useState<boolean>(false);
   const [speedIndex, setSpeedIndex] = useState<number>(2); // default 1.0x
   const [showSpeedMenu, setShowSpeedMenu] = useState<boolean>(false);
