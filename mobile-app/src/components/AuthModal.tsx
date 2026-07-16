@@ -113,9 +113,8 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
         
         // Configure using the Web Client ID from your Firebase Console.
         // Go to Firebase -> Authentication -> Sign-in Method -> Google -> Web SDK configuration.
-        // Replace this placeholder with your actual client ID.
         GoogleSignin.configure({
-          webClientId: '169294085571-o34i16p64plj104278gq73t009q71042.apps.googleusercontent.com',
+          webClientId: '169294085571-4sndrg23gm0fbdgeohrpr4jo6h1o7n6a.apps.googleusercontent.com',
         });
 
         await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
