@@ -64,10 +64,21 @@ export default function SearchScreen() {
   const fetchSugs = async (text: string) => {
     try {
       const data = await fetchSuggestions(text);
-      // Only show suggestions if the user hasn't started seeing results yet
       if (data && data.length > 0) {
-        setSuggestions(data.slice(0, 5)); // Max 5 suggestions
-        setShowSuggestions(true);
+        // Safe search suggestion filter
+        const blockedKeywords = ['sex', 'xxx', 'porn', 'adult', 'nude', 'erotic', 'nsfw', 'x-rated'];
+        const cleanSugs = data.filter((item: string) => {
+          const lowerItem = item.toLowerCase();
+          return !blockedKeywords.some(keyword => lowerItem.includes(keyword));
+        });
+
+        if (cleanSugs.length > 0) {
+          setSuggestions(cleanSugs.slice(0, 5)); // Max 5 suggestions
+          setShowSuggestions(true);
+        } else {
+          setSuggestions([]);
+          setShowSuggestions(false);
+        }
       }
     } catch {
       setSuggestions([]);
