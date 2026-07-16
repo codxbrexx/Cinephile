@@ -1,0 +1,238 @@
+import React, { useEffect, useState } from 'react';
+import {
+  StyleSheet,
+  View,
+  Text,
+  Image,
+  ScrollView,
+  FlatList,
+  TouchableOpacity,
+  ActivityIndicator,
+  Dimensions,
+  Alert,
+  Platform,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { fetchHome, getCachedHome } from '../utils/aoneroom';
+import { auth } from '../utils/firebase';
+import { onAuthStateChanged, signOut, User } from 'firebase/auth';
+import AuthModal from '../components/AuthModal';
+import Logo from '../components/Logo';
+import { getContinueWatching, CWItem } from '../utils/continueWatching';
+import ProfileModal from '../components/ProfileModal';
+
+const { width } = Dimensions.get('window');
+
+export default function HomeScreen() {
+  const router = useRouter();
+  const cached = getCachedHome();
+  const [loading, setLoading] = useState<boolean>(!cached);
+  const [error, setError] = useState<string | null>(null);
+  const [banners, setBanners] = useState<any[]>(cached?.banners || []);
+  const [rows, setRows] = useState<any[]>(cached?.rows || []);
+  const [retryKey, setRetryKey] = useState<number>(0);
+  const [user, setUser] = useState<User | null>(null);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [continueWatching, setContinueWatching] = useState<CWItem[]>([]);
+
+  useEffect(() => {
+    if (!auth) return;
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Load continue watching list every time screen comes to focus
+  useEffect(() => {
+    const load = async () => {
+      const cw = await getContinueWatching();
+      setContinueWatching(cw);
+    };
+    load();
+    const interval = setInterval(load, 3000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const handleUserPress = () => {
+    setShowProfileModal(true);
+  };
+
+  const getInitials = () => {
+    if (user?.displayName) return user.displayName[0].toUpperCase();
+    if (user?.email) return user.email[0].toUpperCase();
+    return '?';
+  };
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        setLoading(true);
+        setError(null);
+        const data = await fetchHome();
+        setBanners(data.banners || []);
+        setRows(data.rows || []);
+      } catch (err) {
+        console.warn('HomeScreen error:', err);
+        setError('Failed to load content. Check your internet connection.');
+      } finally {
+        setLoading(false);
+      }
+    };
+    load();
+  }, [retryKey]);
+
+  const handlePlay = (item: any) => {
+    router.push({
+      pathname: '/watch',
+      params: {
+        subjectId: item.subjectId,
+        slug: item.detailPath || item.slug || '',
+        title: item.title || item.name || 'Unknown',
+        isTV: item.subjectType === 2 ? 'true' : 'false',
+        poster: item.poster_url || '',
+      },
+    });
+  };
+
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#e50914" />
+        <Text style={styles.loadingText}>Loading Cinephile...</Text>
+      </View>
+    );
+  }
+
+  if (error) {
+    return (
+      <View style={styles.center}>
+        <Ionicons name="alert-circle" size={50} color="#e50914" />
+        <Text style={styles.errorText}>{error}</Text>
+        <TouchableOpacity style={styles.retryBtn} onPress={() => setRetryKey(k => k + 1)}>
+          <Text style={styles.retryBtnText}>Retry</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  const hero = banners[0];
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <View style={styles.header}>
+        <View style={{ marginLeft: -8 }}>
+          <Logo />
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <TouchableOpacity onPress={() => router.push('/search')}>
+            <Ionicons name="search" size={24} color="#fff" />
+          </TouchableOpacity>
+          {user ? (
+            <TouchableOpacity onPress={handleUserPress} style={styles.avatarBtn}>
+              {user.photoURL ? (
+                <Image source={{ uri: user.photoURL }} style={styles.avatarImg} />
+              ) : (
+                <Text style={styles.avatarText}>{getInitials()}</Text>
+              )}
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity onPress={() => setShowAuthModal(true)} style={styles.signInBtn}>
+              <Text style={styles.signInBtnText}>Sign In</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.scroll}>
+
+        {hero && (
+          <View style={styles.hero}>
+            <Image
+              source={{ uri: hero.cover_url || hero.poster_url }}
+              style={styles.heroImg}
+              resizeMode="cover"
+            />
+            <View style={styles.heroGrad} />
+            <View style={styles.heroInfo}>
+              <Text style={styles.heroTitle} numberOfLines={2}>{hero.title || hero.name}</Text>
+              <TouchableOpacity style={styles.playBtn} onPress={() => handlePlay(hero)}>
+                <Ionicons name="play" size={18} color="#000" />
+                <Text style={styles.playBtnText}>Play Now</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {rows.map((row, idx) => (
+          <View key={idx} style={styles.row}>
+            <Text style={styles.rowTitle}>{row.title}</Text>
+            <FlatList
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              data={row.items}
+              keyExtractor={(item) => item.subjectId}
+              renderItem={({ item }) => (
+                <TouchableOpacity style={styles.card} onPress={() => handlePlay(item)}>
+                  <Image source={{ uri: item.poster_url }} style={styles.cardImg} resizeMode="cover" />
+                  {item.score && (
+                    <View style={styles.ratingBadge}>
+                      <Text style={styles.ratingText}>⭐ {Number(item.score).toFixed(1)}</Text>
+                    </View>
+                  )}
+                  <Text style={styles.cardTitle} numberOfLines={1}>{item.title || item.name}</Text>
+                  {item.year && <Text style={styles.cardYear}>{item.year}</Text>}
+                </TouchableOpacity>
+              )}
+            />
+          </View>
+        ))}
+      </ScrollView>
+      <AuthModal isOpen={showAuthModal} onClose={() => setShowAuthModal(false)} />
+      <ProfileModal isOpen={showProfileModal} onClose={() => setShowProfileModal(false)} user={user} />
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#070b14' },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#070b14', padding: 24 },
+  loadingText: { color: '#9ca3af', fontSize: 15, marginTop: 12, fontWeight: '600' },
+  errorText: { color: '#9ca3af', fontSize: 14, textAlign: 'center', marginTop: 12, marginBottom: 20, lineHeight: 22 },
+  retryBtn: { paddingVertical: 10, paddingHorizontal: 28, backgroundColor: '#e50914', borderRadius: 8 },
+  retryBtnText: { color: '#fff', fontSize: 14, fontWeight: 'bold' },
+  header: { height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, backgroundColor: '#070b14' },
+  logo: {
+    color: '#e50914',
+    fontSize: 26,
+    fontWeight: '900',
+    letterSpacing: -0.5,
+    fontFamily: Platform.OS === 'android' ? 'sans-serif-condensed' : (Platform.OS === 'ios' ? 'HelveticaNeue-CondensedBold' : 'Impact, Arial Black, sans-serif'),
+  },
+  scroll: { paddingBottom: 40, paddingTop: 16 },
+  hero: { width, height: width * 1.1, position: 'relative', marginBottom: 24 },
+  heroImg: { width: '100%', height: '100%' },
+  heroGrad: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(7,11,20,0.5)' },
+  heroInfo: { position: 'absolute', bottom: 28, left: 20, right: 20, alignItems: 'center' },
+  heroTitle: { color: '#fff', fontSize: 24, fontWeight: 'bold', textAlign: 'center', marginBottom: 16, textShadowColor: 'rgba(0,0,0,0.8)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 8 },
+  playBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', paddingVertical: 12, paddingHorizontal: 32, borderRadius: 30, elevation: 5 },
+  playBtnText: { color: '#000', fontSize: 15, fontWeight: 'bold', marginLeft: 8 },
+  row: { marginBottom: 24, paddingLeft: 16 },
+  rowTitle: { color: '#fff', fontSize: 17, fontWeight: 'bold', marginBottom: 12 },
+  card: { width: 120, marginRight: 14, position: 'relative' },
+  cardImg: { width: 120, height: 175, borderRadius: 8, backgroundColor: '#1f2937' },
+  cardTitle: { color: '#fff', fontSize: 12, fontWeight: '600', marginTop: 6 },
+  cardYear: { color: '#6b7280', fontSize: 11, marginTop: 2 },
+  ratingBadge: { position: 'absolute', top: 6, right: 6, backgroundColor: 'rgba(0,0,0,0.75)', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 2 },
+  ratingText: { color: '#fbbf24', fontSize: 9, fontWeight: 'bold' },
+  cwProgressBg: { height: 3, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 2, marginTop: 0 },
+  cwProgressFill: { height: 3, backgroundColor: '#e50914', borderRadius: 2 },
+  avatarBtn: { width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(229, 9, 20, 0.2)', borderWidth: 1, borderColor: 'rgba(229, 9, 20, 0.35)', justifyContent: 'center', alignItems: 'center', overflow: 'hidden' },
+  avatarImg: { width: '100%', height: '100%' },
+  avatarText: { color: '#e50914', fontSize: 13, fontWeight: 'bold' },
+  signInBtn: { backgroundColor: '#e50914', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
+  signInBtnText: { color: '#fff', fontSize: 11, fontWeight: 'bold' },
+});

@@ -1,0 +1,19 @@
+import React from 'react';
+import { Image } from 'expo-image';
+
+const SVG_DATA_URI = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAwIiBoZWlnaHQ9IjI2MCIgdmlld0JveD0iMCAwIDEwMDAgMjYwIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImNpbmVSZWQiIHgxPSIwJSIgeDI9IjAlIiB5MT0iMCUiIHkyPSIxMDAlIj48c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjZmYyZDNiIi8+PHN0b3Agb2Zmc2V0PSI0NSUiIHN0b3AtY29sb3I9IiNlNTA5MTQiLz48c3RvcCBvZmZzZXQ9IjEwMCUiIHN0b3AtY29sb3I9IiNiMjA3MTAiLz48L2xpbmVhckdyYWRpZW50PjxmaWx0ZXIgaWQ9InNoYWRvdyIgd2lkdGg9IjE0MCUiIGhlaWdodD0iMTQwJSIgeD0iLTIwJSIgeT0iLTIwJSI+PGZlRHJvcFNoYWRvdyBkeD0iMCIgZHk9IjIiIGZsb29kLWNvbG9yPSIjN2EwMDA4IiBmbG9vZC1vcGFjaXR5PSIuNDUiIHN0ZERldmlhdGlvbj0iMiIvPjwvZmlsdGVyPjwvZGVmcz48ZyBmaWxsPSJ1cmwoI2NpbmVSZWQpIiBmaWx0ZXI9InVybCgjc2hhZG93KSIgZm9udC1mYW1pbHk9IkltcGFjdCwgJ0FyaWFsIEJsYWNrJywgc2Fucy1zZXJpZiIgZm9udC13ZWlnaHQ9IjkwMCIgdGV4dC1hbmNob3I9Im1pZGRsZSI+PHRleHQgeD0iOTUiIHk9IjE4NSIgZm9udC1zaXplPSIxNjUiPkM8L3RleHQ+PHRleHQgeD0iMTc1IiB5PSIxODAiIGZvbnQtc2l6ZT0iMTQ1Ij5JPC90ZXh0Pjx0ZXh0IHg9IjI1NSIgeT0iMTc1IiBmb250LXNpemU9IjEzOCI+TjwvdGV4dD48dGV4dCB4PSIzNDUiIHk9IjE3MCIgZm9udC1zaXplPSIxMzUiPkU8L3RleHQ+PHRleHQgeD0iNDM1IiB5PSIxNjgiIGZvbnQtc2l6ZT0iMTI4Ij5QPC90ZXh0Pjx0ZXh0IHg9IjUyMCIgeT0iMTY4IiBmb250LXNpemU9IjEyOCI+SDwvdGV4dD48dGV4dCB4PSI2MTAiIHk9IjE3MCIgZm9udC1zaXplPSIxMzUiPkk8L3RleHQ+PHRleHQgeD0iNzAwIiB5PSIxNzUiIGZvbnQtc2l6ZT0iMTQ1Ij5MPC90ZXh0Pjx0ZXh0IHg9Ijc5MCIgeT0iMTg1IiBmb250LXNpemU9IjE2NSI+RTwvdGV4dD48L2c+PC9zdmc+';
+
+interface LogoProps {
+  width?: number;
+  height?: number;
+}
+
+export default function Logo({ width = 160, height = 41 }: LogoProps) {
+  return (
+    <Image
+      source={{ uri: SVG_DATA_URI }}
+      style={{ width, height }}
+      contentFit="contain"
+    />
+  );
+}
