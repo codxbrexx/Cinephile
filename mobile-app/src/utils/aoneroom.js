@@ -54,6 +54,24 @@ export async function setPersistentHome(data) {
   }
 }
 
+export async function getPersistentTab(tabId) {
+  if (persistentStorage) {
+    try {
+      const raw = await persistentStorage.getItem(`cinephile:cached_tab:${tabId}`);
+      if (raw) return JSON.parse(raw);
+    } catch {}
+  }
+  return null;
+}
+
+export async function setPersistentTab(tabId, data) {
+  if (persistentStorage) {
+    try {
+      await persistentStorage.setItem(`cinephile:cached_tab:${tabId}`, JSON.stringify(data));
+    } catch {}
+  }
+}
+
 const CACHE_TTL_HOME = 10 * 60 * 1000;
 const CACHE_TTL_SEARCH = 5 * 60 * 1000;
 const CACHE_TTL_PLAYINFO = 60 * 60 * 1000;

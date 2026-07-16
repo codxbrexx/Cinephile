@@ -10,7 +10,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { fetchTab, getCachedTab } from '../utils/aoneroom';
+import { fetchTab, getCachedTab, getPersistentTab, setPersistentTab } from '../utils/aoneroom';
 import { auth } from '../utils/firebase';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import AuthModal from './AuthModal';
@@ -50,10 +50,10 @@ type Props = {
 export default function TabContentScreen({ tabId, headerTitle }: Props) {
   const router = useRouter();
   const cached = getCachedTab(tabId);
-  const [loading, setLoading] = useState(!cached);
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [data, setData] = useState<TabData>(cached || { banners: [], rows: [] });
+  const [data, setData] = useState<TabData>({ banners: [], rows: [] });
   const [user, setUser] = useState<User | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -78,12 +78,26 @@ export default function TabContentScreen({ tabId, headerTitle }: Props) {
 
   const load = useCallback(async (isRefresh = false) => {
     try {
-      if (!isRefresh) setLoading(true);
       setError(null);
+      // 1. Try loading cached data instantly
+      const cachedData = await getPersistentTab(tabId);
+      if (cachedData && cachedData.banners && cachedData.banners.length > 0) {
+        setData(cachedData);
+        setLoading(false);
+      } else if (!isRefresh) {
+        setLoading(true);
+      }
+
+      // 2. Fetch fresh data from backend
       const result = await fetchTab(tabId);
       setData(result);
+      await setPersistentTab(tabId, result);
     } catch (err: any) {
-      setError('Failed to load content. Check your internet.');
+      console.warn('TabContent load error:', err);
+      const currentCache = await getPersistentTab(tabId);
+      if (!currentCache || !currentCache.banners || currentCache.banners.length === 0) {
+        setError('Failed to load content. Check your internet.');
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
