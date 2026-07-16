@@ -31,6 +31,29 @@ function cacheSet(key, value, ttlMs) {
   memCache.set(key, { data: value, time: Date.now(), ttl: ttlMs });
 }
 
+let persistentStorage = null;
+try {
+  persistentStorage = require('@react-native-async-storage/async-storage').default;
+} catch {}
+
+export async function getPersistentHome() {
+  if (persistentStorage) {
+    try {
+      const raw = await persistentStorage.getItem('cinephile:cached_home');
+      if (raw) return JSON.parse(raw);
+    } catch {}
+  }
+  return null;
+}
+
+export async function setPersistentHome(data) {
+  if (persistentStorage) {
+    try {
+      await persistentStorage.setItem('cinephile:cached_home', JSON.stringify(data));
+    } catch {}
+  }
+}
+
 const CACHE_TTL_HOME = 10 * 60 * 1000;
 const CACHE_TTL_SEARCH = 5 * 60 * 1000;
 const CACHE_TTL_PLAYINFO = 60 * 60 * 1000;

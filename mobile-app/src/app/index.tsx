@@ -15,7 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { fetchHome, getCachedHome } from '../utils/aoneroom';
+import { fetchHome, getCachedHome, getPersistentHome, setPersistentHome } from '../utils/aoneroom';
 import { auth } from '../utils/firebase';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import AuthModal from '../components/AuthModal';
@@ -92,14 +92,29 @@ export default function HomeScreen() {
   useEffect(() => {
     const load = async () => {
       try {
-        setLoading(true);
+        // 1. Try loading cached data instantly
+        const cachedData = await getPersistentHome();
+        if (cachedData && cachedData.banners && cachedData.banners.length > 0) {
+          setBanners(cachedData.banners);
+          setRows(cachedData.rows || []);
+          setLoading(false); // Hide loading spinner instantly
+        } else if (!banners || banners.length === 0) {
+          setLoading(true);
+        }
+        
         setError(null);
+
+        // 2. Fetch fresh data from backend
         const data = await fetchHome();
         setBanners(data.banners || []);
         setRows(data.rows || []);
+        await setPersistentHome(data);
       } catch (err) {
         console.warn('HomeScreen error:', err);
-        setError('Failed to load content. Check your internet connection.');
+        // Only show error screen if we don't have any banners displayed
+        if (!banners || banners.length === 0) {
+          setError('Failed to load content. Check your internet connection.');
+        }
       } finally {
         setLoading(false);
       }

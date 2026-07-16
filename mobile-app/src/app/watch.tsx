@@ -814,10 +814,13 @@ export default function WatchScreen() {
   const seasons = isTvShow ? availableSeasons.map(s => s.se) : [];
 
   return (
-    <SafeAreaView style={[styles.container, isLandscape && styles.containerLand]}>
+    <SafeAreaView 
+      style={[styles.container, isLandscape && styles.containerLand]}
+      edges={isLandscape ? [] : ['top', 'left', 'right', 'bottom']}
+    >
       {/* Video area */}
       <View
-        style={[styles.videoBox, { height: videoHeight }]}
+        style={[styles.videoBox, { width: videoWidth, height: videoHeight }]}
         {...panResponder.panHandlers}
       >
         {loading ? (
