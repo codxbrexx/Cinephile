@@ -91,6 +91,9 @@ export default function SearchScreen() {
       setShowSuggestions(false);
       setResults([]);
       setError(null);
+    } else {
+      setResults([]); // Clear old results immediately when user starts editing
+      setShowSuggestions(true); // Open suggestions box
     }
   };
 

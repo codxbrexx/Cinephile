@@ -640,7 +640,9 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
         }
 
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), forceNoProxy ? 1500 : timeout);
+        const localDev = !process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME;
+        const noProxyTimeout = localDev ? 8000 : 1500;
+        const timeoutId = setTimeout(() => controller.abort(), forceNoProxy ? noProxyTimeout : timeout);
 
         try {
           const fetchOpts = {
@@ -703,8 +705,11 @@ async function apiRequest(path, { method = 'GET', params = {}, json = null, incl
           if (directErr.message === 'MOBILE_TOKEN_EXPIRED') {
             throw directErr;
           }
-          global.directFetchDisabledUntil = Date.now() + 5 * 60 * 1000;
-          console.warn(`[apiRequest] Direct request to ${base} failed: ${directErr.message}. Temporarily disabling direct fetches to bypass timeout delays.`);
+          const localDev = !process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME;
+          if (!localDev) {
+            global.directFetchDisabledUntil = Date.now() + 5 * 60 * 1000;
+          }
+          console.warn(`[apiRequest] Direct request to ${base} failed: ${directErr.message}.` + (localDev ? '' : ' Temporarily disabling direct fetches to bypass timeout delays.'));
         }
       }
 
@@ -1223,6 +1228,11 @@ async function handleSearch(q, type) {
   const cleanQ = q.trim();
   const queries = [cleanQ];
 
+  const noPunctuation = cleanQ.replace(/[:\-–—,\.]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (noPunctuation && noPunctuation.toLowerCase() !== cleanQ.toLowerCase()) {
+    queries.push(noPunctuation);
+  }
+
   // Acronym helper (e.g. S.W.A.T.) - only checked if the query matches the pattern
   const KNOWN_ACRONYMS = new Set(['swat', 'ai', 'et', 'gi', 'og', 'cia', 'fbi', 'usa', 'mcu']);
   const words = cleanQ.split(/\s+/);
@@ -1323,6 +1333,35 @@ async function handleSearch(q, type) {
       }
     }
   }
+  const queryClean = cleanTitle(q);
+  mergedItems.sort((a, b) => {
+    const titleCleanA = cleanTitle(a.title);
+    const titleCleanB = cleanTitle(b.title);
+    
+    const exactA = titleCleanA === queryClean ? 1 : 0;
+    const exactB = titleCleanB === queryClean ? 1 : 0;
+    if (exactB !== exactA) return exactB - exactA;
+
+    const startsA = titleCleanA.startsWith(queryClean) ? 1 : 0;
+    const startsB = titleCleanB.startsWith(queryClean) ? 1 : 0;
+    if (startsB !== startsA) return startsB - startsA;
+
+    const includesA = titleCleanA.includes(queryClean) ? 1 : 0;
+    const includesB = titleCleanB.includes(queryClean) ? 1 : 0;
+    if (includesB !== includesA) return includesB - includesA;
+
+    const hasResA = a.hasResource ? 1 : 0;
+    const hasResB = b.hasResource ? 1 : 0;
+    if (hasResB !== hasResA) return hasResB - hasResA;
+
+    const distA = levenshteinDistance(titleCleanA, queryClean);
+    const distB = levenshteinDistance(titleCleanB, queryClean);
+    if (distA !== distB) return distA - distB;
+
+    const yearA = parseInt(a.year, 10) || 0;
+    const yearB = parseInt(b.year, 10) || 0;
+    return yearB - yearA;
+  });
 
   await cacheSet(cacheKey, mergedItems, CACHE_TTL_SEARCH);
   return mergedItems;
@@ -1554,6 +1593,46 @@ function shapePlayInfo(data, baseUrl) {
   return { streams, captions, title: data.title };
 }
 
+function inferResolution(r) {
+  let res = parseInt(r.resolution, 10);
+  if (res && res > 0) return res;
+
+  const title = (r.title || '').toLowerCase();
+  if (title.includes('2160') || title.includes('4k')) return 2160;
+  if (title.includes('1080')) return 1080;
+  if (title.includes('720')) return 720;
+  if (title.includes('480')) return 480;
+  if (title.includes('360')) return 360;
+
+  const url = (r.resourceLink || '').toLowerCase();
+  if (url.includes('2160') || url.includes('4k')) return 2160;
+  if (url.includes('1080')) return 1080;
+  if (url.includes('720')) return 720;
+  if (url.includes('480')) return 480;
+  if (url.includes('360')) return 360;
+
+  const size = parseInt(r.size, 10) || 0;
+  if (size > 4.5 * 1024 * 1024 * 1024) return 1080;
+  if (size > 1.8 * 1024 * 1024 * 1024) return 720;
+  if (size > 600 * 1024 * 1024) return 480;
+  
+  return 720;
+}
+
+function levenshteinDistance(a, b) {
+  const m = a.length, n = b.length;
+  const dp = Array.from({ length: m + 1 }, (_, i) => [i, ...Array(n).fill(0)]);
+  dp[0] = [...Array(n + 1).keys()];
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      dp[i][j] = a[i - 1] === b[j - 1]
+        ? dp[i - 1][j - 1]
+        : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
+    }
+  }
+  return dp[m][n];
+}
+
 function shapeResources(list, baseUrl) {
   const seenIds = new Set();
   const uniqueItems = [];
@@ -1574,7 +1653,7 @@ function shapeResources(list, baseUrl) {
     return {
       resourceId: r.resourceId,
       resourceLink: proxyUrl, // Pre-proxied & signed
-      resolution: r.resolution,
+      resolution: inferResolution(r),
       codecName: r.codecName,
       size: r.size,
       se: r.se,
@@ -1754,6 +1833,11 @@ async function h5Post(path, body) {
   return json.data ?? json;
 }
 
+function stripEmojis(str) {
+  if (typeof str !== 'string') return str;
+  return str.replace(/[\uD83C-\uDBFF][\uDC00-\uDFFF]|\uD83C[\uDDE6-\uDDFF]|[\u2600-\u27BF]/g, '').trim();
+}
+
 function processOperatingItem(op) {
   if (op.banner) {
     // Banner section
@@ -1781,8 +1865,11 @@ function processOperatingItem(op) {
   }
 
   const subs = op.subjects ?? [];
-  const title = op.title ?? '';
+  const title = stripEmojis(op.title ?? '');
   if (!subs.length || !title) return null;
+
+  const titleLower = title.toLowerCase();
+  if (titleLower.includes('short tv') || titleLower.includes('hot short')) return null;
 
   const movies = subs.map(sub => ({
     name: sub.title ?? sub.name ?? '',
@@ -1956,7 +2043,11 @@ async function handleTabContent(tabId = '0') {
       return { section: 'Banner', count: filteredBannerItems.length, movies: filteredBannerItems, more_url: null, type: 'BANNER' };
     }
     const subs = op.subjects ?? [];
-    if (!subs.length || !op.title) return null;
+    const rawTitle = op.title ?? '';
+    if (!subs.length || !rawTitle) return null;
+
+    const titleLower = rawTitle.toLowerCase();
+    if (titleLower.includes('short tv') || titleLower.includes('hot short')) return null;
     const movies = subs.map(sub => ({
       name: sub.title ?? '',
       poster_url: sub.cover?.url ?? null,
@@ -1976,7 +2067,8 @@ async function handleTabContent(tabId = '0') {
       const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
       return !isMarathi && !isDeoolBand && !isWorldCup;
     });
-    return { section: op.title, count: filteredMovies.length, movies: filteredMovies, more_url: null, type: op.type ?? 'SUBJECTS' };
+    const title = stripEmojis(rawTitle);
+    return { section: title, count: filteredMovies.length, movies: filteredMovies, more_url: null, type: op.type ?? 'SUBJECTS' };
   }).filter(Boolean);
 
   const result = { total_sections: sections.length, sections };
@@ -2278,50 +2370,38 @@ async function handleDetail(slug, subjectIdParam) {
   const detailPromises = [];
 
   if (rawDetail.subjectType === 2 && rawDetail.subjectId) {
-    // Fetch season-info in the background to update the cache asynchronously
-    apiRequest('/wefeed-mobile-bff/subject-api/season-info', { params: { subjectId: rawDetail.subjectId } })
-      .then(seasonInfo => {
-        if (seasonInfo && seasonInfo.seasons) {
-          rawDetail.seasons = seasonInfo.seasons;
-          // Update cache with updated seasons info
-          cacheSet(cacheKey, shapeSubjectDetail(slug, rawDetail), CACHE_TTL_DETAIL).catch(() => {});
-        }
-      })
-      .catch(e => {
-        console.error('[handleDetail] Failed to fetch season-info:', e);
-      });
+    try {
+      const seasonInfo = await apiRequest('/wefeed-mobile-bff/subject-api/season-info', { params: { subjectId: rawDetail.subjectId } });
+      if (seasonInfo && seasonInfo.seasons) {
+        rawDetail.seasons = seasonInfo.seasons;
+      }
+    } catch (e) {
+      console.error('[handleDetail] Failed to fetch season-info:', e);
+    }
   }
 
   if (rawDetail.detailUrl) {
-    // Run fetchConsolidatedDubs in the background to avoid blocking initial detail page load
-    fetchConsolidatedDubs(rawDetail.detailUrl)
-      .then(consolidated => {
-        if (consolidated && consolidated.length > 0) {
-          rawDetail.dubs = consolidated;
-          // Save back to cache with the newly loaded dubs for instant subsequent queries
-          cacheSet(cacheKey, shapeSubjectDetail(slug, rawDetail), CACHE_TTL_DETAIL).catch(() => {});
-        }
-      })
-      .catch(e => {
-        console.error('[handleDetail] Background fetch consolidated dubs failed:', e);
-      });
+    try {
+      const consolidated = await fetchConsolidatedDubs(rawDetail.detailUrl);
+      if (consolidated && consolidated.length > 0) {
+        rawDetail.dubs = consolidated;
+      }
+    } catch (e) {
+      console.error('[handleDetail] Synchronous fetchConsolidatedDubs failed:', e);
+    }
   }
 
   if (detailPromises.length > 0) {
     await Promise.all(detailPromises);
   }
 
-  // Run dub consolidation in background (non-blocking) to avoid delaying page load.
-  // On first visit dubs may be incomplete, but cached server-side for next request.
   if (!rawDetail.dubsConsolidated) {
-    consolidateSubjectDubs(rawDetail)
-      .then(() => {
-        rawDetail.dubsConsolidated = true;
-        cacheSet(cacheKey, shapeSubjectDetail(slug, rawDetail), CACHE_TTL_DETAIL).catch(() => {});
-      })
-      .catch(err => {
-        console.warn(`[handleDetail] Background dub consolidation failed for '${slug}':`, err.message);
-      });
+    try {
+      await consolidateSubjectDubs(rawDetail);
+      rawDetail.dubsConsolidated = true;
+    } catch (err) {
+      console.warn(`[handleDetail] Synchronous dub consolidation failed for '${slug}':`, err.message);
+    }
   }
 
   const result = shapeSubjectDetail(slug, rawDetail);
@@ -2378,8 +2458,13 @@ function shapeSubjectDetail(slug, data) {
         };
       });
 
+      const filtered = mapped.filter(d => {
+        const nameLower = (d.langName ?? '').toLowerCase();
+        return !nameLower.includes('sub');
+      });
+
       const uniqueMap = new Map();
-      for (const d of mapped) {
+      for (const d of filtered) {
         if (!uniqueMap.has(d.langCode)) {
           uniqueMap.set(d.langCode, d);
         } else {
@@ -2398,6 +2483,7 @@ function shapeSubjectDetail(slug, data) {
       const fromSeasons = (data.seasons ?? []).length;
       return fromSeasons > 0 ? fromSeasons : null;
     })(),
+    episode_count: data.episodeCount ?? data.maxEpisode ?? data.episodeNum ?? data.totalEpisode ?? null,
     has_resource: data.hasResource ?? false,
     seasons: (data.seasons ?? []).map(s => ({
       se: s.se,
@@ -2409,10 +2495,17 @@ function shapeSubjectDetail(slug, data) {
 }
 
 async function handleSuggest(q) {
+  if (!q) return [];
+  const cacheKey = `suggest:${q.trim().toLowerCase()}`;
+  const cachedData = await cacheGet(cacheKey);
+  if (cachedData) return cachedData;
+
   try {
     const data = await h5Post(H5_SUGGEST_PATH, { keyword: q, perPage: 10 });
     const items = data.items ?? [];
-    return items.map(i => i.word).filter(Boolean);
+    const result = items.map(i => i.word).filter(Boolean);
+    await cacheSet(cacheKey, result, 30 * 60 * 1000); // Cache suggestions for 30 minutes
+    return result;
   } catch {
     return [];
   }
@@ -3494,7 +3587,7 @@ export default async function handler(req, res) {
       case 'search':
         res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=1800');
         if (!q) return res.status(400).json({ error: 'Missing q' });
-        result = await handleSearch(q, type ?? 'movie');
+        result = await handleSearch(q, type ?? 'all');
         break;
 
       case 'resources':
