@@ -44,7 +44,6 @@ export default function HomeScreen() {
     if (banners.length <= 1) return;
     const interval = setInterval(() => {
       const nextIndex = (activeBannerIndex + 1) % Math.min(banners.length, 7);
-      setActiveBannerIndex(nextIndex);
       flatListRef.current?.scrollToIndex({
         index: nextIndex,
         animated: true,
@@ -53,14 +52,14 @@ export default function HomeScreen() {
     return () => clearInterval(interval);
   }, [banners, activeBannerIndex]);
 
-  const onScroll = useCallback((event: any) => {
+  const onMomentumScrollEnd = useCallback((event: any) => {
     const slideSize = event.nativeEvent.layoutMeasurement.width;
     if (!slideSize) return;
     const index = Math.round(event.nativeEvent.contentOffset.x / slideSize);
-    if (index !== activeBannerIndex) {
+    if (index !== activeBannerIndex && index >= 0 && index < Math.min(banners.length, 7)) {
       setActiveBannerIndex(index);
     }
-  }, [activeBannerIndex]);
+  }, [activeBannerIndex, banners.length]);
 
 
   useEffect(() => {
@@ -183,8 +182,7 @@ export default function HomeScreen() {
               pagingEnabled
               showsHorizontalScrollIndicator={false}
               keyExtractor={(item, index) => `${item.subjectId || index}-${index}`}
-              onScroll={onScroll}
-              scrollEventThrottle={16}
+              onMomentumScrollEnd={onMomentumScrollEnd}
               onScrollToIndexFailed={(info) => {
                 const wait = new Promise(resolve => setTimeout(resolve, 50));
                 wait.then(() => {
