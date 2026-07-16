@@ -605,7 +605,9 @@ export default function WatchScreen() {
       // 1. HLS streams from playInfoData — these have proper resolution labels (480p/720p/1080p)
       if (playInfoData.streams?.length > 0) {
         for (const s of playInfoData.streams) {
-          if (s.url) {
+          const fmt = (s.format || '').toUpperCase();
+          // Filter out DASH/MPD streams since native players (AVPlayer/ExoPlayer) do not support DASH by default
+          if (s.url && !fmt.includes('DASH') && !s.url.includes('.mpd')) {
             initialStreams.push({
               url: s.url,
               format: s.format || 'HLS',
