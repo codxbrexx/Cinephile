@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import {
   StyleSheet,
   View,
@@ -37,6 +37,31 @@ export default function HomeScreen() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [continueWatching, setContinueWatching] = useState<CWItem[]>([]);
+  const [activeBannerIndex, setActiveBannerIndex] = useState<number>(0);
+  const flatListRef = useRef<FlatList>(null);
+
+  useEffect(() => {
+    if (banners.length <= 1) return;
+    const interval = setInterval(() => {
+      const nextIndex = (activeBannerIndex + 1) % Math.min(banners.length, 7);
+      setActiveBannerIndex(nextIndex);
+      flatListRef.current?.scrollToIndex({
+        index: nextIndex,
+        animated: true,
+      });
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [banners, activeBannerIndex]);
+
+  const onScroll = useCallback((event: any) => {
+    const slideSize = event.nativeEvent.layoutMeasurement.width;
+    if (!slideSize) return;
+    const index = Math.round(event.nativeEvent.contentOffset.x / slideSize);
+    if (index !== activeBannerIndex) {
+      setActiveBannerIndex(index);
+    }
+  }, [activeBannerIndex]);
+
 
   useEffect(() => {
     if (!auth) return;
@@ -149,23 +174,59 @@ export default function HomeScreen() {
 
       <ScrollView contentContainerStyle={styles.scroll}>
 
-        {hero && (
-          <View style={styles.hero}>
-            <Image
-              source={{ uri: hero.cover_url || hero.poster_url }}
-              style={styles.heroImg}
-              resizeMode="cover"
+        {banners.length > 0 && (
+          <View style={[styles.heroContainer, { height: width > 500 ? Math.min(width * 0.5625, 450) : Math.min(width * 1.1, 400) }]}>
+            <FlatList
+              ref={flatListRef}
+              data={banners.slice(0, 7)}
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              keyExtractor={(item, index) => `${item.subjectId || index}-${index}`}
+              onScroll={onScroll}
+              scrollEventThrottle={16}
+              onScrollToIndexFailed={(info) => {
+                const wait = new Promise(resolve => setTimeout(resolve, 50));
+                wait.then(() => {
+                  flatListRef.current?.scrollToIndex({ index: info.index, animated: true });
+                });
+              }}
+              renderItem={({ item }) => (
+                <TouchableOpacity
+                  style={[styles.heroItem, { width, height: '100%' }]}
+                  onPress={() => handlePlay(item)}
+                  activeOpacity={0.9}
+                >
+                  <Image
+                    source={{ uri: item.cover_url || item.poster_url }}
+                    style={styles.heroImg}
+                    resizeMode="cover"
+                  />
+                  <View style={styles.heroGrad} />
+                  <View style={styles.heroInfo}>
+                    <Text style={styles.heroTitle} numberOfLines={2}>{item.title || item.name}</Text>
+                    <View style={styles.playBtn}>
+                      <Ionicons name="play" size={18} color="#000" />
+                      <Text style={styles.playBtnText}>Play Now</Text>
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              )}
             />
-            <View style={styles.heroGrad} />
-            <View style={styles.heroInfo}>
-              <Text style={styles.heroTitle} numberOfLines={2}>{hero.title || hero.name}</Text>
-              <TouchableOpacity style={styles.playBtn} onPress={() => handlePlay(hero)}>
-                <Ionicons name="play" size={18} color="#000" />
-                <Text style={styles.playBtnText}>Play Now</Text>
-              </TouchableOpacity>
+            <View style={styles.indicators}>
+              {banners.slice(0, 7).map((_, i) => (
+                <View
+                  key={i}
+                  style={[
+                    styles.indicatorDot,
+                    i === activeBannerIndex && styles.indicatorDotActive
+                  ]}
+                />
+              ))}
             </View>
           </View>
         )}
+
 
         {rows.map((row, idx) => (
           <View key={idx} style={styles.row}>
@@ -213,13 +274,18 @@ const styles = StyleSheet.create({
     fontFamily: Platform.OS === 'android' ? 'sans-serif-condensed' : (Platform.OS === 'ios' ? 'HelveticaNeue-CondensedBold' : 'Impact, Arial Black, sans-serif'),
   },
   scroll: { paddingBottom: 40, paddingTop: 16 },
-  hero: { width, height: width > 500 ? Math.min(width * 0.5625, 450) : Math.min(width * 1.1, 400), position: 'relative', marginBottom: 24 },
+  heroContainer: { width, position: 'relative', marginBottom: 24 },
+  heroItem: { position: 'relative' },
   heroImg: { width: '100%', height: '100%' },
   heroGrad: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(7,11,20,0.5)' },
   heroInfo: { position: 'absolute', bottom: 28, left: 20, right: 20, alignItems: 'center' },
   heroTitle: { color: '#fff', fontSize: 24, fontWeight: 'bold', textAlign: 'center', marginBottom: 16, textShadowColor: 'rgba(0,0,0,0.8)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 8 },
   playBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', paddingVertical: 12, paddingHorizontal: 32, borderRadius: 30, elevation: 5 },
   playBtnText: { color: '#000', fontSize: 15, fontWeight: 'bold', marginLeft: 8 },
+  indicators: { position: 'absolute', bottom: 12, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6 },
+  indicatorDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255, 255, 255, 0.4)' },
+  indicatorDotActive: { width: 18, height: 6, borderRadius: 3, backgroundColor: '#e50914' },
+
   row: { marginBottom: 24, paddingLeft: 16 },
   rowTitle: { color: '#fff', fontSize: 17, fontWeight: 'bold', marginBottom: 12 },
   card: { width: 120, marginRight: 14, position: 'relative' },
