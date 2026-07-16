@@ -267,19 +267,13 @@ export async function fetchPlayInfo(subjectId, se = 0, ep = 0, detailPath = '') 
   if (cached) return cached;
 
   try {
-    let data = null;
-    try {
-      const PLAY_INFO_PATH = '/wefeed-mobile-bff/subject-api/play-info';
-      data = await fetchAoneroomDirect(PLAY_INFO_PATH, { subjectId, se, ep }, true);
-    } catch (err) {
-      console.log(`[aoneroom.js] Direct playinfo fetch failed, falling back to server proxy:`, err.message);
-      data = await backendRequest('playinfo', {
-        id: subjectId,
-        se: String(se),
-        ep: String(ep),
-        slug: detailPath
-      });
-    }
+    // Always use the server proxy to fetch streams via the H5 Web API (unlocks 720p/1080p)
+    const data = await backendRequest('playinfo', {
+      id: subjectId,
+      se: String(se),
+      ep: String(ep),
+      slug: detailPath
+    });
 
     const streams = data.streams || data.dash || data.hls || [];
     const hlsStreams = streams.filter(s => (s.format ?? '').toUpperCase() === 'HLS');
@@ -372,15 +366,8 @@ export async function fetchResources(id, se = 0, ep = 0) {
   if (cached) return cached;
 
   try {
-    let data = null;
-    try {
-      const RESOURCE_PATH = '/wefeed-mobile-bff/subject-api/resources';
-      data = await fetchAoneroomDirect(RESOURCE_PATH, { subjectId: id, se, ep, page: 1, perPage: 20 });
-      data = data?.list || data || [];
-    } catch (err) {
-      console.log(`[aoneroom.js] Direct resources fetch failed, falling back to server proxy:`, err.message);
-      data = await backendRequest('resources', { id, se, ep });
-    }
+    // Always use the server proxy to fetch resources
+    const data = await backendRequest('resources', { id, se, ep });
 
     const baseUrl = getApiBase().replace('/api/cinephile', '');
     const mapped = (data || []).map(r => {
