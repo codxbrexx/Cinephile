@@ -566,22 +566,24 @@ export default function WatchScreen() {
       const se = isTvShow ? currentSeason : 0;
       const ep = isTvShow ? currentEpisode : 0;
 
-      const [playInfoData, resourcesData] = await Promise.all([
-        fetchPlayInfo(activeSubjectId, se, ep, String(slug || '')).catch(() => null),
-        fetchResources(activeSubjectId, se, ep).catch(() => [])
-      ]);
+      // 1. Fetch main playInfo first (Fast HLS streams)
+      const playInfoData = await fetchPlayInfo(activeSubjectId, se, ep, String(slug || '')).catch(() => null);
+
+      if (!playInfoData) {
+        throw new Error('Play info not found');
+      }
 
       // Save poster
-      if (playInfoData?.cover_url) {
+      if (playInfoData.cover_url) {
         posterUrlRef.current = playInfoData.cover_url;
-      } else if (playInfoData?.poster_url) {
+      } else if (playInfoData.poster_url) {
         posterUrlRef.current = playInfoData.poster_url;
       } else if (poster) {
         posterUrlRef.current = String(poster);
       }
 
       // Captions
-      if (playInfoData?.captions?.length > 0) {
+      if (playInfoData.captions?.length > 0) {
         setCaptions(playInfoData.captions);
         const engSub = playInfoData.captions.find((c: any) => c.lan === 'en');
         setSelectedCaptionId(engSub ? engSub.id : playInfoData.captions[0].id);
@@ -590,14 +592,13 @@ export default function WatchScreen() {
         setSelectedCaptionId(null);
       }
 
-      // ── Build a unified quality list (HLS streams first, then MP4 resources) ──
-      const allStreams: any[] = [];
+      const initialStreams: any[] = [];
 
       // 1. HLS streams from playInfoData — these have proper resolution labels (480p/720p/1080p)
-      if (playInfoData?.streams?.length > 0) {
+      if (playInfoData.streams?.length > 0) {
         for (const s of playInfoData.streams) {
           if (s.url) {
-            allStreams.push({
+            initialStreams.push({
               url: s.url,
               format: s.format || 'HLS',
               resolutions: s.resolutions || s.format || '',
@@ -608,39 +609,63 @@ export default function WatchScreen() {
         }
       }
 
-      // 2. MP4 direct resources (resourcesData) — use as additional quality options
-      const resList = resourcesData || [];
-      for (const r of resList) {
-        if (r.resourceLink) {
-          // Avoid duplicate URLs
-          if (!allStreams.some(s => s.url === r.resourceLink)) {
-            allStreams.push({
-              url: r.resourceLink,
-              format: r.codecName || 'MP4',
-              resolutions: r.resolution ? `${r.resolution}p` : (r.codecName || 'MP4'),
-              codecName: r.codecName || '',
-              size: r.size || 0,
-            });
-          }
+      if (initialStreams.length > 0) {
+        setStreams(initialStreams);
+        const hlsStreams = initialStreams.filter(s => (s.format || '').toUpperCase().includes('HLS'));
+        const bestStream = hlsStreams.length > 0 ? hlsStreams[0] : initialStreams[0];
+        setStreamUrl(bestStream.url);
+        setLoading(false); // Stop loading indicator immediately to start playback!
+      } else if (playInfoData.streamUrl) {
+        const fallbackList = [{ url: playInfoData.streamUrl, format: 'HLS', resolutions: 'Auto' }];
+        setStreams(fallbackList);
+        setStreamUrl(playInfoData.streamUrl);
+        setLoading(false); // Stop loading indicator immediately to start playback!
+      } else {
+        // Fallback: if no HLS streams, wait for resources to load
+        const resList = await fetchResources(activeSubjectId, se, ep).catch(() => []);
+        if (resList.length > 0) {
+          const mapped = resList.map((r: any) => ({
+            url: r.resourceLink,
+            format: r.codecName || 'MP4',
+            resolutions: r.resolution ? `${r.resolution}p` : (r.codecName || 'MP4'),
+            codecName: r.codecName || '',
+            size: r.size || 0,
+          }));
+          setStreams(mapped);
+          setStreamUrl(mapped[0].url);
+          setLoading(false);
+        } else {
+          setError('Stream not available for this title.');
+          setLoading(false);
+          return;
         }
       }
 
-      if (allStreams.length > 0) {
-        setStreams(allStreams);
-        // Auto-select best quality: prefer highest HLS (last in sorted order), else first
-        const hlsStreams = allStreams.filter(s => (s.format || '').toUpperCase().includes('HLS'));
-        const bestStream = hlsStreams.length > 0 ? hlsStreams[0] : allStreams[0];
-        setStreamUrl(bestStream.url);
-      } else if (playInfoData?.streamUrl) {
-        // Last-resort fallback
-        setStreams([{ url: playInfoData.streamUrl, format: 'HLS', resolutions: 'Auto' }]);
-        setStreamUrl(playInfoData.streamUrl);
-      } else {
-        setError('Stream not available for this title.');
-      }
+      // 2. Load alternative resources (MP4 direct files) in the background asynchronously
+      fetchResources(activeSubjectId, se, ep)
+        .then((resList) => {
+          if (resList && resList.length > 0) {
+            setStreams(prevStreams => {
+              const updated = [...prevStreams];
+              resList.forEach((r: any) => {
+                if (r.resourceLink && !updated.some(s => s.url === r.resourceLink)) {
+                  updated.push({
+                    url: r.resourceLink,
+                    format: r.codecName || 'MP4',
+                    resolutions: r.resolution ? `${r.resolution}p` : (r.codecName || 'MP4'),
+                    codecName: r.codecName || '',
+                    size: r.size || 0,
+                  });
+                }
+              });
+              return updated;
+            });
+          }
+        })
+        .catch((err) => console.warn('Background resources load failed:', err));
+
     } catch (err: any) {
       setError('Failed to load stream. Check your internet and retry.');
-    } finally {
       setLoading(false);
     }
   };

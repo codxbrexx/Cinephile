@@ -82,10 +82,10 @@ async function fetchAoneroomDirect(path, params = {}, includePlayMode = false) {
     });
     
     console.log(`[Direct Fetch] Performing direct client request to: ${signRes.url}`);
-    const res = await fetch(signRes.url, {
+    const res = await fetchWithTimeout(signRes.url, {
       method: 'GET',
       headers: signRes.headers
-    });
+    }, 3000);
     
     if (!res.ok) {
       throw new Error(`Direct fetch HTTP status ${res.status}`);
