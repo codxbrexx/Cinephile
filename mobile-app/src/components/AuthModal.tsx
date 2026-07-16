@@ -19,7 +19,6 @@ import {
   sendPasswordResetEmail,
   GoogleAuthProvider,
   signInWithPopup,
-  signInWithRedirect,
 } from 'firebase/auth';
 import Logo from './Logo';
 
@@ -85,17 +84,10 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
       if (!auth) throw new Error('Auth not initialized');
       if (isLogin) {
         // Sign in
-        const result = await signInWithEmailAndPassword(auth, email, password);
-        // Enforce email verification (optional on native, but matches web app)
-        if (!result.user.emailVerified) {
-          await auth.signOut();
-          setError('Please verify your email address before logging in.');
-          setLoading(false);
-          return;
-        }
+        await signInWithEmailAndPassword(auth, email.trim(), password);
       } else {
         // Sign up
-        const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+        const userCredential = await createUserWithEmailAndPassword(auth, email.trim(), password);
         await updateProfile(userCredential.user, { displayName: name });
       }
       onClose();
@@ -114,10 +106,12 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
       const googleProvider = new GoogleAuthProvider();
       if (Platform.OS === 'web') {
         await signInWithPopup(auth, googleProvider);
+        onClose();
       } else {
-        await signInWithRedirect(auth, googleProvider);
+        // Google Sign-In on native requires @react-native-google-signin/google-signin
+        // which needs extra native setup. Use Email/Password login instead.
+        setError('Google sign-in is not available on this device. Please use Email & Password.');
       }
-      onClose();
     } catch (err: any) {
       setError(err.message || 'Google sign-in failed');
     } finally {

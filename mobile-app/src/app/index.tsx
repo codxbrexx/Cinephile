@@ -70,15 +70,13 @@ export default function HomeScreen() {
     return () => unsubscribe();
   }, []);
 
-  // Load continue watching list every time screen comes to focus
+  // Load continue watching list once on mount
   useEffect(() => {
     const load = async () => {
       const cw = await getContinueWatching();
       setContinueWatching(cw);
     };
     load();
-    const interval = setInterval(load, 3000);
-    return () => clearInterval(interval);
   }, []);
 
   const handleUserPress = () => {
