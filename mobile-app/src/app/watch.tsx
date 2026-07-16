@@ -406,10 +406,23 @@ export default function WatchScreen() {
       p.play();
       p.playbackRate = SPEEDS[speedIndex];
       p.timeUpdateEventInterval = 1; // Emit timeUpdate event every 1 second
-      p.staysActiveInBackground = true;
-      p.showNowPlayingNotification = true;
+      p.staysActiveInBackground = false;
+      p.showNowPlayingNotification = false;
     }
   );
+
+  // Pause playback when component unmounts (navigating back)
+  useEffect(() => {
+    return () => {
+      if (player) {
+        try {
+          player.pause();
+        } catch (e) {
+          console.warn('Failed to pause player on cleanup:', e);
+        }
+      }
+    };
+  }, [player]);
 
   // Fallback to next server / stream if current one fails
   useEventListener(player, 'statusChange', (payload) => {
@@ -526,8 +539,8 @@ export default function WatchScreen() {
     if (streamUrl && player) {
       console.log('[Player Load] Loading stream URL:', streamUrl);
       player.replace(getPlayerSource(streamUrl));
-      player.staysActiveInBackground = true;
-      player.showNowPlayingNotification = true;
+      player.staysActiveInBackground = false;
+      player.showNowPlayingNotification = false;
       player.playbackRate = SPEEDS[speedIndex];
       player.play();
       setTimeout(() => {
