@@ -518,28 +518,19 @@ export default function WatchScreen() {
     try {
       setLoading(true);
       setError(null);
-      // Reset skip intro + auto-play on new stream
       setShowSkipIntro(false);
       setAutoPlayCountdown(null);
       if (autoPlayTimerRef.current) { clearInterval(autoPlayTimerRef.current); autoPlayTimerRef.current = null; }
-      
+
       const se = isTvShow ? currentSeason : 0;
       const ep = isTvShow ? currentEpisode : 0;
-      
+
       const [playInfoData, resourcesData] = await Promise.all([
         fetchPlayInfo(activeSubjectId, se, ep, String(slug || '')).catch(() => null),
         fetchResources(activeSubjectId, se, ep).catch(() => [])
       ]);
-      
-      const resList = resourcesData || [];
-      const mappedStreams = resList.map((r: any) => ({
-        url: r.resourceLink,
-        format: r.codecName || 'MP4',
-        resolutions: r.resolution ? `${r.resolution}p` : '',
-        codecName: r.codecName,
-        size: r.size
-      }));
-      // Save poster from playInfoData if available, otherwise preserve parameter
+
+      // Save poster
       if (playInfoData?.cover_url) {
         posterUrlRef.current = playInfoData.cover_url;
       } else if (playInfoData?.poster_url) {
@@ -547,31 +538,62 @@ export default function WatchScreen() {
       } else if (poster) {
         posterUrlRef.current = String(poster);
       }
-      
-      if (playInfoData && playInfoData.captions) {
+
+      // Captions
+      if (playInfoData?.captions?.length > 0) {
         setCaptions(playInfoData.captions);
         const engSub = playInfoData.captions.find((c: any) => c.lan === 'en');
-        if (engSub) {
-          setSelectedCaptionId(engSub.id);
-        } else if (playInfoData.captions.length > 0) {
-          setSelectedCaptionId(playInfoData.captions[0].id);
-        } else {
-          setSelectedCaptionId(null);
-        }
+        setSelectedCaptionId(engSub ? engSub.id : playInfoData.captions[0].id);
       } else {
         setCaptions([]);
         setSelectedCaptionId(null);
       }
 
-      if (Platform.OS !== 'web' && mappedStreams.length > 0) {
-        setStreams(mappedStreams);
-        setStreamUrl(mappedStreams[0].url);
-      } else if (playInfoData) {
-        setStreams(playInfoData.streams || []);
+      // ── Build a unified quality list (HLS streams first, then MP4 resources) ──
+      const allStreams: any[] = [];
+
+      // 1. HLS streams from playInfoData — these have proper resolution labels (480p/720p/1080p)
+      if (playInfoData?.streams?.length > 0) {
+        for (const s of playInfoData.streams) {
+          if (s.url) {
+            allStreams.push({
+              url: s.url,
+              format: s.format || 'HLS',
+              resolutions: s.resolutions || s.format || '',
+              codecName: s.codecName || '',
+              size: s.size || 0,
+            });
+          }
+        }
+      }
+
+      // 2. MP4 direct resources (resourcesData) — use as additional quality options
+      const resList = resourcesData || [];
+      for (const r of resList) {
+        if (r.resourceLink) {
+          // Avoid duplicate URLs
+          if (!allStreams.some(s => s.url === r.resourceLink)) {
+            allStreams.push({
+              url: r.resourceLink,
+              format: r.codecName || 'MP4',
+              resolutions: r.resolution ? `${r.resolution}p` : (r.codecName || 'MP4'),
+              codecName: r.codecName || '',
+              size: r.size || 0,
+            });
+          }
+        }
+      }
+
+      if (allStreams.length > 0) {
+        setStreams(allStreams);
+        // Auto-select best quality: prefer highest HLS (last in sorted order), else first
+        const hlsStreams = allStreams.filter(s => (s.format || '').toUpperCase().includes('HLS'));
+        const bestStream = hlsStreams.length > 0 ? hlsStreams[0] : allStreams[0];
+        setStreamUrl(bestStream.url);
+      } else if (playInfoData?.streamUrl) {
+        // Last-resort fallback
+        setStreams([{ url: playInfoData.streamUrl, format: 'HLS', resolutions: 'Auto' }]);
         setStreamUrl(playInfoData.streamUrl);
-      } else if (mappedStreams.length > 0) {
-        setStreams(mappedStreams);
-        setStreamUrl(mappedStreams[0].url);
       } else {
         setError('Stream not available for this title.');
       }
@@ -581,6 +603,7 @@ export default function WatchScreen() {
       setLoading(false);
     }
   };
+
 
   const resetControlsTimer = useCallback(() => {
     if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);

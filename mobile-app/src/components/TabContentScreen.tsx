@@ -4,7 +4,7 @@
  */
 import React, { useEffect, useState, useCallback } from 'react';
 import {
-  StyleSheet, View, Text, Image, ScrollView, FlatList,
+  StyleSheet, View, Text, Image, ScrollView,
   TouchableOpacity, ActivityIndicator, Dimensions, RefreshControl, Alert, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -180,13 +180,13 @@ export default function TabContentScreen({ tabId, headerTitle }: Props) {
         {data.rows.map((row, idx) => (
           <View key={idx} style={styles.row}>
             <Text style={styles.rowTitle}>{row.title}</Text>
-            <FlatList
+            <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              data={row.items}
-              keyExtractor={(item) => item.subjectId}
-              renderItem={({ item }) => (
-                <TouchableOpacity style={styles.card} onPress={() => handlePlay(item)}>
+              contentContainerStyle={{ paddingRight: 16 }}
+            >
+              {row.items.map((item) => (
+                <TouchableOpacity key={item.subjectId} style={styles.card} onPress={() => handlePlay(item)}>
                   <Image source={{ uri: item.poster_url || '' }} style={styles.cardImg} resizeMode="cover" />
                   {item.subjectType === 2 && (
                     <View style={styles.tvBadge}><Text style={styles.tvBadgeText}>TV</Text></View>
@@ -199,8 +199,8 @@ export default function TabContentScreen({ tabId, headerTitle }: Props) {
                   <Text style={styles.cardTitle} numberOfLines={1}>{item.title}</Text>
                   {item.year && <Text style={styles.cardYear}>{item.year}</Text>}
                 </TouchableOpacity>
-              )}
-            />
+              ))}
+            </ScrollView>
           </View>
         ))}
       </ScrollView>
