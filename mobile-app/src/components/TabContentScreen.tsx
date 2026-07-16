@@ -226,7 +226,7 @@ const styles = StyleSheet.create({
   },
   tabTitle: { color: '#9ca3af', fontSize: 14, fontWeight: '600' },
   scroll: { paddingBottom: 80, paddingTop: 16 },
-  hero: { width, height: width * 0.6, position: 'relative', marginBottom: 20 },
+  hero: { width, height: width > 500 ? Math.min(width * 0.5625, 350) : Math.min(width * 0.6, 240), position: 'relative', marginBottom: 20 },
   heroImg: { width: '100%', height: '100%' },
   heroGrad: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(7,11,20,0.55)' },
   heroInfo: { position: 'absolute', bottom: 20, left: 16, right: 16 },

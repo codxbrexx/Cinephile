@@ -213,7 +213,7 @@ const styles = StyleSheet.create({
     fontFamily: Platform.OS === 'android' ? 'sans-serif-condensed' : (Platform.OS === 'ios' ? 'HelveticaNeue-CondensedBold' : 'Impact, Arial Black, sans-serif'),
   },
   scroll: { paddingBottom: 40, paddingTop: 16 },
-  hero: { width, height: width * 1.1, position: 'relative', marginBottom: 24 },
+  hero: { width, height: width > 500 ? Math.min(width * 0.5625, 450) : Math.min(width * 1.1, 400), position: 'relative', marginBottom: 24 },
   heroImg: { width: '100%', height: '100%' },
   heroGrad: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(7,11,20,0.5)' },
   heroInfo: { position: 'absolute', bottom: 28, left: 20, right: 20, alignItems: 'center' },
