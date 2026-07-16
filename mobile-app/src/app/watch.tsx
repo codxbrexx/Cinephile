@@ -842,6 +842,7 @@ export default function WatchScreen() {
               style={[styles.video, { width: videoWidth, height: videoHeight }]}
               player={player}
               nativeControls={false}
+              contentFit={isLandscape ? 'cover' : 'contain'}
             />
 
             {/* Visual Brightness overlay */}
