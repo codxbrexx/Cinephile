@@ -2,8 +2,9 @@ import React, { useEffect, useState, useRef, useCallback } from 'react';
 import {
   StyleSheet, View, Text, TouchableOpacity, ActivityIndicator,
   Dimensions, ScrollView, Linking, PanResponder,
-  Animated, StatusBar, Platform,
+  Animated, StatusBar, Platform, useWindowDimensions,
 } from 'react-native';
+import * as ScreenOrientation from 'expo-screen-orientation';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -48,6 +49,33 @@ export default function WatchScreen() {
   const router = useRouter();
   const { subjectId, slug, title, isTV, poster } = useLocalSearchParams();
   const isTvShow = isTV === 'true';
+  const { width: windowW, height: windowH } = useWindowDimensions();
+
+  // Handle auto screen rotation to landscape
+  useEffect(() => {
+    async function changeOrientation() {
+      if (Platform.OS === 'web') return;
+      try {
+        if (isLandscape) {
+          await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE);
+          StatusBar.setHidden(true, 'fade');
+        } else {
+          await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP);
+          StatusBar.setHidden(false, 'fade');
+        }
+      } catch (err) {
+        console.warn('Failed to change screen orientation:', err);
+      }
+    }
+    changeOrientation();
+
+    return () => {
+      if (Platform.OS !== 'web') {
+        ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+        StatusBar.setHidden(false, 'fade');
+      }
+    };
+  }, [isLandscape]);
 
   // Stream state
   const [loading, setLoading] = useState<boolean>(true);
@@ -718,8 +746,8 @@ export default function WatchScreen() {
     }
   };
 
-  const videoHeight = isLandscape ? SCREEN_H : (SCREEN_W * 9) / 16;
-  const videoWidth = isLandscape ? SCREEN_H * (16 / 9) : SCREEN_W;
+  const videoHeight = isLandscape ? windowH : (windowW * 9) / 16;
+  const videoWidth = windowW;
 
   const episodes = availableEpisodes;
   const seasons = isTvShow ? availableSeasons.map(s => s.se) : [];
@@ -886,14 +914,16 @@ export default function WatchScreen() {
                       onLayout={(e) => setProgressBarWidth(e.nativeEvent.layout.width)}
                       {...progressPanResponder.panHandlers}
                     >
-                      <View style={styles.progressBarBg} />
+                      <View style={styles.progressBarBg} pointerEvents="none" />
                       <View 
+                        pointerEvents="none"
                         style={[
                           styles.progressBarFill, 
                           { width: `${(duration || player.duration || 1) > 0 ? ((isDragging ? dragTime : currentTime) / (duration || player.duration || 1)) * 100 : 0}%` }
                         ]} 
                       />
                       <View 
+                        pointerEvents="none"
                         style={[
                           styles.progressBarThumb, 
                           { left: `${(duration || player.duration || 1) > 0 ? ((isDragging ? dragTime : currentTime) / (duration || player.duration || 1)) * 100 : 0}%` }
