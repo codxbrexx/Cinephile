@@ -1681,27 +1681,49 @@ async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0, detailPath = '
 
   let data;
 
-  // Clean up language suffixes from slug (e.g. -hindi-uHCZsd1pGO5 -> -uHCZsd1pGO5)
-  // so Aoneroom's H5 API matches the original detail page successfully.
-  let cleanedDetailPath = detailPath;
-  if (detailPath) {
-    cleanedDetailPath = detailPath.replace(/-(hindi|dubbed|tamil|telugu|bengali|malayalam|kannada|english|punjabi|marathi|korean|japanese|spanish|french|german)-(?=[a-zA-Z0-9]+$)/i, '-');
+  // Resolve the exact slug matching this specific subjectId from the details API.
+  // This prevents 404/Empty errors when switching between different audio languages (dubs).
+  let activeSlug = await cacheGet(`resolved_slug:${subjectId}`);
+  if (!activeSlug) {
+    try {
+      const detailRes = await apiRequest('/wefeed-mobile-bff/subject-api/subject-get', { params: { subjectId } }).catch(() => null);
+      const rawUrl = detailRes?.detailUrl || detailRes?.detailPath;
+      if (rawUrl) {
+        if (rawUrl.startsWith('http')) {
+          const urlObj = new URL(rawUrl);
+          const parts = urlObj.pathname.split('/').filter(Boolean);
+          activeSlug = parts[parts.length - 1] || null;
+        } else {
+          activeSlug = rawUrl;
+        }
+        if (activeSlug) {
+          await cacheSet(`resolved_slug:${subjectId}`, activeSlug, 24 * 60 * 60 * 1000);
+          console.log(`[handlePlayInfo] Auto-resolved exact slug for subjectId=${subjectId} -> ${activeSlug}`);
+        }
+      }
+    } catch (e) {
+      console.warn(`[handlePlayInfo] Failed to resolve slug for subjectId=${subjectId}:`, e.message);
+    }
   }
 
-  if (cleanedDetailPath) {
+  if (!activeSlug || activeSlug === 'undefined' || activeSlug === 'null') {
+    activeSlug = detailPath;
+  }
+
+  if (activeSlug) {
     try {
-      console.log(`[handlePlayInfo] Fetching streams via H5 play API for subjectId=${subjectId}, slug=${cleanedDetailPath}, se=${se}, ep=${ep}`);
+      console.log(`[handlePlayInfo] Fetching streams via H5 play API for subjectId=${subjectId}, slug=${activeSlug}, se=${se}, ep=${ep}`);
       const qs = new URLSearchParams({
         subjectId,
         se: String(se),
         ep: String(ep),
-        detailPath: cleanedDetailPath
+        detailPath: activeSlug
       }).toString();
       const playUrlPath = `/wefeed-h5api-bff/subject/play?${qs}`;
       const res = await h5Fetch(playUrlPath, {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-          'Referer': `https://netfilm.world/spa/videoPlayPage/movies/${cleanedDetailPath}`,
+          'Referer': `https://netfilm.world/spa/videoPlayPage/movies/${activeSlug}`,
           'Accept': 'application/json',
           'x-client-info': '{"timezone":"Asia/Kolkata"}'
         },
