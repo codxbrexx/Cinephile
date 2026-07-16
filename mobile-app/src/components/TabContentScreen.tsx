@@ -4,7 +4,7 @@
  */
 import React, { useEffect, useState, useCallback } from 'react';
 import {
-  StyleSheet, View, Text, ScrollView,
+  StyleSheet, View, Text, ScrollView, FlatList,
   TouchableOpacity, ActivityIndicator, Dimensions, RefreshControl, Alert, Platform,
 } from 'react-native';
 import { Image } from 'expo-image';
@@ -195,13 +195,18 @@ export default function TabContentScreen({ tabId, headerTitle }: Props) {
         {data.rows.map((row, idx) => (
           <View key={idx} style={styles.row}>
             <Text style={styles.rowTitle}>{row.title}</Text>
-            <ScrollView
+            <FlatList
               horizontal
+              data={row.items}
+              keyExtractor={(item) => String(item.subjectId)}
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ paddingRight: 16 }}
-            >
-              {row.items.map((item) => (
-                <TouchableOpacity key={item.subjectId} style={styles.card} onPress={() => handlePlay(item)}>
+              initialNumToRender={4}
+              maxToRenderPerBatch={4}
+              windowSize={3}
+              removeClippedSubviews={Platform.OS === 'android'}
+              renderItem={({ item }) => (
+                <TouchableOpacity style={styles.card} onPress={() => handlePlay(item)}>
                   <Image source={{ uri: item.poster_url || '' }} style={styles.cardImg} contentFit="cover" transition={200} />
                   {item.subjectType === 2 && (
                     <View style={styles.tvBadge}><Text style={styles.tvBadgeText}>TV</Text></View>
@@ -214,8 +219,8 @@ export default function TabContentScreen({ tabId, headerTitle }: Props) {
                   <Text style={styles.cardTitle} numberOfLines={1}>{item.title}</Text>
                   {item.year && <Text style={styles.cardYear}>{item.year}</Text>}
                 </TouchableOpacity>
-              ))}
-            </ScrollView>
+              )}
+            />
           </View>
         ))}
       </ScrollView>

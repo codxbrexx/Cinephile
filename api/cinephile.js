@@ -494,25 +494,24 @@ const DEVICE_PROFILES = [
 const tokenProfileMap = new Map();
 
 function generateRandomProfile() {
-  const profile = randomChoice(DEVICE_PROFILES);
-  const deviceId = randomHex(32);
-  const gaid = `${randomHex(8)}-${randomHex(4)}-${randomHex(4)}-${randomHex(4)}-${randomHex(12)}`;
-  const userAgent = `com.community.oneroom/50020045 (Linux; U; Android ${profile.release}; en_US; ${profile.model}; Build/${profile.build}; Cronet/135.0.7012.3)`;
+  const deviceId = `${randomHex(8)}-${randomHex(4)}-${randomHex(4)}-${randomHex(4)}-${randomHex(12)}`.toUpperCase();
+  const gaid = `${randomHex(8)}-${randomHex(4)}-${randomHex(4)}-${randomHex(4)}-${randomHex(12)}`.toUpperCase();
+  const userAgent = 'MovieBoxPro/5.2.4 (iPhone; iOS 17.4.1; Scale/3.00)';
   
   return {
     userAgent,
     deviceId,
     gaid,
-    brand: profile.brand,
-    model: profile.model,
-    osVersion: profile.release
+    brand: 'Apple',
+    model: 'iPhone 15 Pro',
+    osVersion: '17.4.1'
   };
 }
 
 // Fallback profiles if token does not have a bound profile
 const defaultWebProfile = {
-  userAgent: 'com.community.oneroom/50020045 (Linux; U; Android 13; en_US; 22101316G; Build/TQ2A.230405.003; Cronet/135.0.7012.3)',
-  deviceId: 'f1e2d3c4b5a69788d9c0e1f2a3b4c5d6',
+  userAgent: 'MovieBoxPro/5.2.4 (iPhone; iOS 17.4.1; Scale/3.00)',
+  deviceId: '4F4F3D6C-7B13-4B9D-9F66-23D66F9AA11B',
   gaid: '',
   brand: 'browser',
   model: 'chrome',
@@ -520,12 +519,12 @@ const defaultWebProfile = {
 };
 
 const defaultMobileProfile = {
-  userAgent: 'com.community.oneroom/50020045 (Linux; U; Android 13; en_US; 22101316G; Build/TQ2A.230405.003; Cronet/135.0.7012.3)',
-  deviceId: 'a1b2c3d4e5f67890a1b2c3d4e5f67890',
-  gaid: '00000000-0000-0000-0000-000000000000',
-  brand: 'google',
-  model: 'Pixel 7 Pro',
-  osVersion: '13'
+  userAgent: 'MovieBoxPro/5.2.4 (iPhone; iOS 17.4.1; Scale/3.00)',
+  deviceId: '4F4F3D6C-7B13-4B9D-9F66-23D66F9AA11B',
+  gaid: '3D9A11F6-4B8C-4D2A-99FF-22E55A9AA11A',
+  brand: 'Apple',
+  model: 'iPhone 15 Pro',
+  osVersion: '17.4.1'
 };
 
 function generateClientInfo(profile) {
@@ -564,11 +563,11 @@ function generateMobileClientInfo(profile) {
     package_name: 'com.community.oneroom',
     version_name: '5.2.4',
     version_code: 50020045,
-    os: 'android',
+    os: 'ios',
     os_version: p.osVersion,
-    install_ch: 'googleplay',
+    install_ch: 'appstore',
     device_id: p.deviceId,
-    install_store: 'googleplay',
+    install_store: 'appstore',
     gaid: p.gaid,
     brand: p.brand,
     model: p.model,
@@ -582,7 +581,7 @@ function generateMobileClientInfo(profile) {
   return { userAgent, clientInfo };
 }
 
-const SUBTITLE_USER_AGENT = 'com.community.oneroom/50020045 (Linux; U; Android 13; en_US; 22101316G; Build/TQ2A.230405.003; Cronet/135.0.7012.3)';
+const SUBTITLE_USER_AGENT = 'MovieBoxPro/5.2.4 (iPhone; iOS 17.4.1; Scale/3.00)';
 
 // ─── Signed header builder ────────────────────────────────────────────────────
 
@@ -615,7 +614,7 @@ const getVercelProxyUrl = () => {
 
 // ─── Host-pool HTTP helper ────────────────────────────────────────────────────
 
-async function apiRequest(path, { method = 'GET', params = {}, json = null, includePlayMode = false, timeout = 8000 } = {}) {
+export async function apiRequest(path, { method = 'GET', params = {}, json = null, includePlayMode = false, timeout = 8000 } = {}) {
   const makeRequest = async (token) => {
     const qs = new URLSearchParams(params).toString();
     const pathAndQuery = qs ? `${path}?${qs}` : path;
@@ -915,7 +914,7 @@ const MOBILE_TOKEN_POOL_SIZE = 5;
 const mobileTokenPool = []; // Array of { token, createdAt }
 let mobileTokenFetchPromise = null;
 
-async function getOrFetchMobileToken() {
+export async function getOrFetchMobileToken() {
   const now = Date.now();
 
   // Clean up expired tokens (older than 20 minutes) (Pillar 4)
@@ -1720,13 +1719,20 @@ async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0, detailPath = '
         detailPath: activeSlug
       }).toString();
       const playUrlPath = `/wefeed-h5api-bff/subject/play?${qs}`;
+
+      const token = await getOrFetchMobileToken().catch(() => null);
+      const headers = {
+        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4.1 Mobile/15E148 Safari/604.1',
+        'Referer': `https://netfilm.world/spa/videoPlayPage/movies/${activeSlug}`,
+        'Accept': 'application/json',
+        'x-client-info': '{"timezone":"Asia/Kolkata"}'
+      };
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+
       const res = await h5Fetch(playUrlPath, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-          'Referer': `https://netfilm.world/spa/videoPlayPage/movies/${activeSlug}`,
-          'Accept': 'application/json',
-          'x-client-info': '{"timezone":"Asia/Kolkata"}'
-        },
+        headers,
         maxRetries: 1, // Only try 1 proxy if direct request fails
         signal: AbortSignal.timeout(9000), // Increase timeout to 9.0s to allow slow connections to resolve H5 API
       });

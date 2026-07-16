@@ -393,9 +393,11 @@ export default function WatchScreen() {
   };
 
   const getPlayerSource = (url: string) => {
+    const isDash = url.includes('.mpd') || url.includes('action=mpd');
     return {
       uri: url,
       headers: streamHeaders,
+      contentType: isDash ? 'dash' as const : 'auto' as const,
       metadata: {
         title: String(title || 'Cinephile'),
         artist: isTvShow ? `Season ${currentSeason} Episode ${currentEpisode}` : 'Movie',
@@ -619,15 +621,16 @@ export default function WatchScreen() {
 
       const initialStreams: any[] = [];
 
-      // 1. HLS streams from playInfoData — these have proper resolution labels (480p/720p/1080p)
+      // 1. HLS/DASH streams from playInfoData — HLS works on all platforms; DASH works on Android natively
       if (playInfoData.streams?.length > 0) {
+        const isAndroid = Platform.OS === 'android';
         for (const s of playInfoData.streams) {
           const fmt = (s.format || '').toUpperCase();
-          // Filter out DASH/MPD streams since native players (AVPlayer/ExoPlayer) do not support DASH by default
-          if (s.url && !fmt.includes('DASH') && !s.url.includes('.mpd')) {
+          const isDash = fmt.includes('DASH') || s.url.includes('.mpd');
+          if (s.url && (!isDash || isAndroid)) {
             initialStreams.push({
               url: s.url,
-              format: s.format || 'HLS',
+              format: s.format || (isDash ? 'DASH' : 'HLS'),
               resolutions: s.resolutions || s.format || '',
               codecName: s.codecName || '',
               size: s.size || 0,

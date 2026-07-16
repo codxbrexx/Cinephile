@@ -243,13 +243,18 @@ export default function HomeScreen() {
         {rows.map((row, idx) => (
           <View key={idx} style={styles.row}>
             <Text style={styles.rowTitle}>{row.title}</Text>
-            <ScrollView
+            <FlatList
               horizontal
+              data={row.items}
+              keyExtractor={(item) => String(item.subjectId)}
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ paddingRight: 16 }}
-            >
-              {row.items.map((item: any) => (
-                <TouchableOpacity key={item.subjectId} style={styles.card} onPress={() => handlePlay(item)}>
+              initialNumToRender={4}
+              maxToRenderPerBatch={4}
+              windowSize={3}
+              removeClippedSubviews={Platform.OS === 'android'}
+              renderItem={({ item }) => (
+                <TouchableOpacity style={styles.card} onPress={() => handlePlay(item)}>
                   <Image source={{ uri: item.poster_url }} style={styles.cardImg} contentFit="cover" transition={200} />
                   {item.score && (
                     <View style={styles.ratingBadge}>
@@ -259,8 +264,8 @@ export default function HomeScreen() {
                   <Text style={styles.cardTitle} numberOfLines={1}>{item.title || item.name}</Text>
                   {item.year && <Text style={styles.cardYear}>{item.year}</Text>}
                 </TouchableOpacity>
-              ))}
-            </ScrollView>
+              )}
+            />
           </View>
         ))}
       </ScrollView>

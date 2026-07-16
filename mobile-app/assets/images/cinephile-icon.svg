@@ -10,7 +10,7 @@
       <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000000" flood-opacity="0.25"/>
     </filter>
   </defs>
-  <g filter="url(#shadow)">
+  <g filter="url(#shadow)" transform="translate(38.4, 38.4) scale(0.85)">
     <path fill="url(#cineRed)" d="
       M256 64
       C145 64 72 145 72 256
