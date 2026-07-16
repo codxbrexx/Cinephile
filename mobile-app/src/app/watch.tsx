@@ -363,8 +363,12 @@ export default function WatchScreen() {
       const saved = await storage.getItem(key);
       if (saved && player) {
         const time = Number(saved);
-        if (time > 5) {
-          player.currentTime = time;
+        if (time > 5 && !isNaN(time) && isFinite(time)) {
+          try {
+            player.currentTime = time;
+          } catch (e) {
+            console.warn('[Playback] Failed to resume currentTime:', e);
+          }
           setCurrentTime(time);
         }
       }
@@ -523,8 +527,12 @@ export default function WatchScreen() {
         const pct = Math.min(1, Math.max(0, touchX / progressBarWidth));
         const activeDuration = duration || player.duration || 1;
         const targetTime = pct * activeDuration;
-        if (player) {
-          player.currentTime = targetTime;
+        if (player && !isNaN(targetTime) && isFinite(targetTime)) {
+          try {
+            player.currentTime = targetTime;
+          } catch (e) {
+            console.warn('[Seeker] Failed to seek player:', e);
+          }
           setCurrentTime(targetTime);
         }
         gestureStartRef.current = null;
@@ -691,12 +699,27 @@ export default function WatchScreen() {
     if (side === 'left') ref.left += 1; else ref.right += 1;
     ref.timer = setTimeout(() => {
       if (ref.left >= 2 && player) {
-        player.currentTime = Math.max(0, player.currentTime - 10);
+        try {
+          const target = Math.max(0, player.currentTime - 10);
+          if (!isNaN(target) && isFinite(target)) {
+            player.currentTime = target;
+          }
+        } catch (e) {
+          console.warn('[DoubleTap] Failed to seek back:', e);
+        }
         setGestureOverlay({ type: 'seek', value: -10, label: '⏪ -10s' });
         setTimeout(() => setGestureOverlay({ type: null, value: 0, label: '' }), 800);
       }
       if (ref.right >= 2 && player) {
-        player.currentTime = player.currentTime + 10;
+        try {
+          const activeDuration = duration || player.duration || 0;
+          const target = Math.min(activeDuration, player.currentTime + 10);
+          if (!isNaN(target) && isFinite(target)) {
+            player.currentTime = target;
+          }
+        } catch (e) {
+          console.warn('[DoubleTap] Failed to seek forward:', e);
+        }
         setGestureOverlay({ type: 'seek', value: 10, label: '⏩ +10s' });
         setTimeout(() => setGestureOverlay({ type: null, value: 0, label: '' }), 800);
       }
@@ -905,7 +928,14 @@ export default function WatchScreen() {
                     style={styles.skipBtn}
                     onPress={() => {
                       if (player) {
-                        player.currentTime = Math.max(0, player.currentTime - 10);
+                        try {
+                          const target = Math.max(0, player.currentTime - 10);
+                          if (!isNaN(target) && isFinite(target)) {
+                            player.currentTime = target;
+                          }
+                        } catch (e) {
+                          console.warn('[SkipBack] Failed to seek back:', e);
+                        }
                         resetControlsTimer();
                       }
                     }}
@@ -930,8 +960,15 @@ export default function WatchScreen() {
                     style={styles.skipBtn}
                     onPress={() => {
                       if (player) {
-                        const activeDuration = duration || player.duration || 0;
-                        player.currentTime = Math.min(activeDuration, player.currentTime + 10);
+                        try {
+                          const activeDuration = duration || player.duration || 0;
+                          const target = Math.min(activeDuration, player.currentTime + 10);
+                          if (!isNaN(target) && isFinite(target)) {
+                            player.currentTime = target;
+                          }
+                        } catch (e) {
+                          console.warn('[SkipForward] Failed to seek forward:', e);
+                        }
                         resetControlsTimer();
                       }
                     }}
@@ -989,7 +1026,11 @@ export default function WatchScreen() {
                 style={styles.skipIntroBtn}
                 onPress={() => {
                   if (player) {
-                    player.currentTime = 91;
+                    try {
+                      player.currentTime = 91;
+                    } catch (e) {
+                      console.warn('[SkipIntro] Failed to seek intro:', e);
+                    }
                     setShowSkipIntro(false);
                   }
                 }}
