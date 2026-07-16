@@ -30,6 +30,7 @@ export default function SearchScreen() {
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [showSuggestions, setShowSuggestions] = useState<boolean>(false);
   const inputRef = useRef<TextInput>(null);
+  const isSearchingRef = useRef<boolean>(false); // Track if user submitted a search
 
   // Debounce suggestions: Fetch suggestions quickly (150ms) as the user types
   useEffect(() => {
@@ -50,6 +51,7 @@ export default function SearchScreen() {
     try {
       setLoading(true);
       setError(null);
+      isSearchingRef.current = true; // Mark as searching
       setShowSuggestions(false); // Hide suggestions when executing full search
       const data = await fetchSearch(q);
       setResults(data);
@@ -63,6 +65,12 @@ export default function SearchScreen() {
   const fetchSugs = async (text: string) => {
     try {
       const data = await fetchSuggestions(text);
+      // If search was already submitted in the meantime, ignore this stale result
+      if (isSearchingRef.current) {
+        setShowSuggestions(false);
+        return;
+      }
+
       if (data && data.length > 0) {
         // Safe search suggestion filter
         const blockedKeywords = ['sex', 'xxx', 'porn', 'adult', 'nude', 'erotic', 'nsfw', 'x-rated', 'fuck'];
@@ -71,7 +79,8 @@ export default function SearchScreen() {
           return !blockedKeywords.some(keyword => lowerItem.includes(keyword));
         });
 
-        if (cleanSugs.length > 0) {
+        // Ensure we still check isSearchingRef before updating state
+        if (cleanSugs.length > 0 && !isSearchingRef.current) {
           setSuggestions(cleanSugs.slice(0, 5)); // Max 5 suggestions
           setShowSuggestions(true);
         } else {
@@ -86,6 +95,7 @@ export default function SearchScreen() {
 
   const handleQueryChange = (text: string) => {
     setQuery(text);
+    isSearchingRef.current = false; // Reset search status on new keystroke
     if (!text.trim()) {
       setSuggestions([]);
       setShowSuggestions(false);
@@ -99,6 +109,7 @@ export default function SearchScreen() {
 
   const handleSelectSuggestion = (word: string) => {
     setQuery(word);
+    isSearchingRef.current = true;
     setShowSuggestions(false);
     Keyboard.dismiss();
     doSearch(word);
