@@ -1363,14 +1363,14 @@ const styles = StyleSheet.create({
     bottom: 90,
     right: 16,
     backgroundColor: 'rgba(0,0,0,0.75)',
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.7)',
-    paddingVertical: 8,
-    paddingHorizontal: 18,
-    borderRadius: 6,
+    paddingVertical: 5,
+    paddingHorizontal: 12,
+    borderRadius: 5,
     zIndex: 100,
   },
-  skipIntroText: { color: '#fff', fontSize: 13, fontWeight: '700', letterSpacing: 0.3 },
+  skipIntroText: { color: '#fff', fontSize: 11, fontWeight: '700', letterSpacing: 0.3 },
 
   // Auto-play next episode
   autoPlayOverlay: {
