@@ -2703,7 +2703,7 @@ async function handleMpdProxy(baseUrl, mpdUrl, signCookie, exp, token, res) {
 
     console.log('[MPD Proxy] Fetching from upstream:', signedMpdUrl.substring(0, 150));
 
-    const upstream = await fetch(signedMpdUrl, {
+    const fetchOpts = {
       headers: {
         'Referer': 'https://movie-box.co/',
         'User-Agent': SUBTITLE_USER_AGENT,
@@ -2711,7 +2711,12 @@ async function handleMpdProxy(baseUrl, mpdUrl, signCookie, exp, token, res) {
         'Origin': 'https://movie-box.co',
       },
       signal: AbortSignal.timeout(8000),
-    });
+    };
+    if (proxyDispatcher) {
+      fetchOpts.dispatcher = proxyDispatcher;
+    }
+
+    const upstream = await fetch(signedMpdUrl, fetchOpts);
 
     console.log('[MPD Proxy] Upstream status:', upstream.status);
 
@@ -2782,7 +2787,7 @@ async function handleHlsProxy(baseUrl, hlsUrl, signCookie, exp, token, res) {
 
     console.log('[HLS Proxy] Fetching from upstream:', signedHlsUrl);
 
-    const upstream = await fetch(signedHlsUrl, {
+    const fetchOpts = {
       headers: {
         'Referer': 'https://movie-box.co/',
         'User-Agent': SUBTITLE_USER_AGENT,
@@ -2790,7 +2795,12 @@ async function handleHlsProxy(baseUrl, hlsUrl, signCookie, exp, token, res) {
         'Origin': 'https://movie-box.co',
       },
       signal: AbortSignal.timeout(8000),
-    });
+    };
+    if (proxyDispatcher) {
+      fetchOpts.dispatcher = proxyDispatcher;
+    }
+
+    const upstream = await fetch(signedHlsUrl, fetchOpts);
 
     if (!upstream.ok) {
       res.status(upstream.status).json({ ok: false, error: `Upstream HLS ${upstream.status}` });
