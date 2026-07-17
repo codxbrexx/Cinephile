@@ -389,7 +389,7 @@ export default function WatchScreen() {
 
   // ── Player source ─────────────────────────────────────────────────────────
   const streamHeaders = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36', 'Referer': 'https://netfilm.world/' };
-  const getSource = (url: string) => ({ uri: url, headers: streamHeaders, contentType: url.includes('.mpd') ? 'dash' as const : 'auto' as const, metadata: { title: String(title||'Cinephile'), artist: isTvShow ? `S${currentSeason} E${currentEpisode}` : 'Movie', artwork: posterUrlRef.current||undefined } });
+  const getSource = (url: string) => { const isDashUrl = url.includes('.mpd') || url.includes('action=mpd'); return { uri: url, headers: streamHeaders, contentType: isDashUrl ? 'dash' as const : 'auto' as const, metadata: { title: String(title||'Cinephile'), artist: isTvShow ? `S${currentSeason} E${currentEpisode}` : 'Movie', artwork: posterUrlRef.current||undefined } }; };
 
   const player = useVideoPlayer(Platform.OS !== 'android' && streamUrl ? getSource(streamUrl) : null, (p) => { p.play(); p.playbackRate = SPEEDS[speedIndex]; p.timeUpdateEventInterval = 1; p.staysActiveInBackground = false; p.showNowPlayingNotification = false; });
 
