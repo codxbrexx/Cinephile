@@ -3612,7 +3612,7 @@ export default async function handler(req, res) {
     return res.status(403).json({ error: 'Access Denied: Unauthorized origin or referrer.' });
   }
 
-  const { action, q, id, type, se, ep, rid, tabId, slug, subjectId: subjectIdParam, mobile } = req.query;
+  const { q, id, type, se, ep, rid, tabId, slug, subjectId: subjectIdParam, mobile } = req.query;
 
   try {
     let result;
