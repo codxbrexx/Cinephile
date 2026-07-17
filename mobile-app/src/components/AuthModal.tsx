@@ -118,11 +118,20 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
         });
 
         await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
-        const { idToken } = await GoogleSignin.signIn();
+        const response = await GoogleSignin.signIn();
         
-        const credential = GoogleAuthProvider.credential(idToken);
-        await signInWithCredential(auth, credential);
-        onClose();
+        if (response.type === 'success') {
+          const idToken = response.data.idToken;
+          if (!idToken) {
+            throw new Error('Google Sign-In succeeded but no ID token was returned.');
+          }
+          const credential = GoogleAuthProvider.credential(idToken);
+          await signInWithCredential(auth, credential);
+          onClose();
+        } else {
+          // Sign in was cancelled by the user
+          setLoading(false);
+        }
       }
     } catch (err: any) {
       console.warn('Google Sign-In Error:', err);

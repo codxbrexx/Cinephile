@@ -22,6 +22,12 @@ import { fetch, ProxyAgent, Agent } from 'undici';
 // Disable TLS reject unauthorized globally to allow proxying third-party streams with invalid certs
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
+// Custom Agent for direct requests to prevent keep-alive connection reuse hangs
+const directAgent = new Agent({
+  keepAliveTimeout: 10,
+  keepAliveMaxTimeout: 10,
+});
+
 // # [COMPLETED] Pillar 2: Redis High-Performance Cache / In-Memory Fallback Adapter
 const inMemoryCacheMap = new Map();
 let redisClient = null;
@@ -654,7 +660,11 @@ export async function apiRequest(path, { method = 'GET', params = {}, json = nul
             const dispatcher = getProxyDispatcher(token);
             if (dispatcher) {
               fetchOpts.dispatcher = dispatcher;
+            } else {
+              fetchOpts.dispatcher = directAgent;
             }
+          } else if (forceNoProxy) {
+            fetchOpts.dispatcher = directAgent;
           }
 
           const res = await fetch(requestUrl, fetchOpts);
@@ -836,6 +846,8 @@ async function h5Fetch(path, options = {}) {
       // Locally, we bypass proxyDispatcher for sub-second speed since our residential IP is not blocked.
       if (proxyDispatcher) {
         fetchOpts.dispatcher = proxyDispatcher;
+      } else {
+        fetchOpts.dispatcher = directAgent;
       }
       
       // Use a 7.5s timeout for the direct attempt locally to allow slow connections to load H5 stream sources
@@ -1517,13 +1529,9 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
     }
 
     const actionName = 'video';
-    let proxyUrl = rawLink;
-    // Only proxy if it is NOT a direct progressive MP4 (to bypass slow backend chunk streaming)
-    const isDirectMp4 = rawLink.toLowerCase().includes('.mp4');
-    if (!isDirectMp4) {
-      const token = generateStreamSignature(actionName, rawLink, '', exp);
-      proxyUrl = `/api/cinephile?action=${actionName}&url=${encodeURIComponent(rawLink)}&exp=${exp}&token=${token}`;
-    }
+    // Always proxy through our backend — this ensures proper range-request forwarding for seeking
+    const token = generateStreamSignature(actionName, rawLink, '', exp);
+    const proxyUrl = `${baseUrl}/api/cinephile?action=${actionName}&url=${encodeURIComponent(rawLink)}&exp=${exp}&token=${token}`;
 
     return {
       resourceId: r.resourceId,
@@ -1540,7 +1548,7 @@ async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
       extCaptions: (r.extCaptions ?? []).map(c => {
         const subExp = Date.now() + 24 * 60 * 60 * 1000;
         const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
-        const subProxyUrl = `/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
+        const subProxyUrl = `${baseUrl}/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
         return {
           lan: c.lan,
           name: c.lanName || c.lan,
@@ -1763,17 +1771,11 @@ async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0, detailPath = '
 
   const rawStreams = [];
   if (data.streams) rawStreams.push(...data.streams);
-  if (data.dash && !isMobile) rawStreams.push(...data.dash); // Exclude DASH streams for mobile requests
+  if (data.dash) rawStreams.push(...data.dash); // Keep DASH streams to allow Android app to access all qualities (iOS filters DASH in frontend)
   if (data.hls) rawStreams.push(...data.hls);
 
   const streams = rawStreams.filter(s => {
     if (!s.url) return false;
-    if (isMobile) {
-      const format = (s.format ?? '').toUpperCase();
-      if (format.includes('DASH') || s.url.includes('.mpd')) {
-        return false; // Skip DASH streams for mobile app
-      }
-    }
     return true;
   }).map(s => {
     const format = s.format?.toUpperCase();
@@ -1783,7 +1785,7 @@ async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0, detailPath = '
     // Base64-encode the sign cookie to avoid semicolon (;) misparse in URL query strings
     const signCookieEncoded = s.signCookie ? Buffer.from(s.signCookie).toString('base64') : '';
     const token = generateStreamSignature(actionName, s.url, s.signCookie ?? '', exp);
-    proxyUrl = `/api/cinephile?action=${actionName}&url=${encodeURIComponent(s.url)}` +
+    proxyUrl = `${baseUrl}/api/cinephile?action=${actionName}&url=${encodeURIComponent(s.url)}` +
       (signCookieEncoded ? `&sign=${encodeURIComponent(signCookieEncoded)}` : '') +
       `&exp=${exp}&token=${token}`;
 
@@ -1801,7 +1803,7 @@ async function handlePlayInfo(baseUrl, subjectId, se = 0, ep = 0, detailPath = '
   const captions = (data.captions ?? data.extCaptions ?? []).map(c => {
     const subExp = Date.now() + 24 * 60 * 60 * 1000;
     const subToken = generateStreamSignature('subtitle', c.url || '', '', subExp);
-    const subProxyUrl = `/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
+    const subProxyUrl = `${baseUrl}/api/cinephile?action=subtitle&url=${encodeURIComponent(c.url || '')}&exp=${subExp}&token=${subToken}`;
     return {
       id: c.id,
       lan: c.lan,
@@ -2845,7 +2847,17 @@ async function handleHlsProxy(baseUrl, hlsUrl, signCookie, exp, token, res) {
   }
 }
 
-async function handleSegmentProxy(segmentUrl, signCookie, res) {
+async function handleSegmentProxy(segmentUrl, signCookie, req, res) {
+  const controller = new AbortController();
+  const abortTimeout = setTimeout(() => controller.abort(), 15000); // 15s timeout for segments
+  const cleanup = () => {
+    clearTimeout(abortTimeout);
+    if (!res.writableEnded) {
+      controller.abort();
+    }
+  };
+  req.on('close', cleanup);
+
   try {
     const { qs } = parseCloudfrontSignCookie(signCookie);
     let signedUrl = segmentUrl;
@@ -2866,7 +2878,7 @@ async function handleSegmentProxy(segmentUrl, signCookie, res) {
     const fetchOpts = {
       method: 'GET',
       headers,
-      signal: AbortSignal.timeout(15000), // 15s timeout for segments
+      signal: controller.signal,
     };
 
     // Aoneroom/Hakunaymatata CDN signed URLs are IP-locked to the proxy IP.
@@ -2903,16 +2915,22 @@ async function handleSegmentProxy(segmentUrl, signCookie, res) {
           } else {
             console.warn(`[Segment Proxy] Direct also returned ${directRes.status} for ${signedUrl}`);
             res.status(directRes.status).end();
+            req.off('close', cleanup);
+            clearTimeout(abortTimeout);
             return;
           }
         } catch (directErr) {
           console.error(`[Segment Proxy] Direct fallback also failed: ${directErr.message}`);
           res.status(502).end();
+          req.off('close', cleanup);
+          clearTimeout(abortTimeout);
           return;
         }
       } else {
         console.warn(`[Segment Proxy] Upstream returned status ${upstreamRes.status} for ${signedUrl}`);
         res.status(upstreamRes.status).end();
+        req.off('close', cleanup);
+        clearTimeout(abortTimeout);
         return;
       }
     }
@@ -2940,11 +2958,15 @@ async function handleSegmentProxy(segmentUrl, signCookie, res) {
       }
     }
     res.end();
+    req.off('close', cleanup);
+    clearTimeout(abortTimeout);
   } catch (e) {
     console.error('[Segment Proxy] Error:', e);
     if (!res.headersSent) {
       res.status(500).end();
     }
+    req.off('close', cleanup);
+    clearTimeout(abortTimeout);
   }
 }
 
@@ -3146,6 +3168,16 @@ async function resolveFzMoviesStream(videoUrl) {
 // ─── Video proxy ──────────────────────────────────────────────────────────────
 
 async function handleVideoProxy(videoUrl, req, res) {
+  const controller = new AbortController();
+  const abortTimeout = setTimeout(() => controller.abort(), 600000); // 10m timeout for video chunks
+  const cleanup = () => {
+    clearTimeout(abortTimeout);
+    if (!res.writableEnded) {
+      controller.abort();
+    }
+  };
+  req.on('close', cleanup);
+
   try {
     let targetUrl = videoUrl;
     let extraHeaders = {};
@@ -3162,6 +3194,8 @@ async function handleVideoProxy(videoUrl, req, res) {
           const hlsProxyUrl = `/api/cinephile?action=hls&url=${encodeURIComponent(result.url)}&exp=${exp}&token=${token}`;
           res.writeHead(302, { 'Location': hlsProxyUrl, 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
           res.end();
+          req.removeListener('close', cleanup);
+          clearTimeout(abortTimeout);
           return;
         }
         // MP4 direct link
@@ -3212,7 +3246,7 @@ async function handleVideoProxy(videoUrl, req, res) {
     const fetchOpts = {
       method: 'GET',
       headers,
-      signal: AbortSignal.timeout(30000), // 30s timeout for video chunks
+      signal: controller.signal,
     };
 
     // For aoneroom/hakunaymatata CDN, the signed URLs are IP-locked to the
@@ -3222,6 +3256,8 @@ async function handleVideoProxy(videoUrl, req, res) {
     const isMp4 = targetUrl.toLowerCase().includes('.mp4');
     if (proxyDispatcher && !isMp4) {
       fetchOpts.dispatcher = proxyDispatcher;
+    } else if (!fetchOpts.dispatcher) {
+      fetchOpts.dispatcher = directAgent;
     }
 
     let upstreamRes;
@@ -3257,22 +3293,18 @@ async function handleVideoProxy(videoUrl, req, res) {
           }
         } catch (directErr) {
           console.warn(`[Video Proxy] Direct fetch also failed: ${directErr.message}. Falling back to 302 redirect.`);
-          res.writeHead(302, {
-            'Location': targetUrl,
-            'Access-Control-Allow-Origin': '*',
-            'Cache-Control': 'no-store'
-          });
+          res.writeHead(302, { 'Location': targetUrl, 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
           res.end();
+          req.removeListener('close', cleanup);
+          clearTimeout(abortTimeout);
           return;
         }
       } else {
         console.warn(`[Video Proxy] Upstream returned error status ${upstreamRes.status}. Falling back to 302 redirect.`);
-        res.writeHead(302, {
-          'Location': targetUrl,
-          'Access-Control-Allow-Origin': '*',
-          'Cache-Control': 'no-store'
-        });
+        res.writeHead(302, { 'Location': targetUrl, 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
         res.end();
+        req.removeListener('close', cleanup);
+        clearTimeout(abortTimeout);
         return;
       }
     }
@@ -3289,43 +3321,56 @@ async function handleVideoProxy(videoUrl, req, res) {
 
     const responseHeaders = {
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Range',
+      'Accept-Ranges': 'bytes',  // Always tell browser this stream supports seeking
     };
 
     copyHeaders.forEach(h => {
       const val = upstreamRes.headers.get(h);
-      if (val) {
-        responseHeaders[h] = val;
-      }
+      if (val) responseHeaders[h] = val;
     });
 
     res.writeHead(upstreamRes.status, responseHeaders);
 
-    // Stream the body chunks safely across Node fetch versions
+    // Stream body — check writableEnded before each chunk so client disconnect
+    // (e.g. user seeks, browser abandons old connection) doesn't crash the server
     if (upstreamRes.body) {
-      if (typeof upstreamRes.body[Symbol.asyncIterator] === 'function') {
-        for await (const chunk of upstreamRes.body) {
-          res.write(chunk);
+      try {
+        if (typeof upstreamRes.body[Symbol.asyncIterator] === 'function') {
+          for await (const chunk of upstreamRes.body) {
+            if (res.writableEnded || controller.signal.aborted) break;
+            try { res.write(chunk); } catch { break; }
+          }
+        } else {
+          const reader = upstreamRes.body.getReader();
+          while (true) {
+            if (res.writableEnded || controller.signal.aborted) { reader.cancel(); break; }
+            const { done, value } = await reader.read();
+            if (done) break;
+            try { res.write(value); } catch { reader.cancel(); break; }
+          }
         }
-      } else {
-        const reader = upstreamRes.body.getReader();
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          res.write(value);
+      } catch (streamErr) {
+        // Client disconnected or aborted — normal during seeking, not an error
+        if (!String(streamErr).includes('AbortError') && !String(streamErr).includes('aborted')) {
+          console.error('[Video Proxy] Stream error:', streamErr.message);
         }
       }
     }
-    res.end();
+    if (!res.writableEnded) res.end();
+    req.removeListener('close', cleanup);
+    clearTimeout(abortTimeout);
   } catch (e) {
     console.error('[Video Proxy] Error:', e);
-    // Fallback to error response
+    // Fallback to error response only if headers not sent yet
     try {
-      if (!res.headersSent) {
+      if (!res.headersSent && !res.writableEnded) {
         res.status(502).json({ ok: false, error: `Video proxy error: ${e.message}` });
       }
     } catch (_) {}
+    req.removeListener('close', cleanup);
+    clearTimeout(abortTimeout);
   }
 }
 
@@ -3691,7 +3736,7 @@ export default async function handler(req, res) {
         if (!verifyStreamSignature('segment', decodeURIComponent(segUrl), segSign, exp, token)) {
           return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
         }
-        await handleSegmentProxy(decodeURIComponent(segUrl), segSign, res);
+        await handleSegmentProxy(decodeURIComponent(segUrl), segSign, req, res);
         return;
       }
 

@@ -113,11 +113,17 @@ export default function TabLayout() {
         {/* Hidden screens (accessed via router.push) */}
         <Tabs.Screen
           name="watch"
-          options={{ href: null }}
+          options={{ 
+            href: null,
+            tabBarStyle: { display: 'none' }
+          }}
         />
         <Tabs.Screen
           name="history"
-          options={{ href: null }}
+          options={{ 
+            href: null,
+            tabBarStyle: { display: 'none' }
+          }}
         />
       </Tabs>
     </>

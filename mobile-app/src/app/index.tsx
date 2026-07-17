@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useNavigation } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { fetchHome, getCachedHome, getPersistentHome, setPersistentHome } from '../utils/aoneroom';
 import { auth } from '../utils/firebase';
@@ -70,14 +70,17 @@ export default function HomeScreen() {
     return () => unsubscribe();
   }, []);
 
-  // Load continue watching list once on mount
+  // Load continue watching list on focus
+  const navigation = useNavigation();
   useEffect(() => {
     const load = async () => {
       const cw = await getContinueWatching();
       setContinueWatching(cw);
     };
     load();
-  }, []);
+    const unsubscribe = navigation.addListener('focus', load);
+    return unsubscribe;
+  }, [navigation]);
 
   const handleUserPress = () => {
     setShowProfileModal(true);
@@ -186,56 +189,58 @@ export default function HomeScreen() {
 
       <ScrollView contentContainerStyle={styles.scroll}>
 
-        {banners.length > 0 && (
-          <View style={[styles.heroContainer, { height: width > 500 ? Math.min(width * 0.5625, 450) : Math.min(width * 1.1, 400) }]}>
+
+
+        {/* Continue Watching Section */}
+        {continueWatching.length > 0 && (
+          <View style={styles.cwRow}>
+            <Text style={styles.rowTitle}>Continue Watching</Text>
             <FlatList
-              ref={flatListRef}
-              data={banners.slice(0, 7)}
               horizontal
-              pagingEnabled
+              data={continueWatching}
+              keyExtractor={(item) => String(item.subjectId)}
               showsHorizontalScrollIndicator={false}
-              keyExtractor={(item, index) => `${item.subjectId || index}-${index}`}
-              onMomentumScrollEnd={onMomentumScrollEnd}
-              onScrollToIndexFailed={(info) => {
-                const wait = new Promise(resolve => setTimeout(resolve, 50));
-                wait.then(() => {
-                  flatListRef.current?.scrollToIndex({ index: info.index, animated: true });
-                });
-              }}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={[styles.heroItem, { width, height: '100%' }]}
-                  onPress={() => handlePlay(item)}
-                  activeOpacity={0.9}
-                >
-                  <Image
-                    source={{ uri: item.cover_url || item.poster_url }}
-                    style={styles.heroImg}
-                    contentFit="cover"
-                    transition={200}
-                  />
-                  <View style={styles.heroGrad} />
-                  <View style={styles.heroInfo}>
-                    <Text style={styles.heroTitle} numberOfLines={2}>{item.title || item.name}</Text>
-                    <View style={styles.playBtn}>
-                      <Ionicons name="play" size={18} color="#000" />
-                      <Text style={styles.playBtnText}>Play Now</Text>
+              contentContainerStyle={{ paddingRight: 16 }}
+              renderItem={({ item }) => {
+                const progressPct = item.duration > 0 ? (item.progress / item.duration) * 100 : 0;
+                return (
+                  <TouchableOpacity
+                    style={styles.cwCard}
+                    onPress={() => {
+                      router.push({
+                        pathname: '/watch',
+                        params: {
+                          subjectId: item.subjectId,
+                          slug: item.slug,
+                          title: item.title,
+                          isTV: item.isTV ? 'true' : 'false',
+                          poster: item.poster_url,
+                          season: item.season ? String(item.season) : undefined,
+                          episode: item.episode ? String(item.episode) : undefined,
+                        },
+                      });
+                    }}
+                  >
+                    <View style={styles.cwCardImgContainer}>
+                      <Image source={{ uri: item.poster_url }} style={styles.cwCardImg} contentFit="cover" transition={200} />
+                      <View style={styles.cwPlayOverlay}>
+                        <Ionicons name="play-circle-outline" size={32} color="rgba(255, 255, 255, 0.85)" />
+                      </View>
+                      {/* Progress Bar */}
+                      <View style={styles.cwProgressBarBg}>
+                        <View style={[styles.cwProgressBarFill, { width: `${progressPct}%` }]} />
+                      </View>
                     </View>
-                  </View>
-                </TouchableOpacity>
-              )}
+                    <Text style={styles.cwCardTitle} numberOfLines={1}>{item.title}</Text>
+                    {item.isTV && item.season && item.episode ? (
+                      <Text style={styles.cwCardSub}>S{item.season} E{item.episode}</Text>
+                    ) : (
+                      <Text style={styles.cwCardSub}>Movie</Text>
+                    )}
+                  </TouchableOpacity>
+                );
+              }}
             />
-            <View style={styles.indicators}>
-              {banners.slice(0, 7).map((_, i) => (
-                <View
-                  key={i}
-                  style={[
-                    styles.indicatorDot,
-                    i === activeBannerIndex && styles.indicatorDotActive
-                  ]}
-                />
-              ))}
-            </View>
           </View>
         )}
 
@@ -305,14 +310,21 @@ const styles = StyleSheet.create({
 
   row: { marginBottom: 24, paddingLeft: 16 },
   rowTitle: { color: '#fff', fontSize: 17, fontWeight: 'bold', marginBottom: 12 },
-  card: { width: 120, marginRight: 14, position: 'relative' },
-  cardImg: { width: 120, height: 175, borderRadius: 8, backgroundColor: '#1f2937' },
+  card: { width: 110, marginRight: 14, position: 'relative' },
+  cardImg: { width: 110, height: 160, borderRadius: 8, backgroundColor: '#1f2937' },
   cardTitle: { color: '#fff', fontSize: 12, fontWeight: '600', marginTop: 6 },
   cardYear: { color: '#6b7280', fontSize: 11, marginTop: 2 },
   ratingBadge: { position: 'absolute', top: 6, right: 6, backgroundColor: 'rgba(0,0,0,0.75)', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 2 },
   ratingText: { color: '#fbbf24', fontSize: 9, fontWeight: 'bold' },
-  cwProgressBg: { height: 3, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 2, marginTop: 0 },
-  cwProgressFill: { height: 3, backgroundColor: '#e50914', borderRadius: 2 },
+  cwRow: { marginBottom: 24, paddingLeft: 16 },
+  cwCard: { width: 110, marginRight: 14 },
+  cwCardImgContainer: { width: 110, height: 160, borderRadius: 8, overflow: 'hidden', backgroundColor: '#1f2937', position: 'relative' },
+  cwCardImg: { width: '100%', height: '100%' },
+  cwPlayOverlay: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.3)', justifyContent: 'center', alignItems: 'center' },
+  cwProgressBarBg: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 4, backgroundColor: 'rgba(255,255,255,0.3)' },
+  cwProgressBarFill: { height: '100%', backgroundColor: '#2FF58B' }, // Movie Box neon green
+  cwCardTitle: { color: '#fff', fontSize: 12, fontWeight: '600', marginTop: 6 },
+  cwCardSub: { color: '#6b7280', fontSize: 11, marginTop: 1 },
   avatarBtn: { width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(229, 9, 20, 0.2)', borderWidth: 1, borderColor: 'rgba(229, 9, 20, 0.35)', justifyContent: 'center', alignItems: 'center', overflow: 'hidden' },
   avatarImg: { width: '100%', height: '100%' },
   avatarText: { color: '#e50914', fontSize: 13, fontWeight: 'bold' },

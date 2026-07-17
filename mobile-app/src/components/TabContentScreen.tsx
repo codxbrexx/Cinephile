@@ -177,19 +177,7 @@ export default function TabContentScreen({ tabId, headerTitle }: Props) {
           />
         }
       >
-        {/* Hero Banner */}
-        {hero && (
-          <TouchableOpacity style={styles.hero} onPress={() => handlePlay(hero)} activeOpacity={0.9}>
-            <Image source={{ uri: hero.cover_url || hero.poster_url || '' }} style={styles.heroImg} contentFit="cover" transition={200} />
-            <View style={styles.heroGrad} />
-            <View style={styles.heroInfo}>
-              <Text style={styles.heroTitle} numberOfLines={2}>{hero.title}</Text>
-              <View style={styles.playBtn}>
-                <Text style={styles.playBtnText}>▶  Watch Now</Text>
-              </View>
-            </View>
-          </TouchableOpacity>
-        )}
+
 
         {/* Content Rows */}
         {data.rows.map((row, idx) => (
@@ -255,8 +243,8 @@ const styles = StyleSheet.create({
   playBtnText: { color: '#fff', fontWeight: 'bold', fontSize: 13 },
   row: { marginBottom: 24, paddingLeft: 16 },
   rowTitle: { color: '#fff', fontSize: 16, fontWeight: 'bold', marginBottom: 10 },
-  card: { width: 120, marginRight: 14, position: 'relative' },
-  cardImg: { width: 120, height: 175, borderRadius: 8, backgroundColor: '#1f2937' },
+  card: { width: 110, marginRight: 14, position: 'relative' },
+  cardImg: { width: 110, height: 160, borderRadius: 8, backgroundColor: '#1f2937' },
   tvBadge: { position: 'absolute', top: 6, left: 6, backgroundColor: '#3b82f6', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 2 },
   tvBadgeText: { color: '#fff', fontSize: 9, fontWeight: 'bold' },
   ratingBadge: { position: 'absolute', top: 6, right: 6, backgroundColor: 'rgba(0,0,0,0.75)', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 2 },

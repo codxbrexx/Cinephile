@@ -31,6 +31,7 @@ export default function SearchScreen() {
   const [showSuggestions, setShowSuggestions] = useState<boolean>(false);
   const inputRef = useRef<TextInput>(null);
   const isSearchingRef = useRef<boolean>(false); // Track if user submitted a search
+  const activeQueryRef = useRef<string>('');
 
   // Debounce suggestions: Fetch suggestions quickly (150ms) as the user types
   useEffect(() => {
@@ -63,11 +64,12 @@ export default function SearchScreen() {
   };
 
   const fetchSugs = async (text: string) => {
+    activeQueryRef.current = text;
     try {
       const data = await fetchSuggestions(text);
-      // If search was already submitted in the meantime, ignore this stale result
-      if (isSearchingRef.current) {
-        setShowSuggestions(false);
+      
+      // If query changed or search was submitted while loading, ignore this stale result
+      if (activeQueryRef.current !== text || isSearchingRef.current) {
         return;
       }
 
@@ -79,17 +81,23 @@ export default function SearchScreen() {
           return !blockedKeywords.some(keyword => lowerItem.includes(keyword));
         });
 
-        // Ensure we still check isSearchingRef before updating state
         if (cleanSugs.length > 0 && !isSearchingRef.current) {
-          setSuggestions(cleanSugs.slice(0, 5)); // Max 5 suggestions
+          setSuggestions(cleanSugs.slice(0, 8)); // Max 8 suggestions (Movie Box style)
           setShowSuggestions(true);
         } else {
           setSuggestions([]);
           setShowSuggestions(false);
         }
+      } else {
+        setSuggestions([]);
+        setShowSuggestions(false);
       }
-    } catch {
-      setSuggestions([]);
+    } catch (err) {
+      console.warn('fetchSugs error:', err);
+      if (activeQueryRef.current === text) {
+        setSuggestions([]);
+        setShowSuggestions(false);
+      }
     }
   };
 

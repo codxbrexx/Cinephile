@@ -42,4 +42,9 @@ moviebox-api/
 scratch/
 oracle-deploy/
 api/proxy.js
-base
+moviebox
+
+# Gradle & Android builds (e.g. in mobile modules)
+.gradle/
+build/
+local.properties
