@@ -428,13 +428,24 @@ export default function WatchScreen() {
   useEffect(() => { const u = navigation.addListener('blur', () => { if (Platform.OS === 'android') setIsPlaying(false); else if (player) { try { player.pause(); } catch {} } }); return u; }, [navigation, player, isPlaying]);
   useEffect(() => () => { if (Platform.OS === 'android') setIsPlaying(false); else if (player) { try { player.pause(); } catch {} } }, [player]);
 
+  const handlePlayerError = (errorMsg: string) => {
+    const msg = String(errorMsg || '').toLowerCase();
+    console.warn('[Player Error]', msg);
+    if (msg.includes('notallowederror') || msg.includes('autoplay')) return;
+    if (!streamUrl || !streams.length) return;
+    const idx = streams.findIndex(s => s.url === streamUrl);
+    if (idx !== -1 && idx < streams.length - 1) {
+      const nextUrl = streams[idx+1].url;
+      console.log('[Player Error] Retrying with next stream:', nextUrl);
+      setStreamUrl(nextUrl);
+    } else {
+      setError('Playback failed on all sources.');
+    }
+  };
+
   useEventListener(player, 'statusChange', (p) => {
     if (p.status === 'error') {
-      const msg = String(p.error?.message || '').toLowerCase();
-      if (msg.includes('notallowederror') || msg.includes('autoplay')) return;
-      if (!streamUrl || !streams.length) return;
-      const idx = streams.findIndex(s => s.url === streamUrl);
-      if (idx !== -1 && idx < streams.length - 1) setStreamUrl(streams[idx+1].url); else setError('Playback failed on all sources.');
+      handlePlayerError(p.error?.message || 'iOS Playback Error');
     }
   });
 
@@ -738,9 +749,12 @@ export default function WatchScreen() {
                     setShowSkipIntro(cur >= 5 && cur <= 90);
                   }}
                   onStatusChange={(e) => {
-                    const { status } = e.nativeEvent;
+                    const { status, error: err } = e.nativeEvent;
                     if (status === 'ready') setLoading(false);
                     else if (status === 'buffering') setLoading(true);
+                    else if (status === 'error') {
+                      handlePlayerError(err || 'Android Playback Error');
+                    }
                     else if (status === 'ended' && isTvShow) {
                       const next = availableEpisodes[availableEpisodes.indexOf(currentEpisode) + 1];
                       if (next !== undefined) {

@@ -3,10 +3,12 @@ package app.cinephile.movieboxplayer
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.C
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -58,6 +60,11 @@ class MovieBoxPlayerView(context: Context, appContext: AppContext) : ExpoView(co
         }
         onStatusChange(mapOf("status" to status))
       }
+
+      override fun onPlayerError(error: PlaybackException) {
+        Log.e("MovieBoxPlayer", "ExoPlayer Error: ${error.message}", error)
+        onStatusChange(mapOf("status" to "error", "error" to (error.message ?: "Playback failed")))
+      }
     })
 
     handler.post(progressRunnable)
@@ -92,6 +99,9 @@ class MovieBoxPlayerView(context: Context, appContext: AppContext) : ExpoView(co
     }
     val mediaItem = builder.build()
     val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+    httpDataSourceFactory.setAllowCrossProtocolRedirects(true)
+    httpDataSourceFactory.setConnectTimeoutMs(15000)
+    httpDataSourceFactory.setReadTimeoutMs(15000)
 
     val userAgent = headers?.get("User-Agent") ?: headers?.get("user-agent")
     if (userAgent != null) {
