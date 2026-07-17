@@ -3593,7 +3593,9 @@ export default async function handler(req, res) {
         hostname === 'cinephile.live' ||
         hostname.endsWith('.cinephile.live') ||
         hostname === 'cinephile.app' ||
-        hostname.endsWith('.cinephile.app')
+        hostname.endsWith('.cinephile.app') ||
+        hostname === 'netfilm.world' ||
+        hostname.endsWith('.netfilm.world')
       );
       return allowed;
     } catch (e) {
@@ -3602,7 +3604,10 @@ export default async function handler(req, res) {
     }
   };
 
-  if (!isAllowedHost(origin, 'origin') || !isAllowedHost(referer, 'referer')) {
+  const action = req.query.action || '';
+  const isProxyAction = ['hls', 'mpd', 'segment', 'video', 'subtitle'].includes(action);
+
+  if (!isProxyAction && (!isAllowedHost(origin, 'origin') || !isAllowedHost(referer, 'referer'))) {
     console.warn(`[Security] Blocked unauthorized request. Origin: ${origin}, Referer: ${referer}`);
     return res.status(403).json({ error: 'Access Denied: Unauthorized origin or referrer.' });
   }
