@@ -2658,7 +2658,7 @@ function decodeSignCookie(rawSign) {
   return rawSign;
 }
 
-async function handleMpdProxy(mpdUrl, signCookie, exp, token, res) {
+async function handleMpdProxy(baseUrl, mpdUrl, signCookie, exp, token, res) {
   try {
     // ── Handle h5-api.aoneroom.com/playstream.mpd URLs ─────────────────────
     // These wrap the actual CDN URL inside a URL-safe base64-encoded JSON `q` param.
@@ -2741,7 +2741,7 @@ async function handleMpdProxy(mpdUrl, signCookie, exp, token, res) {
         const absUrl = /^https?:\/\//i.test(tpl) ? tpl : `${mpdBase}${tpl}`;
         const segBase = absUrl.substring(0, absUrl.lastIndexOf('/') + 1);
         const segToken = generateStreamSignature('segment', segBase, signCookie || '', exp);
-        let proxyUrl = `/api/cinephile?action=segment&url=${encodeURIComponent(absUrl)}` +
+        let proxyUrl = `${baseUrl}/api/cinephile?action=segment&url=${encodeURIComponent(absUrl)}` +
           (segSignEncoded ? `&sign=${encodeURIComponent(segSignEncoded)}` : '') +
           `&exp=${exp}&token=${segToken}`;
 
@@ -2818,14 +2818,14 @@ async function handleHlsProxy(baseUrl, hlsUrl, signCookie, exp, token, res) {
       const isSubPlaylist = absUrl.toLowerCase().includes('.m3u8');
       if (isSubPlaylist) {
         const subToken = generateStreamSignature('hls', absUrl, signCookie || '', exp);
-        return `/api/cinephile?action=hls&url=${encodeURIComponent(absUrl)}` +
+        return `${baseUrl}/api/cinephile?action=hls&url=${encodeURIComponent(absUrl)}` +
           (hlsSignEncoded ? `&sign=${encodeURIComponent(hlsSignEncoded)}` : '') +
           `&exp=${exp}&token=${subToken}`;
       }
 
       const segBase = absUrl.substring(0, absUrl.lastIndexOf('/') + 1);
       const segToken = generateStreamSignature('segment', segBase, signCookie || '', exp);
-      return `/api/cinephile?action=segment&url=${encodeURIComponent(absUrl)}` +
+      return `${baseUrl}/api/cinephile?action=segment&url=${encodeURIComponent(absUrl)}` +
         (hlsSignEncoded ? `&sign=${encodeURIComponent(hlsSignEncoded)}` : '') +
         `&exp=${exp}&token=${segToken}`;
     });
@@ -3167,7 +3167,7 @@ async function resolveFzMoviesStream(videoUrl) {
 
 // ─── Video proxy ──────────────────────────────────────────────────────────────
 
-async function handleVideoProxy(videoUrl, req, res) {
+async function handleVideoProxy(baseUrl, videoUrl, req, res) {
   const controller = new AbortController();
   const abortTimeout = setTimeout(() => controller.abort(), 600000); // 10m timeout for video chunks
   const cleanup = () => {
@@ -3191,7 +3191,7 @@ async function handleVideoProxy(videoUrl, req, res) {
           // Return a 302 redirect to an HLS proxy action so the player can handle it
           const exp = Date.now() + 6 * 60 * 60 * 1000;
           const token = generateStreamSignature('hls', result.url, '', exp);
-          const hlsProxyUrl = `/api/cinephile?action=hls&url=${encodeURIComponent(result.url)}&exp=${exp}&token=${token}`;
+          const hlsProxyUrl = `${baseUrl}/api/cinephile?action=hls&url=${encodeURIComponent(result.url)}&exp=${exp}&token=${token}`;
           res.writeHead(302, { 'Location': hlsProxyUrl, 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
           res.end();
           req.removeListener('close', cleanup);
@@ -3714,7 +3714,7 @@ export default async function handler(req, res) {
         if (!verifyStreamSignature('mpd', decodeURIComponent(mpdUrl), mpdSign, exp, token)) {
           return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
         }
-        await handleMpdProxy(decodeURIComponent(mpdUrl), mpdSign, exp, token, res);
+        await handleMpdProxy(baseUrl, decodeURIComponent(mpdUrl), mpdSign, exp, token, res);
         return;
       }
 
@@ -3746,7 +3746,7 @@ export default async function handler(req, res) {
         if (!verifyStreamSignature('video', decodeURIComponent(videoUrl), '', exp, token)) {
           return res.status(403).json({ error: 'Forbidden: Invalid or expired token.' });
         }
-        await handleVideoProxy(decodeURIComponent(videoUrl), req, res);
+        await handleVideoProxy(baseUrl, decodeURIComponent(videoUrl), req, res);
         return;
       }
 
