@@ -30,10 +30,16 @@ export const getApiBase = () => {
   const hostUri = Constants.expoConfig?.hostUri || '';
   let hostIP = hostUri.split(':')[0];
 
+  if (!hostIP) {
+    const url = 'https://api.cinephile.live/api/cinephile';
+    console.log('[API] Standalone Mode (No Metro Host) - Using Live Backend URL:', url);
+    return url;
+  }
+
   // If we are in tunnel mode, hostIP will contain ".direct".
   // In that case, we can't use port 3000 on that same hostname.
   // We MUST use the local network IP.
-  if (!hostIP || hostIP.includes('direct')) {
+  if (hostIP.includes('direct')) {
     // Hardcoded local IP as fallback (from your system check)
     // Bhai, agar ye IP change ho jaye to yahan update karna padega.
     hostIP = '192.168.29.67';

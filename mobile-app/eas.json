@@ -9,11 +9,18 @@
     },
     "preview": {
       "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.cinephile.live/api/cinephile"
+      },
       "android": {
         "buildType": "apk"
       }
     },
-    "production": {}
+    "production": {
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.cinephile.live/api/cinephile"
+      }
+    }
   },
   "submit": {
     "production": {}
