@@ -84,7 +84,13 @@ class MovieBoxPlayerView(context: Context, appContext: AppContext) : ExpoView(co
       return
     }
 
-    val mediaItem = MediaItem.fromUri(url)
+    val builder = MediaItem.Builder().setUri(url)
+    if (url.contains("action=hls") || url.contains(".m3u8")) {
+      builder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+    } else if (url.contains("action=mpd") || url.contains(".mpd")) {
+      builder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
+    }
+    val mediaItem = builder.build()
     val httpDataSourceFactory = DefaultHttpDataSource.Factory()
 
     val userAgent = headers?.get("User-Agent") ?: headers?.get("user-agent")
