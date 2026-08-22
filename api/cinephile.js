@@ -2112,15 +2112,62 @@ async function handleTabContent(tabId = '0') {
     // 1. Try direct fetch first for maximum speed and to bypass broken/local env proxies
     json = await tryFetch(null);
   } catch (directErr) {
-    console.warn(`[handleTabContent] Direct fetch failed: ${directErr.message}. Retrying via Cloudflare Worker proxy...`);
-    const activeProxy = getNextProxy();
-    if (activeProxy) {
-      try {
-        json = await tryFetch(activeProxy);
-      } catch (proxyErr) {
-        throw proxyErr;
+    console.warn(`[handleTabContent] Direct fetch failed: ${directErr.message}. Retrying via Cloudflare Worker proxies...`);
+    let proxySuccess = false;
+    if (CF_PROXIES.length > 0) {
+      for (let i = 0; i < CF_PROXIES.length; i++) {
+        const activeProxy = getNextProxy();
+        if (!activeProxy) continue;
+        try {
+          json = await tryFetch(activeProxy);
+          if (json && json.data) {
+            proxySuccess = true;
+            break;
+          }
+        } catch (proxyErr) {
+          console.warn(`[handleTabContent] Proxy ${activeProxy} failed: ${proxyErr.message}`);
+        }
       }
-    } else {
+    }
+
+    // 2. Fallback to H5 API (handleHome) if Mobile Tab API and proxies failed / 429 / blocked on Cloud VM IPs
+    if (!proxySuccess || !json) {
+      console.warn(`[handleTabContent] Mobile Tab API and proxies failed. Falling back to H5 Home feed for tabId=${resolved}...`);
+      try {
+        const homeData = await handleHome();
+        if (homeData && homeData.sections && homeData.sections.length > 0) {
+          if (resolved === 0) {
+            return homeData;
+          }
+          let filteredSections = homeData.sections;
+          if (resolved === 2) {
+            // Movies tab
+            filteredSections = homeData.sections.filter(s => {
+              const secName = (s.section || '').toLowerCase();
+              return s.type === 'BANNER' || secName.includes('movie') || secName.includes('cinema') || secName.includes('bollywood') || secName.includes('hollywood') || secName.includes('south indian');
+            });
+          } else if (resolved === 5) {
+            // TV Series tab
+            filteredSections = homeData.sections.filter(s => {
+              const secName = (s.section || '').toLowerCase();
+              return s.type === 'BANNER' || secName.includes('tv') || secName.includes('series') || secName.includes('drama') || secName.includes('asian') || secName.includes('western');
+            });
+          } else if (resolved === 8) {
+            // Anime tab
+            filteredSections = homeData.sections.filter(s => {
+              const secName = (s.section || '').toLowerCase();
+              return s.type === 'BANNER' || secName.includes('anime') || secName.includes('animation') || secName.includes('cartoon');
+            });
+          }
+          if (filteredSections.length > 0) {
+            const fallbackResult = { total_sections: filteredSections.length, sections: filteredSections };
+            await cacheSet(cacheKey, fallbackResult, CACHE_TTL_TAB);
+            return fallbackResult;
+          }
+        }
+      } catch (fallbackErr) {
+        console.error(`[handleTabContent] Fallback to H5 Home feed failed:`, fallbackErr.message);
+      }
       throw directErr;
     }
   }
