@@ -924,8 +924,12 @@ export function useCinephileStream({
           ? mbFetch({ action: 'detail', subjectId: resolvedSubjectId })
           : Promise.resolve(null);
         
-        // ── OPTIMIZATION: Single playinfo request (was 3 separate requests) ──
-        const playinfoPromise = mbFetch({ action: 'playinfo', id: resolvedSubjectId, se, ep, slug });
+        // Detect mobile browser environment
+        const isMobileDevice = typeof navigator !== 'undefined' && 
+          (/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 0));
+
+        // ── OPTIMIZATION: Single playinfo request with mobile optimization flag ──
+        const playinfoPromise = mbFetch({ action: 'playinfo', id: resolvedSubjectId, se, ep, slug, mobile: isMobileDevice ? 'true' : 'false' });
 
         const [detailRes, playinfoRes] = await Promise.allSettled([
           detailPromise,

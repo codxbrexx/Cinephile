@@ -89,6 +89,13 @@ async function cacheSet(key, value, ttlMs) {
   });
 }
 
+const CACHE_TTL_HOME = 60 * 60 * 1000;     // 60 minutes
+const CACHE_TTL_TAB = 60 * 60 * 1000;      // 60 minutes
+const CACHE_TTL_DETAIL = 48 * 60 * 60 * 1000; // 48 hours
+const CACHE_TTL_SEARCH = 60 * 60 * 1000;   // 60 minutes
+const CACHE_TTL_PLAYINFO = 2 * 60 * 60 * 1000;  // 2 hours
+const CACHE_TTL_RESOURCES = 24 * 60 * 60 * 1000; // 24 hours
+
 // ─── Security Signature & Rate Limiting constants/helpers ─────────────────────
 const STREAM_SIGN_SECRET = process.env.STREAM_SIGN_SECRET || 'cinephile_default_secure_stream_signature_secret_key_12345';
 
@@ -421,6 +428,7 @@ const RESOURCE_PATH = '/wefeed-mobile-bff/subject-api/resource';
 const PLAY_INFO_PATH = '/wefeed-mobile-bff/subject-api/play-info';
 const EXT_CAPTIONS_PATH = '/wefeed-mobile-bff/subject-api/get-ext-captions';
 const TAB_OPERATING_PATH = '/wefeed-mobile-bff/tab-operating';
+const SUBJECT_GET_PATH = '/wefeed-mobile-bff/subject-api/get';
 
 const H5_BASE = 'https://h5-api.aoneroom.com';
 const H5_HOME_PATH = '/wefeed-h5api-bff/home';
@@ -1233,54 +1241,60 @@ function reportTokenFailure(token) {
 }
 
 async function h5Search(q, page, perPage, subjectType) {
-  try {
-    const data = await apiRequest('/wefeed-mobile-bff/subject-api/search', {
-      method: 'POST',
-      json: { keyword: q, page, perPage, subjectType }
-    });
+  // Ultra-Fast Parallel Search: Try Mobile API (2.5s strict timeout) + TMDB Search concurrently
+  const mobilePromise = apiRequest('/wefeed-mobile-bff/subject-api/search', {
+    method: 'POST',
+    json: { keyword: q, page, perPage, subjectType },
+    timeout: 2500, // Strict 2.5s timeout so search never hangs on dead proxies
+  }).then(data => {
     if (data?.items && Array.isArray(data.items) && data.items.length > 0) {
       return data.items;
     }
-  } catch (err) {
-    console.warn('[Cinephile API] Mobile API search failed/blocked:', err.message);
-  }
+    return null;
+  }).catch(err => {
+    console.warn('[Cinephile API] Mobile API search failed/timeout:', err.message);
+    return null;
+  });
 
-  // Fast Fallback: Use TMDB search if mobile search is blocked or empty
-  try {
-    const tmdbRes = await fetch(
-      `https://api.themoviedb.org/3/search/multi?api_key=456824d3007e6cafa81f1eeabd3e6e93&query=${encodeURIComponent(q)}`,
-      { signal: AbortSignal.timeout(3500) }
-    );
-    if (tmdbRes.ok) {
-      const tmdbJson = await tmdbRes.json();
-      const rawResults = tmdbJson.results || [];
-      const items = rawResults
-        .filter((r) => r.media_type === 'movie' || r.media_type === 'tv')
-        .map((r) => {
-          const name = r.title || r.name || q;
-          const slugStr = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-          return {
-            subjectId: String(r.id),
-            title: name,
-            detailPath: `${slugStr}-${r.id}`,
-            releaseDate: (r.release_date || r.first_air_date || '').slice(0, 4) || null,
-            cover: r.poster_path ? `https://image.tmdb.org/t/p/w500${r.poster_path}` : null,
-            imdbRatingValue: r.vote_average ? r.vote_average.toFixed(1) : '7.0',
-            hasResource: true,
-            subjectType: r.media_type === 'tv' ? 2 : 1,
-          };
-        });
-      if (items.length > 0) return items;
-    }
-  } catch (tmdbErr) {
-    console.warn('[Cinephile API] TMDB fallback search error:', tmdbErr.message);
+  const tmdbPromise = fetch(
+    `https://api.themoviedb.org/3/search/multi?api_key=456824d3007e6cafa81f1eeabd3e6e93&query=${encodeURIComponent(q)}`,
+    { signal: AbortSignal.timeout(2000) }
+  ).then(async tmdbRes => {
+    if (!tmdbRes.ok) return null;
+    const tmdbJson = await tmdbRes.json();
+    const rawResults = tmdbJson.results || [];
+    return rawResults
+      .filter((r) => r.media_type === 'movie' || r.media_type === 'tv')
+      .map((r) => {
+        const name = r.title || r.name || q;
+        const slugStr = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+        return {
+          subjectId: String(r.id),
+          title: name,
+          detailPath: `${slugStr}-${r.id}`,
+          releaseDate: (r.release_date || r.first_air_date || '').slice(0, 4) || null,
+          cover: r.poster_path ? `https://image.tmdb.org/t/p/w500${r.poster_path}` : null,
+          imdbRatingValue: r.vote_average ? r.vote_average.toFixed(1) : '7.0',
+          hasResource: true,
+          subjectType: r.media_type === 'tv' ? 2 : 1,
+        };
+      });
+  }).catch(() => null);
+
+  const [mobileItems, tmdbItems] = await Promise.all([mobilePromise, tmdbPromise]);
+
+  if (mobileItems && mobileItems.length > 0) {
+    return mobileItems;
+  }
+  if (tmdbItems && tmdbItems.length > 0) {
+    return tmdbItems;
   }
 
   // Secondary Fallback: H5 suggest
   try {
     const suggestData = await h5Post(H5_SUGGEST_PATH, { keyword: q, perPage: 20 });
     const rawSuggest = suggestData?.items ?? [];
-    const items = rawSuggest.map(i => {
+    return rawSuggest.map(i => {
       const titleStr = i.word || i.subject?.title || q;
       const slugVal = i.subject?.detailPath || (titleStr ? titleStr.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : null);
       return {
@@ -1294,7 +1308,6 @@ async function h5Search(q, page, perPage, subjectType) {
         subjectType: subjectType || 1,
       };
     });
-    return items;
   } catch (fallbackErr) {
     console.error('[Cinephile API] Fallback suggest search failed:', fallbackErr.message);
     return [];
@@ -2014,13 +2027,6 @@ const serverCache = {
   playinfo: {},
   resources: {},
 };
-const CACHE_TTL_HOME = 60 * 60 * 1000;     // 60 minutes (was 15)
-const CACHE_TTL_TAB = 60 * 60 * 1000;      // 60 minutes (was 15)
-const CACHE_TTL_DETAIL = 48 * 60 * 60 * 1000; // 48 hours (was 24)
-const CACHE_TTL_SEARCH = 60 * 60 * 1000;   // 60 minutes (was 15)
-const CACHE_TTL_PLAYINFO = 2 * 60 * 60 * 1000;  // 2 hours (as per Pillar 2)
-const CACHE_TTL_RESOURCES = 24 * 60 * 60 * 1000; // 24 hours
-
 async function handleHome() {
   const cacheKey = 'home';
   const cachedData = await cacheGet(cacheKey);
@@ -2237,8 +2243,6 @@ async function handleTabContent(tabId = '0') {
   await cacheSet(cacheKey, result, CACHE_TTL_TAB);
   return result;
 }
-
-const SUBJECT_GET_PATH = '/wefeed-mobile-bff/subject-api/get';
 
 function derefDevalue(data, index) {
   const val = data[index];

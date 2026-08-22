@@ -336,35 +336,46 @@ export default function SearchPage() {
         // Base query without language suffix for broader search
         const baseQ = langInQuery ? q.replace(new RegExp(langInQuery, 'gi'), '').trim() : q;
 
-        let aoItems = [], tmdbItems = [];
-
-        if (mediaType === 'all') {
-          // Fetch aoneroom movie + tv in parallel
-          const [aoMovies, aoTv] = await Promise.all([
-            fetchAoneroom('movie', q).catch(() => []),
-            fetchAoneroom('tv', q).catch(() => []),
-          ]);
-          aoItems = [...aoMovies, ...aoTv];
-
-          // Also fetch aoneroom for base query (without language suffix) to get all language variants
-          if (langInQuery && baseQ && baseQ !== q) {
-            const [aoMoviesBase, aoTvBase] = await Promise.all([
-              fetchAoneroom('movie', baseQ).catch(() => []),
-              fetchAoneroom('tv', baseQ).catch(() => []),
+        // Fire both Aoneroom and TMDB fetches concurrently for instant response
+        const aoPromise = (async () => {
+          if (mediaType === 'all') {
+            const [aoMovies, aoTv] = await Promise.all([
+              fetchAoneroom('movie', q).catch(() => []),
+              fetchAoneroom('tv', q).catch(() => []),
             ]);
-            aoItems = [...aoItems, ...aoMoviesBase, ...aoTvBase];
+            let items = [...aoMovies, ...aoTv];
+            if (langInQuery && baseQ && baseQ !== q) {
+              const [aoMoviesBase, aoTvBase] = await Promise.all([
+                fetchAoneroom('movie', baseQ).catch(() => []),
+                fetchAoneroom('tv', baseQ).catch(() => []),
+              ]);
+              items = [...items, ...aoMoviesBase, ...aoTvBase];
+            }
+            return items;
+          } else {
+            const [ao, aoBase] = await Promise.all([
+              fetchAoneroom(mediaType, q).catch(() => []),
+              langInQuery && baseQ && baseQ !== q ? fetchAoneroom(mediaType, baseQ).catch(() => []) : Promise.resolve([]),
+            ]);
+            return [...ao, ...aoBase];
           }
+        })();
 
-          // TMDB for original (English) versions
-          tmdbItems = await fetchTmdb(baseQ || q, 'all').catch(() => []);
-        } else {
-          const [ao, aoBase] = await Promise.all([
-            fetchAoneroom(mediaType, q).catch(() => []),
-            langInQuery && baseQ && baseQ !== q ? fetchAoneroom(mediaType, baseQ).catch(() => []) : Promise.resolve([]),
-          ]);
-          aoItems = [...ao, ...aoBase];
-          tmdbItems = await fetchTmdb(baseQ || q, mediaType).catch(() => []);
-        }
+        const tmdbPromise = fetchTmdb(baseQ || q, mediaType).catch(() => []);
+
+        // Instant rendering: If TMDB resolves first (~100ms), display initial results immediately!
+        tmdbPromise.then((tmdbItems) => {
+          if (!active || !tmdbItems || tmdbItems.length === 0) return;
+          setResults((prev) => {
+            if (prev.length > 0) return prev;
+            return tmdbItems
+              .map(item => ({ ...item, score: getRelevanceScore(item.name, q) }))
+              .filter(item => item.score > 0)
+              .sort((a, b) => b.score - a.score);
+          });
+        });
+
+        const [aoItems, tmdbItems] = await Promise.all([aoPromise, tmdbPromise]);
 
         if (!active) return;
 
