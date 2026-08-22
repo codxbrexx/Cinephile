@@ -136,6 +136,7 @@ const groupResultsByTitle = (results, searchedLang = null) => {
   const grouped = [];
   const dubsOf = new Map(); // baseTitle -> [dub items]
   const mains = []; // non-dubbed items
+  const pushedKeys = new Set();
 
   for (const item of results) {
     if (hasLangTag(item.name)) {
@@ -147,44 +148,66 @@ const groupResultsByTitle = (results, searchedLang = null) => {
     }
   }
 
-  // For each main item, push it then its dubs immediately after
-  const usedBases = new Set();
+  const usedDubBases = new Set();
+
   for (const main of mains) {
+    const mainKey = main.subjectId ? `sid_${main.subjectId}` : `name_${clean(main.name)}_${main.year || ''}`;
+    if (pushedKeys.has(mainKey)) continue;
+
     const base = clean(stripLang(main.name));
     const dubs = dubsOf.get(base) || [];
 
-    // If user searched for a specific language (e.g. 'Blast Hindi'),
-    // put the matching dub FIRST, then main (English), then other dubs
-    if (searchedLang && dubs.length > 0) {
-      const matchingDub = dubs.find(d => detectLangLabel(d.name) === searchedLang.toUpperCase());
-      const otherDubs = dubs.filter(d => detectLangLabel(d.name) !== searchedLang.toUpperCase());
-      if (matchingDub) {
-        // Matching dub first, then English, then other dubs
-        grouped.push({ ...matchingDub, isMain: false, langLabel: detectLangLabel(matchingDub.name) });
-        grouped.push({ ...main, isMain: true });
-        for (const dub of otherDubs) {
+    if (!usedDubBases.has(base) && dubs.length > 0) {
+      usedDubBases.add(base);
+      if (searchedLang) {
+        const matchingDub = dubs.find(d => detectLangLabel(d.name) === searchedLang.toUpperCase());
+        const otherDubs = dubs.filter(d => detectLangLabel(d.name) !== searchedLang.toUpperCase());
+
+        if (matchingDub) {
+          const dubKey = matchingDub.subjectId ? `sid_${matchingDub.subjectId}` : `name_${clean(matchingDub.name)}_${matchingDub.year || ''}`;
+          if (!pushedKeys.has(dubKey)) {
+            pushedKeys.add(dubKey);
+            grouped.push({ ...matchingDub, isMain: false, langLabel: detectLangLabel(matchingDub.name) });
+          }
+          pushedKeys.add(mainKey);
+          grouped.push({ ...main, isMain: true });
+
+          for (const dub of otherDubs) {
+            const dKey = dub.subjectId ? `sid_${dub.subjectId}` : `name_${clean(dub.name)}_${dub.year || ''}`;
+            if (!pushedKeys.has(dKey)) {
+              pushedKeys.add(dKey);
+              grouped.push({ ...dub, isMain: false, langLabel: detectLangLabel(dub.name) });
+            }
+          }
+          continue;
+        }
+      }
+
+      // Default: main first, then dubs
+      pushedKeys.add(mainKey);
+      grouped.push({ ...main, isMain: true });
+      for (const dub of dubs) {
+        const dKey = dub.subjectId ? `sid_${dub.subjectId}` : `name_${clean(dub.name)}_${dub.year || ''}`;
+        if (!pushedKeys.has(dKey)) {
+          pushedKeys.add(dKey);
           grouped.push({ ...dub, isMain: false, langLabel: detectLangLabel(dub.name) });
         }
-        usedBases.add(base);
-        continue;
       }
-    }
-
-    // Default: English first, then all dubs
-    grouped.push({ ...main, isMain: true });
-    if (dubs.length > 0 && !usedBases.has(base)) {
-      usedBases.add(base);
-      for (const dub of dubs) {
-        grouped.push({ ...dub, isMain: false, langLabel: detectLangLabel(dub.name) });
-      }
+    } else {
+      pushedKeys.add(mainKey);
+      grouped.push({ ...main, isMain: true });
     }
   }
 
   // Append any remaining dubs that had no matching main
   for (const [base, dubs] of dubsOf.entries()) {
-    if (!usedBases.has(base)) {
+    if (!usedDubBases.has(base)) {
       for (const dub of dubs) {
-        grouped.push({ ...dub, isMain: false, langLabel: detectLangLabel(dub.name) });
+        const dKey = dub.subjectId ? `sid_${dub.subjectId}` : `name_${clean(dub.name)}_${dub.year || ''}`;
+        if (!pushedKeys.has(dKey)) {
+          pushedKeys.add(dKey);
+          grouped.push({ ...dub, isMain: false, langLabel: detectLangLabel(dub.name) });
+        }
       }
     }
   }
@@ -351,9 +374,12 @@ export default function SearchPage() {
 
         // Add Aoneroom items first (they have Hindi dubs)
         for (const item of aoItems) {
-          const key = item.subjectId || `${clean(item.name)}-${item.year}`;
+          const sidKey = item.subjectId ? `sid_${item.subjectId}` : null;
+          const titleKey = `title_${clean(item.name)}_${item.year || ''}`;
+          const key = sidKey || titleKey;
           if (!seen.has(key) && item.name) {
             seen.add(key);
+            if (sidKey) seen.add(titleKey);
             merged.push(item);
           }
         }
@@ -363,10 +389,10 @@ export default function SearchPage() {
           const cleanName = clean(stripLang(item.name));
           const isDup = merged.some(m => {
             const mClean = clean(stripLang(m.name));
-            return mClean === cleanName || m.subjectId === item.subjectId;
+            return mClean === cleanName || String(m.subjectId) === String(item.subjectId);
           });
           if (!isDup && item.name) {
-            seen.add(item.subjectId);
+            seen.add(String(item.subjectId));
             merged.push(item);
           }
         }
