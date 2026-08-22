@@ -124,40 +124,86 @@ export async function onRequest(context) {
       method: request.method,
       headers,
       body: request.method !== "GET" && request.method !== "HEAD" ? request.body : undefined,
-      redirect: "manual", // Don't auto-follow — pass 302s through for video redirects
+      redirect: "manual",
+      signal: AbortSignal.timeout(3000), // 3s timeout for backend
     });
 
-    // Pass through redirects (302s for video/segment streaming)
-    if (response.status === 301 || response.status === 302 || response.status === 307 || response.status === 308) {
-      const location = response.headers.get("Location");
-      return new Response(null, {
+    if (response.ok) {
+      // Pass through redirects (302s for video/segment streaming)
+      if (response.status === 301 || response.status === 302 || response.status === 307 || response.status === 308) {
+        const location = response.headers.get("Location");
+        return new Response(null, {
+          status: response.status,
+          headers: {
+            "Location": location,
+            "Cache-Control": "no-store",
+            ...CORS_HEADERS,
+          },
+        });
+      }
+
+      // Build response headers — forward upstream + add CORS
+      const responseHeaders = new Headers();
+      for (const [key, value] of response.headers.entries()) {
+        const lower = key.toLowerCase();
+        if (!["access-control-allow-origin", "access-control-allow-methods", "access-control-allow-headers"].includes(lower)) {
+          responseHeaders.set(key, value);
+        }
+      }
+      Object.entries(CORS_HEADERS).forEach(([k, v]) => responseHeaders.set(k, v));
+
+      return new Response(response.body, {
         status: response.status,
-        headers: {
-          "Location": location,
-          "Cache-Control": "no-store",
-          ...CORS_HEADERS,
-        },
+        statusText: response.statusText,
+        headers: responseHeaders,
       });
     }
 
-    // Build response headers — forward upstream + add CORS
-    const responseHeaders = new Headers();
-    for (const [key, value] of response.headers.entries()) {
-      const lower = key.toLowerCase();
-      if (!["access-control-allow-origin", "access-control-allow-methods", "access-control-allow-headers"].includes(lower)) {
-        responseHeaders.set(key, value);
+    throw new Error(`Upstream returned status ${response.status}`);
+  } catch (error) {
+    console.warn("[CF Pages Proxy Error, trying Edge Fallback]:", error.message);
+
+    // Edge Fallback for search and suggest if backend is down
+    const q = url.searchParams.get("q") || url.searchParams.get("keyword") || "";
+    if ((action === "search" || action === "suggest") && q) {
+      try {
+        const h5Res = await fetch("https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/search-suggest", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+          },
+          body: JSON.stringify({ keyword: q, perPage: 20 }),
+          signal: AbortSignal.timeout(4000),
+        });
+
+        if (h5Res.ok) {
+          const h5Json = await h5Res.json();
+          const items = (h5Json?.data?.items ?? []).map((i) => {
+            const titleStr = i.word || i.subject?.title || q;
+            const slugVal = i.subject?.detailPath || (titleStr ? titleStr.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : null);
+            return {
+              subjectId: i.subject?.subjectId || i.subjectId || String(Math.abs(titleStr.split('').reduce((acc, char) => (acc << 5) - acc + char.charCodeAt(0), 0))),
+              title: titleStr,
+              slug: slugVal,
+              year: i.subject?.releaseDate ? String(i.subject.releaseDate).slice(0, 4) : null,
+              cover: i.subject?.cover?.url || i.subject?.cover || null,
+              imdb: i.subject?.imdbRatingValue || null,
+              hasResource: true,
+              subjectType: 1,
+            };
+          });
+
+          return new Response(
+            JSON.stringify({ ok: true, data: items }),
+            { status: 200, headers: { "Content-Type": "application/json", ...CORS_HEADERS } }
+          );
+        }
+      } catch (fallbackErr) {
+        console.error("[CF Edge Search Fallback Error]:", fallbackErr.message);
       }
     }
-    Object.entries(CORS_HEADERS).forEach(([k, v]) => responseHeaders.set(k, v));
 
-    return new Response(response.body, {
-      status: response.status,
-      statusText: response.statusText,
-      headers: responseHeaders,
-    });
-
-  } catch (error) {
-    console.error("[CF Pages Proxy Error]:", error);
     return new Response(
       JSON.stringify({
         ok: false,
