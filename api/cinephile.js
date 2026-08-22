@@ -714,11 +714,8 @@ export async function apiRequest(path, { method = 'GET', params = {}, json = nul
           if (directErr.message === 'MOBILE_TOKEN_EXPIRED') {
             throw directErr;
           }
-          const localDev = !process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME;
-          if (!localDev) {
-            global.directFetchDisabledUntil = Date.now() + 5 * 60 * 1000;
-          }
-          console.warn(`[apiRequest] Direct request to ${base} failed: ${directErr.message}.` + (localDev ? '' : ' Temporarily disabling direct fetches to bypass timeout delays.'));
+          global.directFetchDisabledUntil = Date.now() + 10 * 60 * 1000;
+          console.warn(`[apiRequest] Direct request to ${base} failed: ${directErr.message}. Disabling direct fetches for 10m to bypass timeout delays.`);
         }
       }
 

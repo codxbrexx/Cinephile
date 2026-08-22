@@ -163,9 +163,7 @@ export default function SearchPage() {
       }
       const base = getApiBase();
       const url = `${base}?action=search&q=${encodeURIComponent(queryText)}&type=${type}`;
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = await res.json();
+      const json = await fetchWithCache(url, 'session', 60 * 60 * 1000);
       const data = json.ok ? (json.data ?? []) : [];
       searchCache[cacheKey] = data;
       return data;
