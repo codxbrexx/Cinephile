@@ -5,7 +5,7 @@ import { FaSearch, FaTimes, FaFire } from 'react-icons/fa';
 import { BiMoviePlay, BiTv, BiLoaderAlt } from 'react-icons/bi';
 import CinephileCard from './CinephileHome/CinephileCard';
 import { useCinephileHome } from '../../hooks/useCinephileHome';
-import { getApiBase } from '../../utils/cinephileCache';
+import { fetchWithCache, getApiBase } from '../../utils/cinephileCache';
 import SEO from './SEO';
 
 const GRID_CLASSES = 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-3 sm:gap-4 mt-4';
