@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo, useRef, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FaSearch, FaTimes, FaFire } from 'react-icons/fa';
+import { FaSearch, FaTimes } from 'react-icons/fa';
 import { BiMoviePlay, BiTv, BiLoaderAlt } from 'react-icons/bi';
 import CinephileCard from './CinephileHome/CinephileCard';
 import { useCinephileHome } from '../../hooks/useCinephileHome';
@@ -9,87 +9,85 @@ import { fetchWithCache, getApiBase } from '../../utils/cinephileCache';
 import SEO from './SEO';
 
 const GRID_CLASSES = 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-3 sm:gap-4 mt-4';
+const TMDB_API_KEY = '456824d3007e6cafa81f1eeabd3e6e93';
 
 const searchCache = {};
 
 const makeSlug = (title) => {
-  return title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '');
+  return title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 };
 
-const clean = (str) => {
-  return (str || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+const clean = (str) => (str || '').toLowerCase().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
+
+// Strip language tags like [Hindi], [Tamil] from title for comparison
+const stripLang = (str) => (str || '').replace(/\[.*?\]/g, '').replace(/\(.*?\)/g, '').trim();
+
+// 18+ / adult / garbage content filter
+const BLOCKED_KEYWORDS = [
+  'sex', 'xxx', 'porn', 'nude', 'naked', 'adult', 'erotic',
+  'xvideo', 'xnxx', 'bf video', 'blue film', '18+', 'hot scene',
+  'lesbian', 'bhabhi', 'desi bhabhi', 'aunty hot'
+];
+
+const isAdultContent = (title) => {
+  const t = (title || '').toLowerCase();
+  return BLOCKED_KEYWORDS.some(kw => t.includes(kw));
 };
 
 const getRelevanceScore = (title, query) => {
   const t = (title || '').toLowerCase().trim();
   const q = (query || '').toLowerCase().trim();
-
   if (!q) return 0;
-
-  // Exact match (after case and trim)
   if (t === q) return 100;
-
   const cleanT = clean(t);
   const cleanQ = clean(q);
-
-  // Exact match after cleaning special characters
   if (cleanT === cleanQ && cleanT) return 95;
-
   const superCleanT = cleanT.replace(/\s+/g, '');
   const superCleanQ = cleanQ.replace(/\s+/g, '');
-
-  // Exact match modulo spaces/hyphens
   if (superCleanT === superCleanQ && superCleanT) return 94;
-
-  // Starts with query
   if (t.startsWith(q)) return 90;
   if (cleanT.startsWith(cleanQ) && cleanQ) return 85;
   if (superCleanT.startsWith(superCleanQ) && superCleanQ) return 84;
-
+  // Also score against stripped (no-lang-tag) version of the title
+  const strippedT = clean(stripLang(t));
+  if (strippedT === cleanQ && strippedT) return 93;
+  if (strippedT.startsWith(cleanQ) && cleanQ) return 83;
   if (cleanQ) {
-    // Query matches a word boundary (contains as a distinct word/phrase)
     const escapedQ = cleanQ.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
     const wordBoundaryRegex = new RegExp(`\\b${escapedQ}\\b`, 'i');
-    if (wordBoundaryRegex.test(cleanT)) {
-      const index = cleanT.indexOf(cleanQ);
-      return Math.max(50, 80 - index);
-    }
-
-    // Substring match anywhere in the string
-    if (cleanT.includes(cleanQ)) {
-      const index = cleanT.indexOf(cleanQ);
-      return Math.max(10, 50 - index);
-    }
-
-    // Substring match modulo spaces/hyphens
-    if (superCleanT.includes(superCleanQ)) {
-      const index = superCleanT.indexOf(superCleanQ);
-      return Math.max(10, 45 - index);
-    }
+    if (wordBoundaryRegex.test(cleanT)) return Math.max(50, 80 - cleanT.indexOf(cleanQ));
+    if (cleanT.includes(cleanQ)) return Math.max(10, 50 - cleanT.indexOf(cleanQ));
+    if (superCleanT.includes(superCleanQ)) return Math.max(10, 45 - superCleanT.indexOf(superCleanQ));
+    if (strippedT.includes(cleanQ)) return Math.max(10, 40 - strippedT.indexOf(cleanQ));
   }
-
-  // Partial matches: check if all/some words in the query are present in the title
   const queryWords = cleanQ.split(' ').filter(Boolean);
   if (queryWords.length > 1) {
     const titleWords = cleanT.split(' ').filter(Boolean);
-    const allWordsMatched = queryWords.every(qw => titleWords.includes(qw));
-    if (allWordsMatched) return 40;
-
-    const matchedCount = queryWords.filter(qw => titleWords.includes(qw)).length;
-    if (matchedCount > 0) {
-      return 10 + matchedCount;
-    }
+    if (queryWords.every(qw => titleWords.includes(qw))) return 40;
+    const matched = queryWords.filter(qw => titleWords.includes(qw)).length;
+    if (matched > 0) return 10 + matched;
   }
-
   return 0;
 };
+
+// Detect if query includes a language keyword
+const LANG_KEYWORDS = ['hindi', 'tamil', 'telugu', 'bengali', 'malayalam', 'kannada', 'punjabi', 'urdu', 'english'];
+const extractLangFromQuery = (q) => {
+  const lower = q.toLowerCase();
+  return LANG_KEYWORDS.find(lang => lower.includes(lang)) || null;
+};
+
+// Normalize a raw API item into our card shape
+const normalizeItem = (item, defaultSubjectType = 1) => ({
+  subjectId: item.subjectId || item.id,
+  name: item.title || item.name,
+  poster_url: typeof item.cover === 'string' ? item.cover : (item.cover?.url || item.poster_url || item.poster || ''),
+  imdb: item.imdb || item.imdbRatingValue || item.vote_average || null,
+  year: item.year || (item.releaseDate ? String(item.releaseDate).slice(0, 4) : null) || (item.release_date ? item.release_date.slice(0, 4) : null) || (item.first_air_date ? item.first_air_date.slice(0, 4) : null),
+  subjectType: item.subjectType || defaultSubjectType,
+  slug: item.slug || item.detailPath || makeSlug(item.title || item.name || ''),
+  source: item.source || 'aoneroom',
+});
 
 export default function SearchPage() {
   const navigate = useNavigate();
@@ -99,9 +97,8 @@ export default function SearchPage() {
   const initialQuery = searchParams.get('q') || '';
   const [query, setQuery] = useState(initialQuery);
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
-  const [mediaType, setMediaType] = useState('all'); // 'all' | 'movie' | 'tv'
+  const [mediaType, setMediaType] = useState('all');
 
-  // Keep state synced with URL search parameter changes (e.g. from Header search bar)
   const urlQuery = searchParams.get('q') || '';
   const queryRef = useRef(query);
   queryRef.current = query;
@@ -112,155 +109,176 @@ export default function SearchPage() {
     }
   }, [urlQuery]);
 
-  // Results state
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  // Fetch home feed for trending recommendations
   const { data: homeData, loading: homeLoading } = useCinephileHome();
   const trendingRecommendations = useMemo(() => {
-    const trendingSec = homeData?.sections?.find(s => s.section === '🔥Trending Now' || s.section === 'Trending Now' || s.section === 'Hot');
+    const trendingSec = homeData?.sections?.find(s =>
+      s.section === '🔥Trending Now' || s.section === 'Trending Now' || s.section === 'Hot'
+    );
     return trendingSec?.movies?.slice(0, 14) ?? [];
   }, [homeData]);
 
-  // Debounce search query
   useEffect(() => {
-    const id = setTimeout(() => {
-      setDebouncedQuery(query);
-    }, 200);
+    const id = setTimeout(() => setDebouncedQuery(query), 220);
     return () => clearTimeout(id);
   }, [query]);
 
-  // Update URL search params
   useEffect(() => {
     const next = debouncedQuery.trim();
     const current = searchParams.get('q') || '';
     if (next === current) return;
     const params = new URLSearchParams(searchParams);
-    if (next) params.set('q', next);
-    else params.delete('q');
+    if (next) params.set('q', next); else params.delete('q');
     setSearchParams(params, { replace: true });
   }, [debouncedQuery, searchParams, setSearchParams]);
 
-  // Perform Cinephile Search API calls
+  // ── Core search: Aoneroom (has Hindi dubs) + TMDB (has English originals) ──
   useEffect(() => {
     const q = debouncedQuery.replace(/\s+/g, ' ').trim();
-    if (!q) {
-      setResults([]);
-      setLoading(false);
-      return;
-    }
+    if (!q) { setResults([]); setLoading(false); return; }
 
     let active = true;
     setLoading(true);
     setError(null);
 
-    const fetchFromMB = async (type, queryText) => {
-      const cacheKey = `${type}_${queryText.toLowerCase().trim()}`;
-      if (searchCache[cacheKey]) {
-        return searchCache[cacheKey];
-      }
+    const fetchAoneroom = async (type, queryText) => {
+      const cacheKey = `ao_${type}_${queryText.toLowerCase().trim()}`;
+      if (searchCache[cacheKey]) return searchCache[cacheKey];
       const base = getApiBase();
       const url = `${base}?action=search&q=${encodeURIComponent(queryText)}&type=${type}`;
       const json = await fetchWithCache(url, 'session', 60 * 60 * 1000);
-      const data = json.ok ? (json.data ?? []) : [];
+      const data = (json.ok ? (json.data ?? []) : [])
+        .filter(item => !isAdultContent(item.title || item.name))
+        .map(item => normalizeItem({ ...item, source: 'aoneroom' }, type === 'tv' ? 2 : 1));
       searchCache[cacheKey] = data;
       return data;
     };
 
+    const fetchTmdb = async (queryText, type) => {
+      const cacheKey = `tmdb_${type}_${queryText.toLowerCase().trim()}`;
+      if (searchCache[cacheKey]) return searchCache[cacheKey];
+      try {
+        const endpoint = type === 'movie'
+          ? `https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(queryText)}&page=1`
+          : type === 'tv'
+            ? `https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(queryText)}&page=1`
+            : `https://api.themoviedb.org/3/search/multi?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(queryText)}&page=1`;
+        const res = await fetch(endpoint);
+        if (!res.ok) return [];
+        const json = await res.json();
+        const data = (json.results || [])
+          .filter(r => (r.media_type !== 'person') && !isAdultContent(r.title || r.name))
+          .slice(0, 10)
+          .map(r => {
+            const isTv = r.media_type === 'tv' || type === 'tv';
+            const title = r.title || r.name || '';
+            const slugStr = makeSlug(title) + '-' + r.id;
+            return normalizeItem({
+              subjectId: String(r.id),
+              title,
+              source: 'tmdb',
+              cover: r.poster_path ? `https://image.tmdb.org/t/p/w342${r.poster_path}` : null,
+              imdb: r.vote_average ? r.vote_average.toFixed(1) : null,
+              year: (r.release_date || r.first_air_date || '').slice(0, 4),
+              subjectType: isTv ? 2 : 1,
+              slug: slugStr,
+            }, isTv ? 2 : 1);
+          });
+        searchCache[cacheKey] = data;
+        return data;
+      } catch { return []; }
+    };
+
     const runSearch = async () => {
       try {
-        let rawItems = [];
+        const langInQuery = extractLangFromQuery(q);
+        // Base query without language suffix for broader search
+        const baseQ = langInQuery ? q.replace(new RegExp(langInQuery, 'gi'), '').trim() : q;
+
+        let aoItems = [], tmdbItems = [];
 
         if (mediaType === 'all') {
-          // Fetch both movie and tv in parallel for comprehensive results including Hindi dubs
-          const [movieItems, tvItems] = await Promise.all([
-            fetchFromMB('movie', q).catch(() => []),
-            fetchFromMB('tv', q).catch(() => []),
+          // Fetch aoneroom movie + tv in parallel
+          const [aoMovies, aoTv] = await Promise.all([
+            fetchAoneroom('movie', q).catch(() => []),
+            fetchAoneroom('tv', q).catch(() => []),
           ]);
-          // Merge and deduplicate by subjectId
-          const seen = new Set();
-          for (const item of [...movieItems, ...tvItems]) {
-            const key = item.subjectId || `${item.title}-${item.year}`;
-            if (!seen.has(key)) {
-              seen.add(key);
-              rawItems.push(item);
-            }
-          }
-        } else {
-          rawItems = await fetchFromMB(mediaType, q);
-        }
+          aoItems = [...aoMovies, ...aoTv];
 
-        const items = rawItems.map(item => ({
-          ...item,
-          subjectType: item.subjectType || (mediaType === 'tv' ? 2 : 1)
-        }));
+          // Also fetch aoneroom for base query (without language suffix) to get all language variants
+          if (langInQuery && baseQ && baseQ !== q) {
+            const [aoMoviesBase, aoTvBase] = await Promise.all([
+              fetchAoneroom('movie', baseQ).catch(() => []),
+              fetchAoneroom('tv', baseQ).catch(() => []),
+            ]);
+            aoItems = [...aoItems, ...aoMoviesBase, ...aoTvBase];
+          }
+
+          // TMDB for original (English) versions
+          tmdbItems = await fetchTmdb(baseQ || q, 'all').catch(() => []);
+        } else {
+          const [ao, aoBase] = await Promise.all([
+            fetchAoneroom(mediaType, q).catch(() => []),
+            langInQuery && baseQ && baseQ !== q ? fetchAoneroom(mediaType, baseQ).catch(() => []) : Promise.resolve([]),
+          ]);
+          aoItems = [...ao, ...aoBase];
+          tmdbItems = await fetchTmdb(baseQ || q, mediaType).catch(() => []);
+        }
 
         if (!active) return;
 
-        // Adult/garbage content keywords to filter out
-        const BLOCKED_KEYWORDS = ['sex', 'xxx', 'porn', 'nude', 'naked', 'adult', 'erotic', 'hot scene', 'xvideo', 'xnxx', 'bf video'];
+        // Merge: Aoneroom (has Hindi dubs) takes priority; TMDB fills in English originals
+        const seen = new Set();
+        const merged = [];
 
-        // Map backend search fields to Cinephile Card shape, filtering to only valid content
-        const normalized = items
-          .filter(item => {
-            if (!item.title && !item.name) return false;
-            if (!item.slug && !item.subjectId) return false;
-            const nameLower = (item.title ?? item.name ?? '').toLowerCase();
-            const isMarathi = nameLower.includes('marathi');
-            const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
-            const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
-            const isGarbage = BLOCKED_KEYWORDS.some(kw => nameLower.includes(kw));
-            return !isMarathi && !isDeoolBand && !isWorldCup && !isGarbage;
-          })
-          .map(item => ({
-            subjectId: item.subjectId,
-            name: item.title || item.name,
-            poster_url: typeof item.cover === 'string' ? item.cover : (item.cover?.url || item.poster_url || ''),
-            imdb: item.imdb || item.imdbRatingValue || null,
-            year: item.year || (item.releaseDate ? String(item.releaseDate).slice(0, 4) : null),
-            subjectType: item.subjectType,
-            slug: item.slug || item.detailPath || makeSlug(item.title || item.name || '')
-          }));
-
-        // Sort results by relevance score, year, and rating
-        const sorted = normalized.map(item => {
-          const score = getRelevanceScore(item.name, q);
-          return { ...item, score };
-        }).filter(item => item.score > 0) // Only show actually relevant results
-          .sort((a, b) => {
-          if (b.score !== a.score) {
-            return b.score - a.score;
+        // Add Aoneroom items first (they have Hindi dubs)
+        for (const item of aoItems) {
+          const key = item.subjectId || `${clean(item.name)}-${item.year}`;
+          if (!seen.has(key) && item.name) {
+            seen.add(key);
+            merged.push(item);
           }
-          // Secondary sort: Year (newer first)
-          const yearA = parseInt(a.year) || 0;
-          const yearB = parseInt(b.year) || 0;
-          if (yearB !== yearA) {
-            return yearB - yearA;
-          }
-          // Tertiary sort: IMDb rating (higher first)
-          const imdbA = parseFloat(a.imdb) || 0;
-          const imdbB = parseFloat(b.imdb) || 0;
-          return imdbB - imdbA;
-        });
-
-        setResults(sorted);
-      } catch (err) {
-        if (active) {
-          setError('Failed to fetch search results. Please try again.');
-          console.error(err);
         }
+
+        // Add TMDB items only if no Aoneroom equivalent exists (by title match)
+        for (const item of tmdbItems) {
+          const cleanName = clean(stripLang(item.name));
+          const isDup = merged.some(m => {
+            const mClean = clean(stripLang(m.name));
+            return mClean === cleanName || m.subjectId === item.subjectId;
+          });
+          if (!isDup && item.name) {
+            seen.add(item.subjectId);
+            merged.push(item);
+          }
+        }
+
+        // Score and sort
+        const scored = merged
+          .map(item => ({ ...item, score: getRelevanceScore(item.name, q) }))
+          .filter(item => item.score > 0)
+          .sort((a, b) => {
+            if (b.score !== a.score) return b.score - a.score;
+            // Aoneroom items (with Hindi dubs) come before TMDB for same score
+            if (a.source !== b.source) return a.source === 'aoneroom' ? -1 : 1;
+            const yearDiff = (parseInt(b.year) || 0) - (parseInt(a.year) || 0);
+            if (yearDiff !== 0) return yearDiff;
+            return (parseFloat(b.imdb) || 0) - (parseFloat(a.imdb) || 0);
+          });
+
+        setResults(scored);
+      } catch (err) {
+        if (active) { setError('Search failed. Please try again.'); console.error(err); }
       } finally {
         if (active) setLoading(false);
       }
     };
 
     runSearch();
-
-    return () => {
-      active = false;
-    };
+    return () => { active = false; };
   }, [debouncedQuery, mediaType]);
 
   // Focus input on mount (only on desktop screen width)
