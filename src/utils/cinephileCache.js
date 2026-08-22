@@ -109,18 +109,9 @@ export const getApiBase = () => {
   if (import.meta.env.VITE_API_BASE) {
     return import.meta.env.VITE_API_BASE + '/api/cinephile';
   }
-  if (typeof window !== 'undefined') {
-    const hn = window.location.hostname;
-    const isLocal = hn === 'localhost' ||
-                    hn === '127.0.0.1' ||
-                    hn.startsWith('192.168.') ||
-                    hn.startsWith('10.') ||
-                    hn.startsWith('172.') ||
-                    hn.endsWith('.local');
-    if (!isLocal) {
-      return 'https://api.cinephile.live/api/cinephile';
-    }
-  }
+  // Always use relative path — works locally (proxied to dev-api-server on port 3000)
+  // and in production (routes to Vercel's own /api/cinephile serverless function).
+  // Previously pointed to api.cinephile.live (Oracle Cloud) which is DOWN.
   return '/api/cinephile';
 };
 

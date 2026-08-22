@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "api/cinephile.js": {
+      "maxDuration": 60
+    }
+  }
+}
