@@ -34,15 +34,10 @@ if (existsSync(envPath)) {
   });
 }
 
-let cachedHandler = null;
-
-// Dynamically import the api handler (cached in memory)
+// Dynamically import the api handler with query cache buster for instant dev updates
 async function loadHandler() {
-  if (!cachedHandler) {
-    const { default: handler } = await import(`./api/cinephile.js`);
-    cachedHandler = handler;
-  }
-  return cachedHandler;
+  const { default: handler } = await import(`./api/cinephile.js?update=${Date.now()}`);
+  return handler;
 }
 
 const PORT = process.env.PORT || 3000;
@@ -51,6 +46,40 @@ createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
 
   if (!url.pathname.startsWith('/api/')) {
+    const distPath = join(__dirname, 'dist');
+    if (existsSync(distPath)) {
+      const relPath = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+      const filePath = join(distPath, relPath);
+      if (existsSync(filePath)) {
+        try {
+          const content = readFileSync(filePath);
+          const ext = filePath.slice(filePath.lastIndexOf('.')).toLowerCase();
+          const mimeTypes = {
+            '.html': 'text/html; charset=utf-8',
+            '.js': 'text/javascript; charset=utf-8',
+            '.css': 'text/css; charset=utf-8',
+            '.json': 'application/json',
+            '.png': 'image/png',
+            '.jpg': 'image/jpeg',
+            '.svg': 'image/svg+xml',
+            '.ico': 'image/x-icon',
+            '.woff2': 'font/woff2',
+          };
+          res.writeHead(200, { 'Content-Type': mimeTypes[ext] || 'application/octet-stream' });
+          res.end(content);
+          return;
+        } catch (_) {}
+      }
+      // SPA index.html fallback for client-side React routes
+      const indexHtml = join(distPath, 'index.html');
+      if (existsSync(indexHtml)) {
+        try {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end(readFileSync(indexHtml));
+          return;
+        } catch (_) {}
+      }
+    }
     res.writeHead(404);
     res.end('Not Found');
     return;
