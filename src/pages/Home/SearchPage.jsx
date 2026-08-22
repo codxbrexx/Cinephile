@@ -34,6 +34,21 @@ const isAdultContent = (title) => {
   return BLOCKED_KEYWORDS.some(kw => t.includes(kw));
 };
 
+// Language keywords — must be BEFORE getRelevanceScore so scoring is lang-aware
+const LANG_KEYWORDS = ['hindi', 'tamil', 'telugu', 'bengali', 'malayalam', 'kannada', 'punjabi', 'urdu', 'english'];
+
+const extractLangFromQuery = (q) => {
+  const lower = (q || '').toLowerCase();
+  return LANG_KEYWORDS.find(lang => lower.includes(lang)) || null;
+};
+
+// Strip language part from query: 'Blast Hindi' -> 'Blast'
+const stripLangFromQuery = (q) => {
+  const lang = extractLangFromQuery(q);
+  if (!lang) return q;
+  return q.replace(new RegExp(lang, 'gi'), '').replace(/\s+/g, ' ').trim();
+};
+
 const getRelevanceScore = (title, query) => {
   const t = (title || '').toLowerCase().trim();
   const q = (query || '').toLowerCase().trim();
@@ -52,6 +67,24 @@ const getRelevanceScore = (title, query) => {
   const strippedT = clean(stripLang(t));
   if (strippedT === cleanQ && strippedT) return 93;
   if (strippedT.startsWith(cleanQ) && cleanQ) return 83;
+
+  // ── LANG-AWARE SCORING: 'Blast Hindi' query should boost 'Blast' AND 'Blast [Hindi]' ──
+  // If query contains a language keyword, extract the base title from the query and
+  // check if this title matches (with or without lang tag). This ensures:
+  //   'Blast Hindi' query → 'Blast [Hindi]' scores 95 (above, via cleanT===cleanQ),
+  //                         'Blast' (English) scores 82 (below) instead of just 11.
+  const langInQ = extractLangFromQuery(cleanQ);
+  if (langInQ) {
+    const baseQ = clean(stripLangFromQuery(cleanQ));
+    if (baseQ && baseQ.length >= 2) {
+      if (cleanT === baseQ) return 82;                         // Exact base title match
+      if (strippedT === baseQ) return 81;                     // Stripped version matches
+      if (cleanT.startsWith(baseQ)) return 72;               // Title starts with base
+      if (strippedT.startsWith(baseQ)) return 71;            // Stripped starts with base
+      if (cleanT.includes(baseQ)) return Math.max(30, 60 - cleanT.indexOf(baseQ));
+    }
+  }
+
   if (cleanQ) {
     const escapedQ = cleanQ.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
     const wordBoundaryRegex = new RegExp(`\\b${escapedQ}\\b`, 'i');
@@ -71,9 +104,7 @@ const getRelevanceScore = (title, query) => {
 };
 
 // Detect if query includes a language keyword
-const LANG_KEYWORDS = ['hindi', 'tamil', 'telugu', 'bengali', 'malayalam', 'kannada', 'punjabi', 'urdu', 'english'];
-
-// Language tag detection — matches [Hindi], [Tamil] etc. in titles
+// (LANG_KEYWORDS and extractLangFromQuery are now defined above getRelevanceScore)
 const LANG_TAG_MAP = [
   { keywords: ['hindi', '[hi]', 'hin'], label: 'HIN' },
   { keywords: ['tamil', '[ta]', 'tam'], label: 'TAM' },
@@ -96,11 +127,14 @@ const hasLangTag = (title) => detectLangLabel(title) !== null;
 
 /**
  * Groups scored results so that language dubs immediately follow their parent movie.
- * E.g.: [Inception (EN), Inception [Hindi], Inception [Tamil], KGF, KGF [Hindi], ...]
+ * When a lang keyword was in the search query (e.g. 'Blast Hindi'), the matching
+ * dub version ('Blast [Hindi]') is placed FIRST before the English original.
+ * E.g. query='Blast Hindi': [Blast [Hindi], Blast(EN), ...other movies...]
+ * E.g. query='Inception':   [Inception(EN), Inception[Hindi], Inception[Tamil], KGF, ...]
  */
-const groupResultsByTitle = (results) => {
+const groupResultsByTitle = (results, searchedLang = null) => {
   const grouped = [];
-  const dubsOf = new Map(); // baseTitle → [dub items]
+  const dubsOf = new Map(); // baseTitle -> [dub items]
   const mains = []; // non-dubbed items
 
   for (const item of results) {
@@ -116,17 +150,37 @@ const groupResultsByTitle = (results) => {
   // For each main item, push it then its dubs immediately after
   const usedBases = new Set();
   for (const main of mains) {
-    grouped.push({ ...main, isMain: true });
     const base = clean(stripLang(main.name));
-    if (dubsOf.has(base) && !usedBases.has(base)) {
+    const dubs = dubsOf.get(base) || [];
+
+    // If user searched for a specific language (e.g. 'Blast Hindi'),
+    // put the matching dub FIRST, then main (English), then other dubs
+    if (searchedLang && dubs.length > 0) {
+      const matchingDub = dubs.find(d => detectLangLabel(d.name) === searchedLang.toUpperCase());
+      const otherDubs = dubs.filter(d => detectLangLabel(d.name) !== searchedLang.toUpperCase());
+      if (matchingDub) {
+        // Matching dub first, then English, then other dubs
+        grouped.push({ ...matchingDub, isMain: false, langLabel: detectLangLabel(matchingDub.name) });
+        grouped.push({ ...main, isMain: true });
+        for (const dub of otherDubs) {
+          grouped.push({ ...dub, isMain: false, langLabel: detectLangLabel(dub.name) });
+        }
+        usedBases.add(base);
+        continue;
+      }
+    }
+
+    // Default: English first, then all dubs
+    grouped.push({ ...main, isMain: true });
+    if (dubs.length > 0 && !usedBases.has(base)) {
       usedBases.add(base);
-      for (const dub of dubsOf.get(base)) {
+      for (const dub of dubs) {
         grouped.push({ ...dub, isMain: false, langLabel: detectLangLabel(dub.name) });
       }
     }
   }
 
-  // Append any remaining dubs that had no matching main (standalone dub entries)
+  // Append any remaining dubs that had no matching main
   for (const [base, dubs] of dubsOf.entries()) {
     if (!usedBases.has(base)) {
       for (const dub of dubs) {
@@ -136,10 +190,6 @@ const groupResultsByTitle = (results) => {
   }
 
   return grouped;
-};
-const extractLangFromQuery = (q) => {
-  const lower = q.toLowerCase();
-  return LANG_KEYWORDS.find(lang => lower.includes(lang)) || null;
 };
 
 // Normalize a raw API item into our card shape
@@ -368,8 +418,13 @@ export default function SearchPage() {
 
   const isSearching = debouncedQuery.trim().length > 0;
 
-  // Group results: English original followed by its Hindi/dub variants
-  const groupedResults = useMemo(() => groupResultsByTitle(results), [results]);
+  // Group results: if lang in query (e.g. 'Blast Hindi'), that dub shows FIRST
+  const groupedResults = useMemo(() => {
+    const lang = extractLangFromQuery(debouncedQuery);
+    // Convert LANG_KEYWORDS entry to LANG_TAG_MAP label (e.g. 'hindi' -> 'HIN')
+    const langLabel = lang ? lang.slice(0, 3).toUpperCase() : null;
+    return groupResultsByTitle(results, langLabel);
+  }, [results, debouncedQuery]);
 
   return (
     <motion.div
