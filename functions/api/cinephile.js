@@ -2,7 +2,7 @@
  * functions/api/cinephile.js
  *
  * Cloudflare Pages Edge Function — Direct Edge API for Cinephile.
- * Serves home feeds, search results, details & streams directly from
+ * Serves home feeds, movies, tv series, anime, search & details directly from
  * AOneroom H5 API & TMDB with zero dependency on dead backend servers.
  */
 
@@ -10,6 +10,24 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
+};
+
+const TAB_ID_MAP = {
+  'home': '0',
+  'all': '0',
+  '0': '0',
+  'movie': '2',
+  'movies': '2',
+  'film': '2',
+  '2': '2',
+  'tv': '5',
+  'tvseries': '5',
+  'series': '5',
+  'tvshow': '5',
+  '5': '5',
+  'animation': '8',
+  'anime': '8',
+  '8': '8',
 };
 
 function stripEmojis(str) {
@@ -145,10 +163,13 @@ export async function onRequest(context) {
     }
   }
 
-  // Direct H5 API Endpoint for Home & Tab Content
+  // Direct H5 API Endpoint for Home, Movies (tabId=2), TV Shows (tabId=5), and Anime (tabId=8)
   if (action === "home" || action === "tabcontent") {
     try {
-      const h5Res = await fetch("https://h5-api.aoneroom.com/wefeed-h5api-bff/home", {
+      const tabParam = url.searchParams.get("tabId") || (action === "home" ? "0" : "0");
+      const resolvedTabId = TAB_ID_MAP[String(tabParam).toLowerCase()] || tabParam || "0";
+
+      const h5Res = await fetch(`https://h5-api.aoneroom.com/wefeed-h5api-bff/home?tabId=${resolvedTabId}`, {
         headers: {
           "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4_1 like Mac OS X)",
           "Accept": "application/json"
@@ -167,7 +188,7 @@ export async function onRequest(context) {
         );
       }
     } catch (h5Err) {
-      console.error("[CF Edge H5 Home Error]:", h5Err.message);
+      console.error("[CF Edge H5 Tab Error]:", h5Err.message);
     }
   }
 
