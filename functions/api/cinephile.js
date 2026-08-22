@@ -2,7 +2,8 @@
  * functions/api/cinephile.js
  *
  * Cloudflare Pages Edge Function — proxies all /api/cinephile requests
- * directly to the Oracle Cloud VM API backend.
+ * directly to the Oracle Cloud VM API backend with automatic Edge fallback
+ * to AOneroom H5 API & TMDB if the primary server is unreachable.
  */
 
 const CORS_HEADERS = {
@@ -10,6 +11,59 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
 };
+
+function stripEmojis(str) {
+  if (typeof str !== 'string') return str;
+  return str.replace(/[\uD83C-\uDBFF][\uDC00-\uDFFF]|\uD83C[\uDDE6-\uDDFF]|[\u2600-\u27BF]/g, '').trim();
+}
+
+function processOperatingItem(op) {
+  if (op.banner) {
+    const items = (op.banner.items ?? []).filter(i => i.title && !i.title.includes('Communities')).map(item => ({
+      name: item.title,
+      poster_url: item.image?.url ?? item.subject?.cover?.url ?? null,
+      url: null,
+      slug: item.detailPath ?? null,
+      subjectId: item.subjectId ?? item.subject?.subjectId ?? null,
+      badge: item.subject?.corner ?? null,
+      subjectType: item.subjectType ?? item.subject?.subjectType ?? 1,
+      year: item.subject?.releaseDate ? String(item.subject.releaseDate).slice(0, 4) : null,
+      genres: item.subject?.genre ? (Array.isArray(item.subject.genre) ? item.subject.genre : item.subject.genre.split(',').map(g => g.trim())) : [],
+      imdb: item.subject?.imdbRatingValue ?? null,
+    }));
+    const filteredItems = items.filter(m => {
+      const nameLower = (m.name ?? '').toLowerCase();
+      const badgeLower = (m.badge ?? '').toLowerCase();
+      return !nameLower.includes('marathi') && !badgeLower.includes('marathi');
+    });
+    return { section: 'Banner', count: filteredItems.length, movies: filteredItems, more_url: null, type: 'BANNER' };
+  }
+
+  const subs = op.subjects ?? [];
+  const title = stripEmojis(op.title ?? '');
+  if (!subs.length || !title) return null;
+
+  const movies = subs.map(sub => ({
+    name: sub.title ?? sub.name ?? '',
+    poster_url: sub.cover?.url ?? sub.thumbnail ?? null,
+    url: null,
+    slug: sub.detailPath ?? null,
+    subjectId: sub.subjectId ?? null,
+    badge: sub.corner ?? null,
+    imdb: sub.imdbRatingValue ?? null,
+    year: sub.releaseDate ? String(sub.releaseDate).slice(0, 4) : null,
+    subjectType: sub.subjectType ?? 1,
+    genres: sub.genre ? (Array.isArray(sub.genre) ? sub.genre : sub.genre.split(',').map(g => g.trim())) : [],
+  }));
+
+  const filteredMovies = movies.filter(m => {
+    const nameLower = (m.name ?? '').toLowerCase();
+    const badgeLower = (m.badge ?? '').toLowerCase();
+    return !nameLower.includes('marathi') && !badgeLower.includes('marathi');
+  });
+
+  return { section: title, count: filteredMovies.length, movies: filteredMovies, more_url: null, type: op.type ?? 'SUBJECTS_MOVIE' };
+}
 
 export async function onRequest(context) {
   const { request } = context;
@@ -20,10 +74,9 @@ export async function onRequest(context) {
   }
 
   const url = new URL(request.url);
-  const action = url.searchParams.get("action");
+  const action = url.searchParams.get("action") || "home";
 
   if (action === "proxy_client") {
-    // URL and signed headers come in the POST body to avoid browser header pollution
     let body = {};
     try {
       body = await request.json();
@@ -39,10 +92,6 @@ export async function onRequest(context) {
       );
     }
 
-    // Explicitly set Accept-Encoding so AOneRoom does not 406.
-    // Node.js fetch auto-adds it anyway, but Cloudflare Workers respects explicit headers.
-    // Both runtimes auto-decompress gzip/brotli, so we strip Content-Encoding from
-    // the response to prevent the browser from attempting a second decompression.
     const cleanHeaders = { ...signedHeaders };
     cleanHeaders["Accept-Encoding"] = "gzip, deflate, br";
 
@@ -53,7 +102,6 @@ export async function onRequest(context) {
         redirect: "manual",
       });
 
-      // Pass through redirects (302s)
       if (response.status === 301 || response.status === 302 || response.status === 307 || response.status === 308) {
         const location = response.headers.get("Location");
         return new Response(null, {
@@ -66,8 +114,6 @@ export async function onRequest(context) {
         });
       }
 
-      // Strip encoding/hop-by-hop headers — CF Workers already decompress,
-      // forwarding Content-Encoding would cause browser to double-decompress.
       const STRIP_HEADERS = new Set([
         "content-encoding",
         "transfer-encoding",
@@ -92,21 +138,17 @@ export async function onRequest(context) {
       });
 
     } catch (error) {
-      console.error("[CF Pages Client Proxy Error]:", error);
       return new Response(
-        JSON.stringify({
-          ok: false,
-          error: `Proxy failed: ${error.message}`,
-        }),
+        JSON.stringify({ ok: false, error: `Proxy failed: ${error.message}` }),
         { status: 502, headers: { "Content-Type": "application/json", ...CORS_HEADERS } }
       );
     }
   }
 
+  // 1. Try Primary Cloud Server (1.2s timeout so Cloudflare does not wait/hang)
   const targetBase = "https://api.cinephile.live";
   const targetUrl = `${targetBase}${url.pathname}${url.search}`;
 
-  // Build headers — forward original headers
   const headers = new Headers();
   for (const [key, value] of request.headers.entries()) {
     const lower = key.toLowerCase();
@@ -115,7 +157,6 @@ export async function onRequest(context) {
     }
   }
 
-  // Set correct referer/origin for the target backend
   headers.set("Referer", "https://cinephile.live/");
   headers.set("Origin", "https://cinephile.live");
 
@@ -125,11 +166,10 @@ export async function onRequest(context) {
       headers,
       body: request.method !== "GET" && request.method !== "HEAD" ? request.body : undefined,
       redirect: "manual",
-      signal: AbortSignal.timeout(3000), // 3s timeout for backend
+      signal: AbortSignal.timeout(1200), // 1.2s timeout for primary backend
     });
 
     if (response.ok) {
-      // Pass through redirects (302s for video/segment streaming)
       if (response.status === 301 || response.status === 302 || response.status === 307 || response.status === 308) {
         const location = response.headers.get("Location");
         return new Response(null, {
@@ -142,7 +182,6 @@ export async function onRequest(context) {
         });
       }
 
-      // Build response headers — forward upstream + add CORS
       const responseHeaders = new Headers();
       for (const [key, value] of response.headers.entries()) {
         const lower = key.toLowerCase();
@@ -161,9 +200,36 @@ export async function onRequest(context) {
 
     throw new Error(`Upstream returned status ${response.status}`);
   } catch (error) {
-    console.warn("[CF Pages Proxy Error, trying Edge Fallback]:", error.message);
+    console.warn("[CF Pages Backend Proxy Error, activating Edge Direct Fallback]:", error.message);
 
-    // Edge Fallback for search and suggest if backend is down
+    // 2. Direct H5 API Fallback for Home & Tab Content
+    if (action === "home" || action === "tabcontent") {
+      try {
+        const h5Res = await fetch("https://h5-api.aoneroom.com/wefeed-h5api-bff/home", {
+          headers: {
+            "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4_1 like Mac OS X)",
+            "Accept": "application/json"
+          },
+          signal: AbortSignal.timeout(4000)
+        });
+
+        if (h5Res.ok) {
+          const h5Json = await h5Res.json();
+          const ops = h5Json.data?.operatingList ?? [];
+          const sections = ops.map(processOperatingItem).filter(Boolean);
+          const result = { ok: true, data: { total_sections: sections.length, sections } };
+
+          return new Response(
+            JSON.stringify(result),
+            { status: 200, headers: { "Content-Type": "application/json", ...CORS_HEADERS } }
+          );
+        }
+      } catch (h5Err) {
+        console.error("[CF Edge H5 Home Fallback Error]:", h5Err.message);
+      }
+    }
+
+    // 3. Edge Fallback for Search & Suggest via TMDB
     const q = url.searchParams.get("q") || url.searchParams.get("keyword") || "";
     if ((action === "search" || action === "suggest") && q) {
       try {
