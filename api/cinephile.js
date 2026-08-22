@@ -3528,14 +3528,13 @@ export default async function handler(req, res) {
   const isSearchBot = /googlebot|bingbot|duckduckbot|yandex|baiduspider|sogou|exabot/i.test(ua);
   const isGeneralBot = /bot|spider|crawler|scrape|ahrefs|semrush|bytespider|curl|wget|python|node|axios/i.test(ua);
 
-  if (isSearchBot || isGeneralBot) {
-    const isPublicAction = ['home', 'tabcontent', 'detail', 'search', 'suggest'].includes(req.query.action);
-    if (isSearchBot && isPublicAction) {
-      console.log(`[Security] Allowing search bot (${ua}) for public action: ${req.query.action}`);
-    } else {
-      console.warn(`[Security] Blocking bot request from UA: ${ua} for action: ${req.query.action}`);
-      return res.status(403).json({ error: 'Access denied: Bots and crawlers are not allowed.' });
-    }
+  const action = req.query.action || '';
+  const isPublicAction = ['home', 'tabcontent', 'detail', 'search', 'suggest', 'season_info', 'playinfo', 'captions'].includes(action);
+  const isProxyAction = ['hls', 'mpd', 'segment', 'video', 'subtitle', 'transcode'].includes(action);
+
+  if (!isPublicAction && (isSearchBot || isGeneralBot)) {
+    console.warn(`[Security] Blocking bot request from UA: ${ua} for non-public action: ${action}`);
+    return res.status(403).json({ error: 'Access denied: Bots and crawlers are not allowed.' });
   }
 
   // Security Referrer / Origin Check
@@ -3564,22 +3563,7 @@ export default async function handler(req, res) {
         hostname === '::1' ||
         hostname.startsWith('192.168.') ||
         hostname.startsWith('10.') ||
-        hostname.startsWith('172.16.') ||
-        hostname.startsWith('172.17.') ||
-        hostname.startsWith('172.18.') ||
-        hostname.startsWith('172.19.') ||
-        hostname.startsWith('172.20.') ||
-        hostname.startsWith('172.21.') ||
-        hostname.startsWith('172.22.') ||
-        hostname.startsWith('172.23.') ||
-        hostname.startsWith('172.24.') ||
-        hostname.startsWith('172.25.') ||
-        hostname.startsWith('172.26.') ||
-        hostname.startsWith('172.27.') ||
-        hostname.startsWith('172.28.') ||
-        hostname.startsWith('172.29.') ||
-        hostname.startsWith('172.30.') ||
-        hostname.startsWith('172.31.')
+        hostname.startsWith('172.')
       );
 
       const allowed = (
@@ -3601,10 +3585,7 @@ export default async function handler(req, res) {
     }
   };
 
-  const action = req.query.action || '';
-  const isProxyAction = ['hls', 'mpd', 'segment', 'video', 'subtitle'].includes(action);
-
-  if (!isProxyAction && (!isAllowedHost(origin, 'origin') || !isAllowedHost(referer, 'referer'))) {
+  if (!isPublicAction && !isProxyAction && (!isAllowedHost(origin, 'origin') || !isAllowedHost(referer, 'referer'))) {
     console.warn(`[Security] Blocked unauthorized request. Origin: ${origin}, Referer: ${referer}`);
     return res.status(403).json({ error: 'Access Denied: Unauthorized origin or referrer.' });
   }
