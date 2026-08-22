@@ -106,12 +106,15 @@ export function prefetchCinephileDetail(slug, subjectId) {
 }
 
 export const getApiBase = () => {
-  if (import.meta.env.VITE_API_BASE) {
-    return import.meta.env.VITE_API_BASE + '/api/cinephile';
+  let base = import.meta.env.VITE_API_BASE;
+  if (base && typeof base === 'string') {
+    base = base.trim().replace(/\/+$/, '');
+    if (base.endsWith('/api/cinephile')) {
+      return base;
+    }
+    return `${base}/api/cinephile`;
   }
-  // Always use relative path — works locally (proxied to dev-api-server on port 3000)
-  // and in production (routes to Vercel's own /api/cinephile serverless function).
-  // Previously pointed to api.cinephile.live (Oracle Cloud) which is DOWN.
   return '/api/cinephile';
 };
+
 
