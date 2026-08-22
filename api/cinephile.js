@@ -2490,7 +2490,7 @@ async function handleDetail(slug, subjectIdParam) {
   }
 
   // Strategy 2: Try H5 detail path
-  if (!rawDetail) {
+  if (!rawDetail && slug) {
     try {
       const res = await h5Get(H5_DETAIL_PATH, { detailPath: slug, host: 'movie' + 'box.ph' });
       if (isValidDetail(res)) {
@@ -2499,29 +2499,64 @@ async function handleDetail(slug, subjectIdParam) {
     } catch (_) { }
   }
 
-  // Strategy 3: Search by title part (search both movie and tv show pools in parallel)
-  if (!rawDetail) {
+  // Strategy 3: Search by clean title match
+  if (!rawDetail && slug) {
     try {
-      const titlePart = slug.replace(/-[a-zA-Z0-9]{8,}$/, '').replace(/-/g, ' ');
-      const [movieResults, tvResults] = await Promise.all([
-        handleSearch(titlePart, 'movie').catch(() => []),
-        handleSearch(titlePart, 'tv').catch(() => [])
-      ]);
-      const results = [...(tvResults || []), ...(movieResults || [])];
-      
-      const queryClean = titlePart.toLowerCase();
-      const match = results.find(r => {
-        const t = (r.title || r.name || '').toLowerCase();
-        return t.includes(queryClean) || queryClean.includes(t);
-      }) ?? (results ? results[0] : null);
+      const cleanTitle = slug
+        .replace(/-[a-zA-Z0-9]{8,}$/, '')
+        .replace(/-(hindi|dubbed|english|sub|season-\d+|s\d+|e\d+)$/i, '')
+        .replace(/-/g, ' ')
+        .trim();
 
-      if (match?.subjectId) {
-        const res = await apiRequest(SUBJECT_GET_PATH, { params: { subjectId: match.subjectId } });
-        if (isValidDetail(res)) {
-          rawDetail = res;
+      const [movieResults, tvResults] = await Promise.all([
+        handleSearch(cleanTitle, 'movie').catch(() => []),
+        handleSearch(cleanTitle, 'tv').catch(() => [])
+      ]);
+      const results = [...(movieResults || []), ...(tvResults || [])];
+      
+      if (results.length > 0) {
+        for (const item of results.slice(0, 4)) {
+          if (item.subjectId) {
+            try {
+              const res = await apiRequest(SUBJECT_GET_PATH, { params: { subjectId: item.subjectId } });
+              if (isValidDetail(res)) {
+                rawDetail = res;
+                break;
+              }
+            } catch (_) {}
+          }
         }
       }
     } catch (_) { }
+  }
+
+  // Strategy 4: TMDB Multi-search fallback (Generates rich metadata if AOneroom has no direct entry)
+  if (!rawDetail && slug) {
+    try {
+      const cleanTitle = slug.replace(/-[a-zA-Z0-9]{8,}$/, '').replace(/-(hindi|dubbed|english)$/i, '').replace(/-/g, ' ').trim();
+      const tmdbRes = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=456824d3007e6cafa81f1eeabd3e6e93&query=${encodeURIComponent(cleanTitle)}`);
+      if (tmdbRes.ok) {
+        const tmdbData = await tmdbRes.json();
+        const first = tmdbData.results?.[0];
+        if (first) {
+          const isTv = first.media_type === 'tv';
+          rawDetail = {
+            subjectId: String(first.id),
+            title: first.title || first.name || cleanTitle,
+            name: first.title || first.name || cleanTitle,
+            cover: first.poster_path ? `https://image.tmdb.org/t/p/w500${first.poster_path}` : null,
+            backdrop: first.backdrop_path ? `https://image.tmdb.org/t/p/original${first.backdrop_path}` : null,
+            description: first.overview || '',
+            imdbRatingValue: first.vote_average ? first.vote_average.toFixed(1) : '7.5',
+            releaseDate: first.release_date || first.first_air_date || '',
+            subjectType: isTv ? 2 : 1,
+            detailPath: slug,
+            genres: [],
+            resourceDetectors: [],
+          };
+        }
+      }
+    } catch (_) {}
   }
 
   if (!rawDetail) {
