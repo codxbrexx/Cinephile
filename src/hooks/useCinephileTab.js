@@ -53,35 +53,57 @@ export function useCinephileTab(tabId = '0') {
     }
 
     const base = getApiBase();
-    fetch(`${base}?action=tabcontent&tabId=${encodeURIComponent(tabId)}`)
-      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-      .then(json => {
-        if (cancelled) return;
-        if (!json || json.ok === false) {
-          throw new Error(json?.error || 'Failed to load tab content');
-        }
-        const result = json.data ?? json;
-        if (!result || !Array.isArray(result.sections) || result.sections.length === 0) {
-          throw new Error('No content sections returned from server');
-        }
-        try {
-          localStorage.setItem(getCacheKey(tabId), JSON.stringify({ data: result, timestamp: Date.now() }));
-        } catch (e) {
-          // ignore localStorage quota errors
-        }
-        setData(result);
-        setError(null);
-      })
-      .catch(e => {
-        if (!cancelled) {
-          if (!data || !Array.isArray(data.sections) || data.sections.length === 0) {
-            setError(e.message || 'Failed to load tab content');
+
+    const fetchTabFeed = async () => {
+      let tabRes = null;
+
+      // Primary: try tabcontent action
+      try {
+        const r = await fetch(`${base}?action=tabcontent&tabId=${encodeURIComponent(tabId)}`);
+        if (r.ok) {
+          const json = await r.json();
+          if (json && json.ok !== false) {
+            const res = json.data ?? json;
+            if (res && Array.isArray(res.sections) && res.sections.length > 0) {
+              tabRes = res;
+            }
           }
         }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+      } catch (_) {}
+
+      // Fallback: try action=home if tabcontent failed or returned empty
+      if (!tabRes) {
+        try {
+          const r2 = await fetch(`${base}?action=home`);
+          if (r2.ok) {
+            const json2 = await r2.json();
+            if (json2 && json2.ok !== false) {
+              const res2 = json2.data ?? json2;
+              if (res2 && Array.isArray(res2.sections) && res2.sections.length > 0) {
+                tabRes = res2;
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (cancelled) return;
+
+      if (tabRes) {
+        try {
+          localStorage.setItem(getCacheKey(tabId), JSON.stringify({ data: tabRes, timestamp: Date.now() }));
+        } catch (_) {}
+        setData(tabRes);
+        setError(null);
+      } else {
+        if (!data || !Array.isArray(data.sections) || data.sections.length === 0) {
+          setError('Failed to load tab content');
+        }
+      }
+      setLoading(false);
+    };
+
+    fetchTabFeed();
     return () => { cancelled = true; };
   }, [tabId]);
 

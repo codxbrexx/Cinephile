@@ -52,36 +52,57 @@ export function useCinephileHome() {
       setLoading(true);
     }
     const base = getApiBase();
-    fetch(`${base}?action=home`)
-      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-      .then(json => {
-        if (cancelled) return;
-        if (!json || json.ok === false) {
-          throw new Error(json?.error || 'Failed to load home content');
-        }
-        const result = json.data ?? json;
-        if (!result || !Array.isArray(result.sections) || result.sections.length === 0) {
-          throw new Error('No content sections returned from server');
-        }
-        try {
-          localStorage.setItem(CACHE_KEY, JSON.stringify({ data: result, timestamp: Date.now() }));
-        } catch (e) {
-          // ignore localStorage quota errors
-        }
-        setData(result);
-        setError(null);
-      })
-      .catch(e => {
-        if (!cancelled) {
-          // If we don't have valid sections rendering, surface the error
-          if (!data || !Array.isArray(data.sections) || data.sections.length === 0) {
-            setError(e.message || 'Failed to load home content');
+
+    const fetchHomeFeed = async () => {
+      let homeRes = null;
+
+      // Primary: try action=home
+      try {
+        const r = await fetch(`${base}?action=home`);
+        if (r.ok) {
+          const json = await r.json();
+          if (json && json.ok !== false) {
+            const res = json.data ?? json;
+            if (res && Array.isArray(res.sections) && res.sections.length > 0) {
+              homeRes = res;
+            }
           }
         }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+      } catch (_) {}
+
+      // Fallback: try action=tabcontent&tabId=0 if action=home fails or returns empty
+      if (!homeRes) {
+        try {
+          const r2 = await fetch(`${base}?action=tabcontent&tabId=0`);
+          if (r2.ok) {
+            const json2 = await r2.json();
+            if (json2 && json2.ok !== false) {
+              const res2 = json2.data ?? json2;
+              if (res2 && Array.isArray(res2.sections) && res2.sections.length > 0) {
+                homeRes = res2;
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (cancelled) return;
+
+      if (homeRes) {
+        try {
+          localStorage.setItem(CACHE_KEY, JSON.stringify({ data: homeRes, timestamp: Date.now() }));
+        } catch (_) {}
+        setData(homeRes);
+        setError(null);
+      } else {
+        if (!data || !Array.isArray(data.sections) || data.sections.length === 0) {
+          setError('Failed to load home content');
+        }
+      }
+      setLoading(false);
+    };
+
+    fetchHomeFeed();
     return () => { cancelled = true; };
   }, []);
 

@@ -2024,12 +2024,16 @@ const CACHE_TTL_RESOURCES = 24 * 60 * 60 * 1000; // 24 hours
 async function handleHome() {
   const cacheKey = 'home';
   const cachedData = await cacheGet(cacheKey);
-  if (cachedData) return cachedData;
+  if (cachedData && Array.isArray(cachedData.sections) && cachedData.sections.length > 0) {
+    return cachedData;
+  }
   const data = await h5Get(H5_HOME_PATH, { host: 'movie' + 'box.ph' });
   const ops = data.operatingList ?? [];
   const sections = ops.map(processOperatingItem).filter(Boolean);
   const result = { total_sections: sections.length, sections };
-  await cacheSet(cacheKey, result, CACHE_TTL_HOME);
+  if (sections.length > 0) {
+    await cacheSet(cacheKey, result, CACHE_TTL_HOME);
+  }
   return result;
 }
 
@@ -2053,7 +2057,9 @@ async function handleTabContent(tabId = '0') {
   const resolved = TAB_ID_MAP[String(tabId).toLowerCase()] ?? Number(tabId) ?? 0;
   const cacheKey = `tab:${resolved}`;
   const cachedData = await cacheGet(cacheKey);
-  if (cachedData) return cachedData;
+  if (cachedData && Array.isArray(cachedData.sections) && cachedData.sections.length > 0) {
+    return cachedData;
+  }
 
   // tab-operating requires Android mobile client headers
   const qs = new URLSearchParams({ page: 1, tabId: resolved }).toString();
