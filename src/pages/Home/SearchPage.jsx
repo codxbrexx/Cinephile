@@ -179,11 +179,12 @@ export default function SearchPage() {
 
         if (!active) return;
 
-        // Map backend search fields to Cinephile Card shape, filtering to only playable content and excluding Marathi/World Cup
+        // Map backend search fields to Cinephile Card shape, filtering to only valid content and excluding Marathi/World Cup
         const normalized = items
           .filter(item => {
-            if (!item.hasResource && !item.directUrl && !item.resourceId) return false;
-            const nameLower = (item.title ?? '').toLowerCase();
+            if (!item.title && !item.name) return false;
+            if (!item.slug && !item.subjectId) return false;
+            const nameLower = (item.title ?? item.name ?? '').toLowerCase();
             const isMarathi = nameLower.includes('marathi');
             const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
             const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
@@ -191,12 +192,12 @@ export default function SearchPage() {
           })
           .map(item => ({
             subjectId: item.subjectId,
-            name: item.title,
-            poster_url: item.cover,
-            imdb: item.imdb,
-            year: item.year,
+            name: item.title || item.name,
+            poster_url: typeof item.cover === 'string' ? item.cover : (item.cover?.url || item.poster_url || ''),
+            imdb: item.imdb || item.imdbRatingValue || null,
+            year: item.year || (item.releaseDate ? String(item.releaseDate).slice(0, 4) : null),
             subjectType: item.subjectType,
-            slug: item.slug || makeSlug(item.title)
+            slug: item.slug || item.detailPath || makeSlug(item.title || item.name || '')
           }));
 
         // Sort results by relevance score, year, and rating

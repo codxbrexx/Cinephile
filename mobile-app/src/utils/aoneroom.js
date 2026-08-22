@@ -244,13 +244,13 @@ export async function fetchSearch(q) {
     const data = await backendRequest('search', { q, type: 'all' });
     const results = (data || []).map(item => ({
       subjectId: item.subjectId,
-      title: item.title,
-      poster_url: item.cover,
-      slug: item.slug,
-      detailPath: item.slug,
+      title: item.title || item.name,
+      poster_url: (typeof item.cover === 'string' ? item.cover : item.cover?.url) || item.poster_url || item.cover_url || '',
+      slug: item.slug || item.detailPath,
+      detailPath: item.slug || item.detailPath,
       subjectType: item.subjectType,
-      year: item.year,
-      score: item.score || item.rating || null,
+      year: item.year || (item.releaseDate ? String(item.releaseDate).slice(0, 4) : null),
+      score: item.score || item.rating || item.imdb || null,
     }));
 
     cacheSet(cacheKey, results, CACHE_TTL_SEARCH);
