@@ -171,7 +171,27 @@ export default function SearchPage() {
 
     const runSearch = async () => {
       try {
-        const rawItems = await fetchFromMB(mediaType, q);
+        let rawItems = [];
+
+        if (mediaType === 'all') {
+          // Fetch both movie and tv in parallel for comprehensive results including Hindi dubs
+          const [movieItems, tvItems] = await Promise.all([
+            fetchFromMB('movie', q).catch(() => []),
+            fetchFromMB('tv', q).catch(() => []),
+          ]);
+          // Merge and deduplicate by subjectId
+          const seen = new Set();
+          for (const item of [...movieItems, ...tvItems]) {
+            const key = item.subjectId || `${item.title}-${item.year}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              rawItems.push(item);
+            }
+          }
+        } else {
+          rawItems = await fetchFromMB(mediaType, q);
+        }
+
         const items = rawItems.map(item => ({
           ...item,
           subjectType: item.subjectType || (mediaType === 'tv' ? 2 : 1)
@@ -179,7 +199,10 @@ export default function SearchPage() {
 
         if (!active) return;
 
-        // Map backend search fields to Cinephile Card shape, filtering to only valid content and excluding Marathi/World Cup
+        // Adult/garbage content keywords to filter out
+        const BLOCKED_KEYWORDS = ['sex', 'xxx', 'porn', 'nude', 'naked', 'adult', 'erotic', 'hot scene', 'xvideo', 'xnxx', 'bf video'];
+
+        // Map backend search fields to Cinephile Card shape, filtering to only valid content
         const normalized = items
           .filter(item => {
             if (!item.title && !item.name) return false;
@@ -188,7 +211,8 @@ export default function SearchPage() {
             const isMarathi = nameLower.includes('marathi');
             const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
             const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
-            return !isMarathi && !isDeoolBand && !isWorldCup;
+            const isGarbage = BLOCKED_KEYWORDS.some(kw => nameLower.includes(kw));
+            return !isMarathi && !isDeoolBand && !isWorldCup && !isGarbage;
           })
           .map(item => ({
             subjectId: item.subjectId,
@@ -204,7 +228,8 @@ export default function SearchPage() {
         const sorted = normalized.map(item => {
           const score = getRelevanceScore(item.name, q);
           return { ...item, score };
-        }).sort((a, b) => {
+        }).filter(item => item.score > 0) // Only show actually relevant results
+          .sort((a, b) => {
           if (b.score !== a.score) {
             return b.score - a.score;
           }
