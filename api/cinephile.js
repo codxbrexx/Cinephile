@@ -178,12 +178,27 @@ const CF_PROXIES = process.env.CF_PROXIES
   ? process.env.CF_PROXIES.split(',').map(p => p.trim()).filter(Boolean)
   : (process.env.CF_PROXY ? [process.env.CF_PROXY.trim()] : []);
 
+const deadProxies = new Map();
+
+function markProxyDead(proxy) {
+  if (!proxy) return;
+  console.warn(`[Cinephile Backend] Marking proxy dead for 10m: ${proxy}`);
+  deadProxies.set(proxy, Date.now() + 10 * 60 * 1000);
+}
+
 let currentProxyIndex = CF_PROXIES.length > 0 ? Math.floor(Math.random() * CF_PROXIES.length) : 0;
 function getNextProxy() {
   if (CF_PROXIES.length === 0) return null;
-  const proxy = CF_PROXIES[currentProxyIndex];
-  currentProxyIndex = (currentProxyIndex + 1) % CF_PROXIES.length;
-  return proxy;
+  const now = Date.now();
+  for (let i = 0; i < CF_PROXIES.length; i++) {
+    const proxy = CF_PROXIES[currentProxyIndex];
+    currentProxyIndex = (currentProxyIndex + 1) % CF_PROXIES.length;
+    const deadUntil = deadProxies.get(proxy);
+    if (!deadUntil || now > deadUntil) {
+      return proxy;
+    }
+  }
+  return null;
 }
 
 const PROXY_URL = process.env.PROXY_URL;
@@ -892,6 +907,7 @@ async function h5Fetch(path, options = {}) {
         clearTimeout(timeoutId);
       } catch (err) {
         clearTimeout(timeoutId);
+        markProxyDead(activeProxy);
         console.warn(`[h5Fetch] Proxy ${activeProxy} failed: ${err.message}. Retrying...`);
         continue;
       }
@@ -902,6 +918,7 @@ async function h5Fetch(path, options = {}) {
       if (res && res.ok && res.status !== 406 && res.status !== 429) {
         return res;
       }
+      markProxyDead(activeProxy);
       if (res && res.status === 429 && token) {
         reportTokenFailure(token);
       }
@@ -1221,10 +1238,35 @@ async function h5Search(q, page, perPage, subjectType) {
       method: 'POST',
       json: { keyword: q, page, perPage, subjectType }
     });
-    return data?.items ?? [];
+    if (data?.items && Array.isArray(data.items) && data.items.length > 0) {
+      return data.items;
+    }
   } catch (err) {
-    console.error('[Cinephile API] Mobile API search failed:', err.message);
-    throw err;
+    console.warn('[Cinephile API] Mobile API search failed/blocked:', err.message);
+  }
+
+  // Fast Fallback: Use H5 search suggest if mobile search is blocked or empty
+  try {
+    const suggestData = await h5Post(H5_SUGGEST_PATH, { keyword: q, perPage: 20 });
+    const rawSuggest = suggestData?.items ?? [];
+    const items = rawSuggest.map(i => {
+      const titleStr = i.word || i.subject?.title || q;
+      const slugVal = i.subject?.detailPath || (titleStr ? titleStr.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : null);
+      return {
+        subjectId: i.subject?.subjectId || i.subjectId || String(Math.abs(cleanTitle(titleStr).split('').reduce((acc, char) => (acc << 5) - acc + char.charCodeAt(0), 0))),
+        title: titleStr,
+        detailPath: slugVal,
+        releaseDate: i.subject?.releaseDate || null,
+        cover: i.subject?.cover?.url || i.subject?.cover || null,
+        imdbRatingValue: i.subject?.imdbRatingValue || null,
+        hasResource: true,
+        subjectType: subjectType || 1,
+      };
+    });
+    return items;
+  } catch (fallbackErr) {
+    console.error('[Cinephile API] Fallback suggest search failed:', fallbackErr.message);
+    return [];
   }
 }
 
