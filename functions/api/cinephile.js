@@ -167,32 +167,30 @@ export async function onRequest(context) {
     const q = url.searchParams.get("q") || url.searchParams.get("keyword") || "";
     if ((action === "search" || action === "suggest") && q) {
       try {
-        const h5Res = await fetch("https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/search-suggest", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-          },
-          body: JSON.stringify({ keyword: q, perPage: 20 }),
-          signal: AbortSignal.timeout(4000),
-        });
+        const tmdbRes = await fetch(
+          `https://api.themoviedb.org/3/search/multi?api_key=456824d3007e6cafa81f1eeabd3e6e93&query=${encodeURIComponent(q)}`,
+          { signal: AbortSignal.timeout(3500) }
+        );
 
-        if (h5Res.ok) {
-          const h5Json = await h5Res.json();
-          const items = (h5Json?.data?.items ?? []).map((i) => {
-            const titleStr = i.word || i.subject?.title || q;
-            const slugVal = i.subject?.detailPath || (titleStr ? titleStr.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : null);
-            return {
-              subjectId: i.subject?.subjectId || i.subjectId || String(Math.abs(titleStr.split('').reduce((acc, char) => (acc << 5) - acc + char.charCodeAt(0), 0))),
-              title: titleStr,
-              slug: slugVal,
-              year: i.subject?.releaseDate ? String(i.subject.releaseDate).slice(0, 4) : null,
-              cover: i.subject?.cover?.url || i.subject?.cover || null,
-              imdb: i.subject?.imdbRatingValue || null,
-              hasResource: true,
-              subjectType: 1,
-            };
-          });
+        if (tmdbRes.ok) {
+          const tmdbJson = await tmdbRes.json();
+          const rawResults = tmdbJson.results || [];
+          const items = rawResults
+            .filter((r) => r.media_type === 'movie' || r.media_type === 'tv')
+            .map((r) => {
+              const name = r.title || r.name || q;
+              const slugStr = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+              return {
+                subjectId: String(r.id),
+                title: name,
+                slug: `${slugStr}-${r.id}`,
+                year: (r.release_date || r.first_air_date || '').slice(0, 4) || null,
+                cover: r.poster_path ? `https://image.tmdb.org/t/p/w500${r.poster_path}` : null,
+                imdb: r.vote_average ? r.vote_average.toFixed(1) : '7.0',
+                hasResource: true,
+                subjectType: r.media_type === 'tv' ? 2 : 1,
+              };
+            });
 
           return new Response(
             JSON.stringify({ ok: true, data: items }),
@@ -200,7 +198,7 @@ export async function onRequest(context) {
           );
         }
       } catch (fallbackErr) {
-        console.error("[CF Edge Search Fallback Error]:", fallbackErr.message);
+        console.error("[CF Edge TMDB Search Fallback Error]:", fallbackErr.message);
       }
     }
 
