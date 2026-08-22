@@ -56,45 +56,8 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
     ? `https://netnaija.film/videoPlayPage/${slug}?type=/tv/detail&detailSe=${season}&detailEp=${episode}&lang=en`
     : `https://netnaija.film/videoPlayPage/${slug}?type=/movie/detail&lang=en`;
 
-  const [status, setStatus] = useState('checking'); // 'checking' | 'ready' | 'failed'
   const [containerWidth, setContainerWidth] = useState(1152);
   const containerRef = useRef(null);
-
-  useEffect(() => {
-    let active = true;
-    setStatus('checking');
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => {
-      controller.abort();
-    }, 4500); // 4.5 seconds timeout
-
-    // Ping the domain to see if it is reachable.
-    // Note: mode:'no-cors' always gives an opaque success response even for blocked domains,
-    // so we just use it to check network reachability (abort = genuinely unreachable).
-    fetch('https://netnaija.film/favicon.ico', {
-      mode: 'no-cors',
-      signal: controller.signal
-    })
-      .then(() => {
-        if (active) setStatus('ready');
-      })
-      .catch((err) => {
-        if (active) {
-          console.warn('Embed connection check failed:', err);
-          setStatus('failed');
-        }
-      })
-      .finally(() => {
-        clearTimeout(timeoutId);
-      });
-
-    return () => {
-      active = false;
-      controller.abort();
-      clearTimeout(timeoutId);
-    };
-  }, [iframeSrc]);
 
   // Track parent width for proportional scaling
   useEffect(() => {
@@ -153,86 +116,65 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
     };
   }, []);
 
-  // Proportional responsive math based on desktop configuration (1600x1876 native iframe dimensions)
-  const activeWidth = isFs ? windowWidth : containerWidth;
-  const activeHeight = isFs ? window.innerHeight : (activeWidth / 2.318);
+  const isMobileLayout = containerWidth < 768 || isMobileOrTablet;
 
-  const scale = (1.04 * activeWidth) / 1600;
-  const leftOffset = -0.02 * activeWidth;
+  // Proportional responsive math based on desktop vs mobile configuration
+  const activeWidth = isFs ? windowWidth : containerWidth;
+  const activeHeight = isFs ? window.innerHeight : (isMobileLayout ? activeWidth * 0.5625 : activeWidth / 2.318);
+
+  const scale = isMobileLayout
+    ? 1
+    : (1.04 * activeWidth) / 1600;
+
+  const leftOffset = isMobileLayout ? 0 : -0.02 * activeWidth;
   
-  // Center vertically when in fullscreen mode, otherwise use baseline offset
   const topOffset = isFs
     ? (activeHeight / 2 - 525.5 * scale)
-    : -145 * (activeWidth / 1152);
+    : isMobileLayout
+      ? 0
+      : -145 * (activeWidth / 1152);
 
   const clipTop = isFs ? Math.round(Math.max(0, (activeHeight - activeWidth / 2.318) / 2)) : 0;
   const clipBottom = isFs ? Math.round(Math.max(0, ((activeHeight - activeWidth / 2.318) / 2) - 12)) : 0;
 
+  const clipPathStyle = isFs
+    ? `inset(${clipTop}px 0px ${clipBottom}px 0px)`
+    : isMobileLayout
+      ? 'none'
+      : 'inset(194px 32px 1019px 32px)';
+
   return (
     <div
       ref={containerRef}
-      className="relative w-full aspect-[16/6.90] md:aspect-[16/6.94] overflow-hidden bg-black z-10 rounded-sm md:rounded-md ring-1 ring-white/10 shadow-2xl"
+      className={`relative w-full ${isMobileLayout ? 'aspect-video' : 'aspect-[16/6.90] md:aspect-[16/6.94]'} overflow-hidden bg-black z-10 rounded-xl ring-1 ring-white/10 shadow-2xl`}
     >
       {/* Cinematic Theater Ambient Backlight Glow */}
       <div className="absolute -inset-10 bg-gradient-to-tr from-red-600/20 via-purple-600/10 to-transparent filter blur-3xl opacity-50 pointer-events-none -z-10 animate-pulse duration-[4000ms]" />
 
-      {status === 'checking' && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#070b14]/90 backdrop-blur-sm z-20 text-white gap-4">
-          <FaSpinner className="animate-spin text-red-600 text-3xl md:text-4xl" />
-          <p className="text-gray-400 text-xs md:text-sm font-medium animate-pulse">Establishing secure connection to streaming server...</p>
-        </div>
-      )}
-
-      {status === 'failed' && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#070b14]/95 backdrop-blur-md z-20 text-white p-2 sm:p-4 md:p-6 text-center select-none overflow-y-auto">
-          <div className="flex flex-col gap-1.5 sm:gap-2 text-left w-fit max-w-xs sm:max-w-sm md:max-w-md text-[9px] sm:text-[11px] md:text-sm text-gray-300 font-sans">
-            <div className="flex items-start gap-1.5">
-              <span className="flex items-center justify-center w-3 h-3 sm:w-4 sm:h-4 rounded-full bg-red-600/20 text-red-400 text-[7px] sm:text-[9px] font-bold mt-0.5 shrink-0">1</span>
-              <span>Go to browser <strong>Settings</strong></span>
-            </div>
-            <div className="flex items-start gap-1.5">
-              <span className="flex items-center justify-center w-3 h-3 sm:w-4 sm:h-4 rounded-full bg-red-600/20 text-red-400 text-[7px] sm:text-[9px] font-bold mt-0.5 shrink-0">2</span>
-              <span>Go to <strong>Privacy and security</strong> → <strong>Security</strong></span>
-            </div>
-            <div className="flex items-start gap-1.5">
-              <span className="flex items-center justify-center w-3 h-3 sm:w-4 sm:h-4 rounded-full bg-red-600/20 text-red-400 text-[7px] sm:text-[9px] font-bold mt-0.5 shrink-0">3</span>
-              <span>Enable <strong>Use secure DNS</strong> → <strong>Select DNS provider</strong></span>
-            </div>
-            <div className="flex items-start gap-1.5">
-              <span className="flex items-center justify-center w-3 h-3 sm:w-4 sm:h-4 rounded-full bg-red-600/20 text-red-400 text-[7px] sm:text-[9px] font-bold mt-0.5 shrink-0">4</span>
-              <span>Choose <strong>Google (Public DNS)</strong> or <strong>Cloudflare</strong></span>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {status === 'ready' && (
-        <div className="absolute inset-0 overflow-hidden">
-          <iframe
-            src={iframeSrc}
-            referrerPolicy="no-referrer"
-            style={{
-              width: '1600px',
-              height: '1876px',
-              transform: `scale(${scale})`,
-              transformOrigin: 'top left',
-              left: `${leftOffset}px`,
-              top: `${topOffset}px`,
-              '--iframe-scale': scale,
-              '--iframe-left': `${leftOffset}px`,
-              '--iframe-top': `${topOffset}px`,
-              '--clip-top': `${clipTop}px`,
-              '--clip-bottom': `${clipBottom}px`,
-              clipPath: isFs ? `inset(${clipTop}px 0px ${clipBottom}px 0px)` : 'inset(194px 32px 1019px 32px)',
-              WebkitClipPath: isFs ? `inset(${clipTop}px 0px ${clipBottom}px 0px)` : 'inset(194px 32px 1019px 32px)',
-            }}
-            className="absolute border-none z-10"
-            scrolling="no"
-            allowFullScreen={isMobileOrTablet}
-            allow={isMobileOrTablet ? "autoplay; encrypted-media; fullscreen" : "autoplay; encrypted-media"}
-          />
-        </div>
-      )}
+      <div className="absolute inset-0 overflow-hidden">
+        <iframe
+          src={iframeSrc}
+          referrerPolicy="no-referrer"
+          style={isMobileLayout ? {
+            width: '100%',
+            height: '100%',
+            border: 'none',
+          } : {
+            width: '1600px',
+            height: '1876px',
+            transform: `scale(${scale})`,
+            transformOrigin: 'top left',
+            left: `${leftOffset}px`,
+            top: `${topOffset}px`,
+            clipPath: clipPathStyle,
+            WebkitClipPath: clipPathStyle,
+          }}
+          className="absolute inset-0 w-full h-full border-none z-10"
+          scrolling={isMobileLayout ? "yes" : "no"}
+          allowFullScreen={true}
+          allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+        />
+      </div>
     </div>
   );
 }
