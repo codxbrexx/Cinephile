@@ -1,4 +1,5 @@
 import React, { useRef } from 'react';
+import { BiChevronLeft, BiChevronRight } from 'react-icons/bi';
 import CinephileCard from './CinephileCard';
 
 /**
@@ -7,11 +8,16 @@ import CinephileCard from './CinephileCard';
 export default function CinephileSectionRow({ section, movies = [], onMovieClick, icon, isLazy }) {
   const scrollRef = useRef(null);
 
+  const scroll = (dir) => {
+    if (!scrollRef.current) return;
+    scrollRef.current.scrollBy({ left: dir * 480, behavior: 'smooth' });
+  };
+
   if (!movies.length) return null;
 
   return (
     <section
-      className="relative w-full"
+      className="relative w-full group/row"
       style={isLazy ? {
         contentVisibility: 'auto',
         containIntrinsicSize: 'auto 290px'
@@ -47,6 +53,23 @@ export default function CinephileSectionRow({ section, movies = [], onMovieClick
           </h2>
         </div>
 
+        {/* Scroll Nav buttons */}
+        <div className="flex items-center gap-1 opacity-60 group-hover/row:opacity-100 transition-opacity duration-200">
+          <button
+            onClick={() => scroll(-1)}
+            aria-label="Scroll Left"
+            className="w-7 h-7 md:w-8 md:h-8 rounded-full bg-white/[0.08] hover:bg-white/20 flex items-center justify-center text-white transition-colors"
+          >
+            <BiChevronLeft className="text-lg md:text-xl" />
+          </button>
+          <button
+            onClick={() => scroll(1)}
+            aria-label="Scroll Right"
+            className="w-7 h-7 md:w-8 md:h-8 rounded-full bg-white/[0.08] hover:bg-white/20 flex items-center justify-center text-white transition-colors"
+          >
+            <BiChevronRight className="text-lg md:text-xl" />
+          </button>
+        </div>
       </div>
 
       {/* Scrollable cards */}

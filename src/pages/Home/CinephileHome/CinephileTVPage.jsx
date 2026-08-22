@@ -39,9 +39,11 @@ export default function CinephileTVPage() {
   }, [data]);
 
   const handleMovieClick = useCallback((movie) => {
-    if (movie.slug) {
+    if (!movie) return;
+    const slug = movie.slug || (movie.name ? movie.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : movie.subjectId);
+    if (slug) {
       const params = movie.subjectId ? `?sid=${movie.subjectId}` : '';
-      navigate(`/watch/${encodeURIComponent(movie.slug)}${params}`, { state: { movie } });
+      navigate(`/watch/${encodeURIComponent(slug)}${params}`, { state: { movie } });
     }
   }, [navigate]);
 
