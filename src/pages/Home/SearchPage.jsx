@@ -72,6 +72,71 @@ const getRelevanceScore = (title, query) => {
 
 // Detect if query includes a language keyword
 const LANG_KEYWORDS = ['hindi', 'tamil', 'telugu', 'bengali', 'malayalam', 'kannada', 'punjabi', 'urdu', 'english'];
+
+// Language tag detection — matches [Hindi], [Tamil] etc. in titles
+const LANG_TAG_MAP = [
+  { keywords: ['hindi', '[hi]', 'hin'], label: 'HIN' },
+  { keywords: ['tamil', '[ta]', 'tam'], label: 'TAM' },
+  { keywords: ['telugu', '[te]', 'tel'], label: 'TEL' },
+  { keywords: ['bengali', 'bangla', '[bn]'], label: 'BEN' },
+  { keywords: ['malayalam', '[ml]', 'mal'], label: 'MAL' },
+  { keywords: ['kannada', '[kn]', 'kan'], label: 'KAN' },
+  { keywords: ['punjabi', '[pa]', 'pan'], label: 'PUN' },
+  { keywords: ['urdu', '[ur]', 'urd'], label: 'URD' },
+];
+
+const detectLangLabel = (title) => {
+  const t = (title || '').toLowerCase();
+  const found = LANG_TAG_MAP.find(l => l.keywords.some(kw => t.includes(kw)));
+  return found ? found.label : null;
+};
+
+// Returns true if a title has a language tag like [Hindi], [Tamil] etc.
+const hasLangTag = (title) => detectLangLabel(title) !== null;
+
+/**
+ * Groups scored results so that language dubs immediately follow their parent movie.
+ * E.g.: [Inception (EN), Inception [Hindi], Inception [Tamil], KGF, KGF [Hindi], ...]
+ */
+const groupResultsByTitle = (results) => {
+  const grouped = [];
+  const dubsOf = new Map(); // baseTitle → [dub items]
+  const mains = []; // non-dubbed items
+
+  for (const item of results) {
+    if (hasLangTag(item.name)) {
+      const base = clean(stripLang(item.name));
+      if (!dubsOf.has(base)) dubsOf.set(base, []);
+      dubsOf.get(base).push(item);
+    } else {
+      mains.push(item);
+    }
+  }
+
+  // For each main item, push it then its dubs immediately after
+  const usedBases = new Set();
+  for (const main of mains) {
+    grouped.push({ ...main, isMain: true });
+    const base = clean(stripLang(main.name));
+    if (dubsOf.has(base) && !usedBases.has(base)) {
+      usedBases.add(base);
+      for (const dub of dubsOf.get(base)) {
+        grouped.push({ ...dub, isMain: false, langLabel: detectLangLabel(dub.name) });
+      }
+    }
+  }
+
+  // Append any remaining dubs that had no matching main (standalone dub entries)
+  for (const [base, dubs] of dubsOf.entries()) {
+    if (!usedBases.has(base)) {
+      for (const dub of dubs) {
+        grouped.push({ ...dub, isMain: false, langLabel: detectLangLabel(dub.name) });
+      }
+    }
+  }
+
+  return grouped;
+};
 const extractLangFromQuery = (q) => {
   const lower = q.toLowerCase();
   return LANG_KEYWORDS.find(lang => lower.includes(lang)) || null;
@@ -303,6 +368,9 @@ export default function SearchPage() {
 
   const isSearching = debouncedQuery.trim().length > 0;
 
+  // Group results: English original followed by its Hindi/dub variants
+  const groupedResults = useMemo(() => groupResultsByTitle(results), [results]);
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
@@ -434,15 +502,21 @@ export default function SearchPage() {
                 <p className="text-gray-500 text-sm mt-8">No movies or TV shows found matching "{debouncedQuery}".</p>
               ) : (
                 <div className={GRID_CLASSES}>
-                  {results.map((movie, index) => (
+                  {groupedResults.map((movie, index) => (
                     <div
-                      key={movie.subjectId || index}
-                      className="animate-fadeInUp"
+                      key={`${movie.subjectId || movie.slug || index}-${index}`}
+                      className="animate-fadeInUp relative"
                       style={{
-                        animationDelay: `${Math.min(index, 14) * 40}ms`,
+                        animationDelay: `${Math.min(index, 14) * 30}ms`,
                         animationFillMode: 'both',
                       }}
                     >
+                      {/* Language pill badge on dubbed cards */}
+                      {!movie.isMain && movie.langLabel && (
+                        <div className="absolute top-2 left-2 z-10 bg-orange-500 text-white text-[9px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded-sm shadow">
+                          {movie.langLabel}
+                        </div>
+                      )}
                       <CinephileCard movie={movie} onClick={() => handleMovieClick(movie)} />
                     </div>
                   ))}
