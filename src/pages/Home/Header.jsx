@@ -173,15 +173,15 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
 
       {/* Right side: Search Input & Profile/Sign In */}
       <div className="flex items-center gap-3 sm:gap-4">
-        {/* Search Bar Input (Desktop only) */}
-        <div className="relative hidden md:block">
+        {/* Search Bar Input (Desktop & Mobile on /search) */}
+        <div className={`relative ${location.pathname === '/search' ? 'flex flex-1 max-w-[170px] sm:max-w-xs' : 'hidden md:block'}`}>
           <BiSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-base pointer-events-none" />
           <input
             type="text"
             value={searchValue}
             onChange={handleSearchChange}
-            placeholder="Search movies, TV shows, actors..."
-            className="w-56 lg:w-64 bg-white/[0.05] border border-white/10 hover:border-white/15 focus:border-red-500/50 text-white pl-9 pr-8 py-1.5 rounded-full text-xs placeholder-gray-500 transition-all duration-300 focus:outline-none focus:ring-1 focus:ring-red-500/30"
+            placeholder="Search movies, TV shows..."
+            className="w-full bg-white/[0.05] border border-white/10 hover:border-white/15 focus:border-red-500/50 text-white pl-9 pr-8 py-1.5 rounded-full text-xs placeholder-gray-500 transition-all duration-300 focus:outline-none focus:ring-1 focus:ring-red-500/30"
           />
           {searchValue && (
             <button
@@ -194,14 +194,16 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
           )}
         </div>
 
-        {/* Mobile Search Icon */}
-        <button
-          onClick={() => onNavigate('search')}
-          className="md:hidden text-gray-400 hover:text-white p-2 rounded-xl transition-colors focus:outline-none"
-          aria-label="Search"
-        >
-          <BiSearch className="text-xl" />
-        </button>
+        {/* Mobile Search Icon (only when not on /search) */}
+        {location.pathname !== '/search' && (
+          <button
+            onClick={() => onNavigate('search')}
+            className="md:hidden text-gray-400 hover:text-white p-2 rounded-xl transition-colors focus:outline-none"
+            aria-label="Search"
+          >
+            <BiSearch className="text-xl" />
+          </button>
+        )}
 
         {/* YouTube Subscribe Icon Button */}
         <a

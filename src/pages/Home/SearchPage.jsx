@@ -254,7 +254,7 @@ const normalizeItem = (item, defaultSubjectType = 1) => ({
   poster_url: typeof item.cover === 'string' ? item.cover : (item.cover?.url || item.poster_url || item.poster || ''),
   imdb: item.imdb || item.imdbRatingValue || item.vote_average || null,
   year: item.year || (item.releaseDate ? String(item.releaseDate).slice(0, 4) : null) || (item.release_date ? item.release_date.slice(0, 4) : null) || (item.first_air_date ? item.first_air_date.slice(0, 4) : null),
-  subjectType: item.subjectType || defaultSubjectType,
+  subjectType: defaultSubjectType, // 1 = Movie, 2 = TV Series
   slug: item.slug || item.detailPath || makeSlug(item.title || item.name || ''),
   source: item.source || 'aoneroom',
 });
@@ -395,11 +395,13 @@ export default function SearchPage() {
     return () => { active = false; };
   }, [debouncedQuery, mediaType]);
 
-  // Focus input on mount (only on desktop screen width)
+  // Focus input on mount (both mobile & desktop)
   useEffect(() => {
-    if (window.matchMedia('(min-width: 768px)').matches) {
+    // Slight timeout ensures smooth transition before keyboard pops up on mobile
+    const timer = setTimeout(() => {
       inputRef.current?.focus();
-    }
+    }, 50);
+    return () => clearTimeout(timer);
   }, []);
 
   const handleMovieClick = useCallback((movie) => {
