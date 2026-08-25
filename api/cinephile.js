@@ -3683,6 +3683,7 @@ export default async function handler(req, res) {
     return r.socket?.remoteAddress || r.connection?.remoteAddress || 'unknown';
   };
   const ip = getClientIp(req);
+  globalThis.currentClientIp = ip;
   if (isRateLimited(ip)) {
     console.warn(`[Security] Rate limit exceeded for IP: ${ip}`);
     return res.status(429).json({ error: 'Too many requests. Please try again later.' });

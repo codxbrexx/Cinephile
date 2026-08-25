@@ -42,7 +42,7 @@ async function loadHandler() {
 
 const PORT = process.env.PORT || 3000;
 
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
 
   if (!url.pathname.startsWith('/api/')) {
@@ -193,6 +193,31 @@ createServer(async (req, res) => {
     res.writeHead(500, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: false, error: e.message }));
   }
-}).listen(PORT, '0.0.0.0', () => {
+});
+
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    console.warn(`[dev-api-server] Port ${PORT} is in use by an old process. Clearing port...`);
+    try {
+      import('child_process').then(({ execSync }) => {
+        try { execSync(`fuser -k ${PORT}/tcp || true`); } catch (_) {}
+        setTimeout(() => {
+          server.listen(PORT, '0.0.0.0', () => {
+            console.log(`🎬 Cinephile dev API server running on port ${PORT}`);
+          });
+        }, 500);
+      });
+    } catch (_) {
+      process.exit(1);
+    }
+  } else {
+    console.error('Server error:', err);
+  }
+});
+
+server.listen(PORT, '0.0.0.0', () => {
   console.log(`🎬 Cinephile dev API server running on port ${PORT}`);
 });
+
+process.on('SIGINT', () => process.exit(0));
+process.on('SIGTERM', () => process.exit(0));

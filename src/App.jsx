@@ -25,7 +25,7 @@ const DMCAPolicy = lazy(() => import('./pages/Home/DMCAPolicy'));
 import DomainAlertModal from './components/DomainAlertModal';
 
 function App() {
-  useSecurityHardening();
+  // useSecurityHardening();
   return (
     <Router>
       {/* <DomainAlertModal /> */}

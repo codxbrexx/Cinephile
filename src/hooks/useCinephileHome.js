@@ -58,7 +58,7 @@ export function useCinephileHome() {
 
       // Primary: try action=home
       try {
-        const r = await fetch(`${base}?action=home`);
+        const r = await fetch(`${base}?action=home`, { cache: 'no-store' });
         if (r.ok) {
           const json = await r.json();
           if (json && json.ok !== false) {

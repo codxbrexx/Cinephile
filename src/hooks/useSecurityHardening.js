@@ -159,7 +159,14 @@ export function useSecurityHardening() {
       );
     };
 
-    const isLocal = import.meta.env.DEV || isLocalHost(window.location.hostname);
+    const isLocal = (
+      import.meta.env.DEV ||
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1' ||
+      window.location.hostname === '::1' ||
+      window.location.hostname.endsWith('.local') ||
+      isLocalHost(window.location.hostname)
+    );
 
     const detectDevTools = () => {
       if (isLocal) return;

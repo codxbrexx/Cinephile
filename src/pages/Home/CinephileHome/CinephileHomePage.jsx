@@ -140,18 +140,21 @@ export default function CinephileHomePage() {
     );
   }
 
-  if (error) {
+  if (error || (!loading && contentSections.length === 0 && bannerMovies.length === 0)) {
     return (
       <div className="min-h-screen bg-[#070b14] flex items-center justify-center">
         <div className="text-center space-y-3">
           <p className="text-2xl">😞</p>
           <p className="text-white font-semibold">Failed to load content</p>
-          <p className="text-gray-500 text-sm">{error}</p>
+          <p className="text-gray-500 text-sm">{error || 'No content sections available'}</p>
           <button
-            onClick={() => window.location.reload()}
-            className="mt-2 px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition-colors"
+            onClick={() => {
+              try { localStorage.removeItem('cinephile_cache_home'); } catch (_) {}
+              window.location.reload();
+            }}
+            className="mt-2 px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition-colors cursor-pointer"
           >
-            Retry
+            Clear Cache &amp; Retry
           </button>
         </div>
       </div>
