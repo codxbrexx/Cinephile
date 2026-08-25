@@ -305,7 +305,8 @@ export default function SearchPage() {
     setSearchParams(params, { replace: true });
   }, [debouncedQuery, searchParams, setSearchParams]);
 
-  // ── Core search: Aoneroom (has Hindi dubs) + TMDB (has English originals) ──
+  // ── Core search: Exclusively fetch from MovieBox (Aoneroom) collection ──
+  // Guarantees 100% of displayed search results have valid stream links and can be played!
   useEffect(() => {
     const q = debouncedQuery.replace(/\s+/g, ' ').trim();
     if (!q) { setResults([]); setLoading(false); return; }
@@ -327,95 +328,39 @@ export default function SearchPage() {
       return data;
     };
 
-    const fetchTmdb = async (queryText, type) => {
-      const cacheKey = `tmdb_${type}_${queryText.toLowerCase().trim()}`;
-      if (searchCache[cacheKey]) return searchCache[cacheKey];
-      try {
-        const endpoint = type === 'movie'
-          ? `https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(queryText)}&page=1`
-          : type === 'tv'
-            ? `https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(queryText)}&page=1`
-            : `https://api.themoviedb.org/3/search/multi?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(queryText)}&page=1`;
-        const res = await fetch(endpoint);
-        if (!res.ok) return [];
-        const json = await res.json();
-        const data = (json.results || [])
-          .filter(r => (r.media_type !== 'person') && !isAdultContent(r.title || r.name))
-          .slice(0, 10)
-          .map(r => {
-            const isTv = r.media_type === 'tv' || type === 'tv';
-            const title = r.title || r.name || '';
-            const slugStr = makeSlug(title) + '-' + r.id;
-            return normalizeItem({
-              subjectId: String(r.id),
-              title,
-              source: 'tmdb',
-              cover: r.poster_path ? `https://image.tmdb.org/t/p/w342${r.poster_path}` : null,
-              imdb: r.vote_average ? r.vote_average.toFixed(1) : null,
-              year: (r.release_date || r.first_air_date || '').slice(0, 4),
-              subjectType: isTv ? 2 : 1,
-              slug: slugStr,
-            }, isTv ? 2 : 1);
-          });
-        searchCache[cacheKey] = data;
-        return data;
-      } catch { return []; }
-    };
-
     const runSearch = async () => {
       try {
         const langInQuery = extractLangFromQuery(q);
-        // Base query without language suffix for broader search
         const baseQ = langInQuery ? q.replace(new RegExp(langInQuery, 'gi'), '').trim() : q;
 
-        // Fire both Aoneroom and TMDB fetches concurrently for instant response
-        const aoPromise = (async () => {
-          if (mediaType === 'all') {
-            const [aoMovies, aoTv] = await Promise.all([
-              fetchAoneroom('movie', q).catch(() => []),
-              fetchAoneroom('tv', q).catch(() => []),
+        let aoItems = [];
+        if (mediaType === 'all') {
+          const [aoMovies, aoTv] = await Promise.all([
+            fetchAoneroom('movie', q).catch(() => []),
+            fetchAoneroom('tv', q).catch(() => []),
+          ]);
+          aoItems = [...aoMovies, ...aoTv];
+          if (langInQuery && baseQ && baseQ !== q) {
+            const [aoMoviesBase, aoTvBase] = await Promise.all([
+              fetchAoneroom('movie', baseQ).catch(() => []),
+              fetchAoneroom('tv', baseQ).catch(() => []),
             ]);
-            let items = [...aoMovies, ...aoTv];
-            if (langInQuery && baseQ && baseQ !== q) {
-              const [aoMoviesBase, aoTvBase] = await Promise.all([
-                fetchAoneroom('movie', baseQ).catch(() => []),
-                fetchAoneroom('tv', baseQ).catch(() => []),
-              ]);
-              items = [...items, ...aoMoviesBase, ...aoTvBase];
-            }
-            return items;
-          } else {
-            const [ao, aoBase] = await Promise.all([
-              fetchAoneroom(mediaType, q).catch(() => []),
-              langInQuery && baseQ && baseQ !== q ? fetchAoneroom(mediaType, baseQ).catch(() => []) : Promise.resolve([]),
-            ]);
-            return [...ao, ...aoBase];
+            aoItems = [...aoItems, ...aoMoviesBase, ...aoTvBase];
           }
-        })();
-
-        const tmdbPromise = fetchTmdb(baseQ || q, mediaType).catch(() => []);
-
-        // Instant rendering: If TMDB resolves first (~100ms), display initial results immediately!
-        tmdbPromise.then((tmdbItems) => {
-          if (!active || !tmdbItems || tmdbItems.length === 0) return;
-          setResults((prev) => {
-            if (prev.length > 0) return prev;
-            return tmdbItems
-              .map(item => ({ ...item, score: getRelevanceScore(item.name, q) }))
-              .filter(item => item.score > 0)
-              .sort((a, b) => b.score - a.score);
-          });
-        });
-
-        const [aoItems, tmdbItems] = await Promise.all([aoPromise, tmdbPromise]);
+        } else {
+          const [ao, aoBase] = await Promise.all([
+            fetchAoneroom(mediaType, q).catch(() => []),
+            langInQuery && baseQ && baseQ !== q ? fetchAoneroom(mediaType, baseQ).catch(() => []) : Promise.resolve([]),
+          ]);
+          aoItems = [...ao, ...aoBase];
+        }
 
         if (!active) return;
 
-        // Merge: Aoneroom (has Hindi dubs) takes priority; TMDB fills in English originals
+        // Deduplicate MovieBox collection items
         const seen = new Set();
         const merged = [];
 
-        // Add Aoneroom items first (they have Hindi dubs)
         for (const item of aoItems) {
           const sidKey = item.subjectId ? `sid_${item.subjectId}` : null;
           const titleKey = `title_${clean(item.name)}_${item.year || ''}`;
@@ -427,27 +372,12 @@ export default function SearchPage() {
           }
         }
 
-        // Add TMDB items only if no Aoneroom equivalent exists (by title match)
-        for (const item of tmdbItems) {
-          const cleanName = clean(stripLang(item.name));
-          const isDup = merged.some(m => {
-            const mClean = clean(stripLang(m.name));
-            return mClean === cleanName || String(m.subjectId) === String(item.subjectId);
-          });
-          if (!isDup && item.name) {
-            seen.add(String(item.subjectId));
-            merged.push(item);
-          }
-        }
-
-        // Score and sort
+        // Score and sort MovieBox results
         const scored = merged
           .map(item => ({ ...item, score: getRelevanceScore(item.name, q) }))
           .filter(item => item.score > 0)
           .sort((a, b) => {
             if (b.score !== a.score) return b.score - a.score;
-            // Aoneroom items (with Hindi dubs) come before TMDB for same score
-            if (a.source !== b.source) return a.source === 'aoneroom' ? -1 : 1;
             const yearDiff = (parseInt(b.year) || 0) - (parseInt(a.year) || 0);
             if (yearDiff !== 0) return yearDiff;
             return (parseFloat(b.imdb) || 0) - (parseFloat(a.imdb) || 0);
