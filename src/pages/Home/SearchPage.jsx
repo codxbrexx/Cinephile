@@ -19,8 +19,13 @@ const makeSlug = (title) => {
 
 const clean = (str) => (str || '').toLowerCase().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
 
-// Strip language tags like [Hindi], [Tamil] from title for comparison
-const stripLang = (str) => (str || '').replace(/\[.*?\]/g, '').replace(/\(.*?\)/g, '').trim();
+// Strip language tags like [Hindi], [Tamil] or standalone words from title for comparison
+const stripLang = (str) => {
+  if (!str) return '';
+  const s = str.replace(/\[.*?\]/g, '').replace(/\(.*?\)/g, '');
+  const stripped = s.replace(/\b(hindi|tamil|telugu|bengali|malayalam|kannada|punjabi|urdu|english|dubbed|dub|dual audio|multi audio)\b/gi, '').replace(/\s+/g, ' ').trim();
+  return stripped || str;
+};
 
 // 18+ / adult / garbage content filter
 const BLOCKED_KEYWORDS = [
@@ -49,30 +54,63 @@ const stripLangFromQuery = (q) => {
   return q.replace(new RegExp(lang, 'gi'), '').replace(/\s+/g, ' ').trim();
 };
 
+// Detect if query includes a language keyword
+const LANG_TAG_MAP = [
+  { keywords: ['hindi', '[hi]', 'hin'], label: 'HIN' },
+  { keywords: ['tamil', '[ta]', 'tam'], label: 'TAM' },
+  { keywords: ['telugu', '[te]', 'tel'], label: 'TEL' },
+  { keywords: ['bengali', 'bangla', '[bn]'], label: 'BEN' },
+  { keywords: ['malayalam', '[ml]', 'mal'], label: 'MAL' },
+  { keywords: ['kannada', '[kn]', 'kan'], label: 'KAN' },
+  { keywords: ['punjabi', '[pa]', 'pan'], label: 'PUN' },
+  { keywords: ['urdu', '[ur]', 'urd'], label: 'URD' },
+];
+
+const detectLangLabel = (title) => {
+  const t = (title || '').toLowerCase();
+  const found = LANG_TAG_MAP.find(l => l.keywords.some(kw => t.includes(kw)));
+  return found ? found.label : null;
+};
+
+// Returns true if a title has a language tag like [Hindi], [Tamil] etc.
+const hasLangTag = (title) => detectLangLabel(title) !== null;
+
 const getRelevanceScore = (title, query) => {
   const t = (title || '').toLowerCase().trim();
   const q = (query || '').toLowerCase().trim();
   if (!q) return 0;
-  if (t === q) return 100;
+  
   const cleanT = clean(t);
   const cleanQ = clean(q);
-  if (cleanT === cleanQ && cleanT) return 95;
+  const strippedT = clean(stripLang(t));
+
+  // If query explicitly matches exact title
+  if (t === q) {
+    if (detectLangLabel(t) === 'HIN' || t.includes('hindi')) return 100;
+    return 98;
+  }
+  
+  if (cleanT === cleanQ && cleanT) {
+    if (detectLangLabel(t) === 'HIN' || t.includes('hindi')) return 99;
+    return 97;
+  }
+
+  // Also score against stripped (no-lang-tag) version of the title (e.g. "Avatar [Hindi]" for query "avatar")
+  if (strippedT === cleanQ && strippedT) {
+    // Priority boost for Hindi version (MovieBox style)
+    if (detectLangLabel(t) === 'HIN' || t.includes('hindi')) return 99;
+    return 95;
+  }
+
   const superCleanT = cleanT.replace(/\s+/g, '');
   const superCleanQ = cleanQ.replace(/\s+/g, '');
   if (superCleanT === superCleanQ && superCleanT) return 94;
   if (t.startsWith(q)) return 90;
   if (cleanT.startsWith(cleanQ) && cleanQ) return 85;
   if (superCleanT.startsWith(superCleanQ) && superCleanQ) return 84;
-  // Also score against stripped (no-lang-tag) version of the title
-  const strippedT = clean(stripLang(t));
-  if (strippedT === cleanQ && strippedT) return 93;
   if (strippedT.startsWith(cleanQ) && cleanQ) return 83;
 
-  // ── LANG-AWARE SCORING: 'Blast Hindi' query should boost 'Blast' AND 'Blast [Hindi]' ──
-  // If query contains a language keyword, extract the base title from the query and
-  // check if this title matches (with or without lang tag). This ensures:
-  //   'Blast Hindi' query → 'Blast [Hindi]' scores 95 (above, via cleanT===cleanQ),
-  //                         'Blast' (English) scores 82 (below) instead of just 11.
+  // ── LANG-AWARE SCORING ──
   const langInQ = extractLangFromQuery(cleanQ);
   if (langInQ) {
     const baseQ = clean(stripLangFromQuery(cleanQ));
@@ -103,36 +141,12 @@ const getRelevanceScore = (title, query) => {
   return 0;
 };
 
-// Detect if query includes a language keyword
-// (LANG_KEYWORDS and extractLangFromQuery are now defined above getRelevanceScore)
-const LANG_TAG_MAP = [
-  { keywords: ['hindi', '[hi]', 'hin'], label: 'HIN' },
-  { keywords: ['tamil', '[ta]', 'tam'], label: 'TAM' },
-  { keywords: ['telugu', '[te]', 'tel'], label: 'TEL' },
-  { keywords: ['bengali', 'bangla', '[bn]'], label: 'BEN' },
-  { keywords: ['malayalam', '[ml]', 'mal'], label: 'MAL' },
-  { keywords: ['kannada', '[kn]', 'kan'], label: 'KAN' },
-  { keywords: ['punjabi', '[pa]', 'pan'], label: 'PUN' },
-  { keywords: ['urdu', '[ur]', 'urd'], label: 'URD' },
-];
-
-const detectLangLabel = (title) => {
-  const t = (title || '').toLowerCase();
-  const found = LANG_TAG_MAP.find(l => l.keywords.some(kw => t.includes(kw)));
-  return found ? found.label : null;
-};
-
-// Returns true if a title has a language tag like [Hindi], [Tamil] etc.
-const hasLangTag = (title) => detectLangLabel(title) !== null;
-
 /**
  * Groups scored results so that language dubs immediately follow their parent movie.
- * When a lang keyword was in the search query (e.g. 'Blast Hindi'), the matching
- * dub version ('Blast [Hindi]') is placed FIRST before the English original.
- * E.g. query='Blast Hindi': [Blast [Hindi], Blast(EN), ...other movies...]
- * E.g. query='Inception':   [Inception(EN), Inception[Hindi], Inception[Tamil], KGF, ...]
+ * MovieBox style: Default preferred language is HIN (Hindi) unless user specified another language in search query (e.g. 'Avatar Tamil').
  */
 const groupResultsByTitle = (results, searchedLang = null) => {
+  const preferredLang = (searchedLang || 'HIN').toUpperCase();
   const grouped = [];
   const dubsOf = new Map(); // baseTitle -> [dub items]
   const mains = []; // non-dubbed items
@@ -159,31 +173,30 @@ const groupResultsByTitle = (results, searchedLang = null) => {
 
     if (!usedDubBases.has(base) && dubs.length > 0) {
       usedDubBases.add(base);
-      if (searchedLang) {
-        const matchingDub = dubs.find(d => detectLangLabel(d.name) === searchedLang.toUpperCase());
-        const otherDubs = dubs.filter(d => detectLangLabel(d.name) !== searchedLang.toUpperCase());
+      
+      const matchingDub = dubs.find(d => detectLangLabel(d.name) === preferredLang);
+      const otherDubs = dubs.filter(d => detectLangLabel(d.name) !== preferredLang);
 
-        if (matchingDub) {
-          const dubKey = matchingDub.subjectId ? `sid_${matchingDub.subjectId}` : `name_${clean(matchingDub.name)}_${matchingDub.year || ''}`;
-          if (!pushedKeys.has(dubKey)) {
-            pushedKeys.add(dubKey);
-            grouped.push({ ...matchingDub, isMain: false, langLabel: detectLangLabel(matchingDub.name) });
-          }
-          pushedKeys.add(mainKey);
-          grouped.push({ ...main, isMain: true });
-
-          for (const dub of otherDubs) {
-            const dKey = dub.subjectId ? `sid_${dub.subjectId}` : `name_${clean(dub.name)}_${dub.year || ''}`;
-            if (!pushedKeys.has(dKey)) {
-              pushedKeys.add(dKey);
-              grouped.push({ ...dub, isMain: false, langLabel: detectLangLabel(dub.name) });
-            }
-          }
-          continue;
+      if (matchingDub) {
+        const dubKey = matchingDub.subjectId ? `sid_${matchingDub.subjectId}` : `name_${clean(matchingDub.name)}_${matchingDub.year || ''}`;
+        if (!pushedKeys.has(dubKey)) {
+          pushedKeys.add(dubKey);
+          grouped.push({ ...matchingDub, isMain: false, langLabel: detectLangLabel(matchingDub.name) });
         }
+        pushedKeys.add(mainKey);
+        grouped.push({ ...main, isMain: true });
+
+        for (const dub of otherDubs) {
+          const dKey = dub.subjectId ? `sid_${dub.subjectId}` : `name_${clean(dub.name)}_${dub.year || ''}`;
+          if (!pushedKeys.has(dKey)) {
+            pushedKeys.add(dKey);
+            grouped.push({ ...dub, isMain: false, langLabel: detectLangLabel(dub.name) });
+          }
+        }
+        continue;
       }
 
-      // Default: main first, then dubs
+      // Default if no preferred dub match: main first, then dubs
       pushedKeys.add(mainKey);
       grouped.push({ ...main, isMain: true });
       for (const dub of dubs) {
@@ -202,11 +215,30 @@ const groupResultsByTitle = (results, searchedLang = null) => {
   // Append any remaining dubs that had no matching main
   for (const [base, dubs] of dubsOf.entries()) {
     if (!usedDubBases.has(base)) {
-      for (const dub of dubs) {
-        const dKey = dub.subjectId ? `sid_${dub.subjectId}` : `name_${clean(dub.name)}_${dub.year || ''}`;
-        if (!pushedKeys.has(dKey)) {
-          pushedKeys.add(dKey);
-          grouped.push({ ...dub, isMain: false, langLabel: detectLangLabel(dub.name) });
+      usedDubBases.add(base);
+      const matchingDub = dubs.find(d => detectLangLabel(d.name) === preferredLang);
+      const otherDubs = dubs.filter(d => detectLangLabel(d.name) !== preferredLang);
+      
+      if (matchingDub) {
+        const dubKey = matchingDub.subjectId ? `sid_${matchingDub.subjectId}` : `name_${clean(matchingDub.name)}_${matchingDub.year || ''}`;
+        if (!pushedKeys.has(dubKey)) {
+          pushedKeys.add(dubKey);
+          grouped.push({ ...matchingDub, isMain: false, langLabel: detectLangLabel(matchingDub.name) });
+        }
+        for (const dub of otherDubs) {
+          const dKey = dub.subjectId ? `sid_${dub.subjectId}` : `name_${clean(dub.name)}_${dub.year || ''}`;
+          if (!pushedKeys.has(dKey)) {
+            pushedKeys.add(dKey);
+            grouped.push({ ...dub, isMain: false, langLabel: detectLangLabel(dub.name) });
+          }
+        }
+      } else {
+        for (const dub of dubs) {
+          const dKey = dub.subjectId ? `sid_${dub.subjectId}` : `name_${clean(dub.name)}_${dub.year || ''}`;
+          if (!pushedKeys.has(dKey)) {
+            pushedKeys.add(dKey);
+            grouped.push({ ...dub, isMain: false, langLabel: detectLangLabel(dub.name) });
+          }
         }
       }
     }
