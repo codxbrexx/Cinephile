@@ -566,12 +566,6 @@ export default function SearchPage() {
                         animationFillMode: 'both',
                       }}
                     >
-                      {/* Language pill badge on dubbed cards */}
-                      {!movie.isMain && movie.langLabel && (
-                        <div className="absolute top-2 left-2 z-10 bg-orange-500 text-white text-[9px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded-sm shadow">
-                          {movie.langLabel}
-                        </div>
-                      )}
                       <CinephileCard movie={movie} onClick={() => handleMovieClick(movie)} />
                     </div>
                   ))}
