@@ -46,13 +46,19 @@ export async function fetchWithCache(url, cacheType = 'session', ttlMs = 10 * 60
       const json = await res.json();
       
       if (json && json.ok !== false) {
-        try {
-          storage.setItem(cacheKey, JSON.stringify({
-            data: json,
-            timestamp: Date.now()
-          }));
-        } catch (e) {
-          // Ignore storage write issues
+        // For search results: only cache non-empty arrays to avoid poisoning the cache
+        // with empty results caused by temporary proxy failures (would block recovery for TTL duration).
+        const isSearchUrl = url.includes('action=search');
+        const hasData = !isSearchUrl || (Array.isArray(json.data) && json.data.length > 0);
+        if (hasData) {
+          try {
+            storage.setItem(cacheKey, JSON.stringify({
+              data: json,
+              timestamp: Date.now()
+            }));
+          } catch (e) {
+            // Ignore storage write issues
+          }
         }
       }
 

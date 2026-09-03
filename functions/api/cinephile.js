@@ -26,6 +26,15 @@ export async function onRequest(context) {
     const forwardHeaders = new Headers(request.headers);
     forwardHeaders.set("Host", "140.245.14.109");
 
+    // Prevent IP spoofing: always override x-forwarded-for with Cloudflare's
+    // verified client IP so Oracle's rate limiter sees the real user IP,
+    // not a browser-supplied (attacker-controlled) value.
+    const cfIp = request.headers.get("cf-connecting-ip");
+    if (cfIp) {
+      forwardHeaders.set("x-forwarded-for", cfIp);
+      forwardHeaders.set("cf-connecting-ip", cfIp);
+    }
+
     const fetchOpts = {
       method: request.method,
       headers: forwardHeaders,

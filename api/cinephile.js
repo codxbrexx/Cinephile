@@ -101,7 +101,7 @@ const STREAM_SIGN_SECRET = process.env.STREAM_SIGN_SECRET || 'cinephile_default_
 
 const rateLimitMap = new Map();
 const RATE_LIMIT_WINDOW = 60 * 1000; // 1 minute
-const MAX_REQUESTS_PER_WINDOW = 120; // 120 requests per minute
+const MAX_REQUESTS_PER_WINDOW = Number(process.env.RATE_LIMIT_MAX) || 120; // Honor RATE_LIMIT_MAX env var (production sets this to 3000)
 
 function isRateLimited(ip) {
   if (!ip) return false;
@@ -1245,7 +1245,7 @@ async function h5Search(q, page, perPage, subjectType) {
   const mobilePromise = apiRequest('/wefeed-mobile-bff/subject-api/search', {
     method: 'POST',
     json: { keyword: q, page, perPage, subjectType },
-    timeout: 2500, // Strict 2.5s timeout so search never hangs on dead proxies
+    timeout: 6000, // 6s timeout — allows proxy handshake + API round-trip on Oracle's Webshare proxies
   }).then(data => {
     if (data?.items && Array.isArray(data.items) && data.items.length > 0) {
       return data.items;
@@ -3826,7 +3826,10 @@ export default async function handler(req, res) {
         break;
 
       case 'search':
-        res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=1800');
+        // No CDN/edge caching for search — results are query-specific and must be fresh.
+        // Client-side sessionStorage in cinephileCache.js provides 60-minute deduplication.
+        // s-maxage=1800 was causing Cloudflare to cache stale/error responses for 30 min for all users.
+        res.setHeader('Cache-Control', 'no-store, no-cache');
         if (!q) return res.status(400).json({ error: 'Missing q' });
         result = await handleSearch(q, type ?? 'all');
         break;
