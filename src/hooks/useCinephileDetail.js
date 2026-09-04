@@ -60,8 +60,12 @@ export function useCinephileDetail(slug, subjectId = null) {
       .then(json => {
         if (cancelled) return;
         const result = json.data ?? json;
-        setData(result);
-        setError(null);
+        if (result && json.ok !== false) {
+          setData(result);
+          setError(null);
+        } else {
+          if (!cached) setError(json.error || 'Failed to fetch details');
+        }
       })
       .catch(e => {
         if (!cancelled && !cached) setError(e.message);

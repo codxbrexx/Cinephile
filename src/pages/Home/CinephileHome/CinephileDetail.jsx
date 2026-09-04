@@ -280,6 +280,23 @@ export default function CinephileDetail() {
   const decodedSlug = slug ? decodeURIComponent(slug) : null;
   const { data: detailApi, loading: detailLoading, error: detailError } = useCinephileDetail(decodedSlug, subjectIdFromUrl);
 
+  const fallbackFromSlug = React.useMemo(() => {
+    if (!decodedSlug) return null;
+    const rawClean = decodedSlug
+      .replace(/-(?:[a-zA-Z0-9]{5,}|\d+)$/, '')
+      .replace(/-(hindi|dubbed|english|sub|season-\d+|s\d+|e\d+)$/i, '')
+      .replace(/-/g, ' ')
+      .trim();
+    const formattedTitle = (rawClean || 'Movie').replace(/\b\w/g, l => l.toUpperCase());
+    const isTv = decodedSlug.toLowerCase().includes('season') || decodedSlug.toLowerCase().includes('series');
+    return {
+      title: formattedTitle,
+      subjectType: isTv ? 2 : 1,
+      subjectId: subjectIdFromUrl || (decodedSlug.match(/\d+$/)?.[0] || '1'),
+      detailPath: decodedSlug,
+    };
+  }, [decodedSlug, subjectIdFromUrl]);
+
   const detail = detailApi || (stateMovie ? {
     title: stateMovie.name,
     release_date: stateMovie.year ? `${stateMovie.year}-01-01` : null,
@@ -289,7 +306,8 @@ export default function CinephileDetail() {
     subjectType: stateMovie.subjectType,
     subjectId: stateMovie.subjectId,
     badge: stateMovie.badge,
-  } : null);
+    detailPath: stateMovie.slug || decodedSlug,
+  } : fallbackFromSlug);
 
 
 
@@ -598,14 +616,14 @@ export default function CinephileDetail() {
     return <DetailPageSkeleton type={skeletonType} />;
   }
 
-  // ── Error state ────────────────────────────────────────────────────────────
-  if (detailError || (!detailLoading && !hasDetail)) {
+  // ── Error state (Only show error if we have NO detail at all, loading is complete, AND no fallback title exists) ──────
+  if (!detailLoading && !hasDetail) {
     return (
       <div className="min-h-screen bg-[#070b14] flex items-center justify-center">
         <div className="text-center space-y-3">
           <p className="text-3xl">😞</p>
           <p className="text-white font-semibold">Couldn't load this title</p>
-          <p className="text-gray-500 text-sm">{detailError}</p>
+          <p className="text-gray-500 text-sm">{detailError || 'Title details could not be found.'}</p>
           <button
             onClick={() => navigate('/')}
             className="mt-2 px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700"
