@@ -221,3 +221,22 @@ server.listen(PORT, '0.0.0.0', () => {
 
 process.on('SIGINT', () => process.exit(0));
 process.on('SIGTERM', () => process.exit(0));
+
+// ─── Render.com Free Tier Keep-Alive (auto-ping every 14 min) ────────────────
+// Render free services sleep after 15 min of inactivity. This self-ping prevents that.
+if (process.env.RENDER_EXTERNAL_URL) {
+  const PING_URL = `${process.env.RENDER_EXTERNAL_URL}/api/cinephile?action=ping`;
+  const PING_INTERVAL = 14 * 60 * 1000; // 14 minutes
+
+  setInterval(async () => {
+    try {
+      const { fetch } = await import('undici');
+      await fetch(PING_URL, { signal: AbortSignal.timeout(10000) });
+      console.log('[Keep-Alive] Pinged Render to prevent sleep ✓');
+    } catch (err) {
+      console.warn('[Keep-Alive] Ping failed (non-critical):', err.message);
+    }
+  }, PING_INTERVAL);
+
+  console.log(`[Keep-Alive] Auto-ping enabled → ${PING_URL} every 14 min`);
+}
