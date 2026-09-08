@@ -97,7 +97,7 @@ export default function AuthModal({ isOpen, onClose }) {
       return;
     }
     if (!resetEmail.trim()) return;
-    if (!auth || !auth.app) {
+    if (!auth) {
       setError('Firebase Authentication is not initialized.');
       return;
     }
@@ -120,7 +120,7 @@ export default function AuthModal({ isOpen, onClose }) {
       onClose();
       return;
     }
-    if (!auth || !auth.app) {
+    if (!auth) {
       setError('Firebase Authentication is not configured or initialized.');
       return;
     }
@@ -172,7 +172,7 @@ export default function AuthModal({ isOpen, onClose }) {
   };
 
   const handleGoogleSignIn = async () => {
-    if (!auth || !auth.app || !googleProvider) {
+    if (!auth || !googleProvider) {
       setError('Google Sign-In is not initialized or configured.');
       return;
     }
