@@ -48,7 +48,12 @@ export function useCinephileTab(tabId = '0') {
       }
     }
 
-    if (!initialData) {
+    // Stale-While-Revalidate: render stale cache immediately while fetching fresh data in background
+    if (record && Array.isArray(record.data?.sections) && record.data.sections.length > 0) {
+      setData(record.data);
+      setLoading(false);
+      setError(null);
+    } else if (!initialData) {
       setLoading(true);
     }
 

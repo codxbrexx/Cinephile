@@ -3828,23 +3828,23 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: true, data: result });
       }
       case 'home':
-        res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600');
+        res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=1800, stale-while-revalidate=86400');
         result = await handleHome();
         break;
 
       case 'tabcontent':
-        res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600');
+        res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=1800, stale-while-revalidate=86400');
         result = await handleTabContent(tabId ?? '0');
         break;
 
       case 'detail':
-        res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400');
+        res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800');
         if (!slug && !subjectIdParam) return res.status(400).json({ error: 'Missing slug or subjectId' });
         result = await handleDetail(slug ?? '', subjectIdParam ?? null);
         break;
 
       case 'suggest':
-        res.setHeader('Cache-Control', 'public, max-age=600, s-maxage=1800');
+        res.setHeader('Cache-Control', 'public, max-age=600, s-maxage=1800, stale-while-revalidate=86400');
         if (!q) return res.status(400).json({ error: 'Missing q' });
         result = await handleSuggest(q);
         break;
@@ -3859,15 +3859,13 @@ export default async function handler(req, res) {
         break;
 
       case 'resources':
-        res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=7200');
+        res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800');
         if (!id) return res.status(400).json({ error: 'Missing id' });
         result = await handleResources(baseUrl, id, Number(se ?? 0), Number(ep ?? 0));
         break;
 
-
-
       case 'season_info':
-        res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=7200');
+        res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800');
         if (!id) return res.status(400).json({ error: 'Missing id' });
         result = await apiRequest('/wefeed-mobile-bff/subject-api/season-info', { params: { subjectId: id } });
         break;

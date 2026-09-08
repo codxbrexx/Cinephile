@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaPlay, FaStar, FaChevronLeft, FaChevronRight } from 'react-icons/fa';
 import { BiInfoCircle } from 'react-icons/bi';
+import { prefetchCinephileDetail } from '../../../utils/cinephileCache';
 
 /**
  * CinephileHero — Full-bleed animated banner carousel.
@@ -15,6 +16,14 @@ export default function CinephileHero({ movies = [], onWatch, onDetail }) {
   const timerRef = useRef(null);
 
   const total = movies.length;
+
+  const handlePrefetch = useCallback((m) => {
+    if (!m) return;
+    const slug = m.slug || (m.name ? m.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : m.subjectId);
+    if (slug) {
+      prefetchCinephileDetail(slug, m.subjectId);
+    }
+  }, []);
 
   const goTo = useCallback((idx, dir = 1) => {
     setDirection(dir);
@@ -79,6 +88,7 @@ export default function CinephileHero({ movies = [], onWatch, onDetail }) {
                 alt=""
                 aria-hidden
                 fetchpriority="high"
+                decoding="async"
                 className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${imgLoaded[current] ? 'opacity-100' : 'opacity-0'}`}
                 style={{ objectPosition: 'center 20%' }}
                 onLoad={() => setImgLoaded(p => ({ ...p, [current]: true }))}
@@ -135,6 +145,8 @@ export default function CinephileHero({ movies = [], onWatch, onDetail }) {
             <div className="flex items-center gap-3">
               <button
                 onClick={() => onWatch?.(movie)}
+                onMouseEnter={() => handlePrefetch(movie)}
+                onFocus={() => handlePrefetch(movie)}
                 className="flex items-center gap-2.5 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-bold px-6 py-3 rounded-xl shadow-lg shadow-red-900/40 transition-all duration-150 text-sm"
               >
                 <FaPlay className="text-xs" />
@@ -142,6 +154,8 @@ export default function CinephileHero({ movies = [], onWatch, onDetail }) {
               </button>
               <button
                 onClick={() => onDetail?.(movie)}
+                onMouseEnter={() => handlePrefetch(movie)}
+                onFocus={() => handlePrefetch(movie)}
                 className="flex items-center gap-2.5 bg-white/10 hover:bg-white/20 active:bg-white/30 backdrop-blur-sm text-white font-bold px-6 py-3 rounded-xl border border-white/20 transition-all duration-150 text-sm"
               >
                 <BiInfoCircle className="text-base" />

@@ -37,7 +37,7 @@ export function useCinephileHome() {
     let cancelled = false;
     const record = getValidCachedRecord();
 
-    // Skip network request if cache is fresh and contains sections
+    // If fresh cache exists, use it and avoid network call
     if (record && record.timestamp && (Date.now() - record.timestamp < CACHE_TTL)) {
       const hasSections = Array.isArray(record.data?.sections) && record.data.sections.length > 0;
       if (hasSections) {
@@ -48,7 +48,12 @@ export function useCinephileHome() {
       }
     }
 
-    if (!initialData) {
+    // Stale-While-Revalidate: If stale cache exists, render it immediately while fetching fresh data in background
+    if (record && Array.isArray(record.data?.sections) && record.data.sections.length > 0) {
+      setData(record.data);
+      setLoading(false);
+      setError(null);
+    } else if (!initialData) {
       setLoading(true);
     }
     const base = getApiBase();
@@ -58,7 +63,7 @@ export function useCinephileHome() {
 
       // Primary: try action=home
       try {
-        const r = await fetch(`${base}?action=home`, { cache: 'no-store' });
+        const r = await fetch(`${base}?action=home`);
         if (r.ok) {
           const json = await r.json();
           if (json && json.ok !== false) {

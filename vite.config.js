@@ -41,6 +41,12 @@ export default defineConfig({
             if (id.includes('video.js') || id.includes('hls.js') || id.includes('dashjs')) {
               return 'vendor-video';
             }
+            if (id.includes('react-icons') || id.includes('@heroicons')) {
+              return 'vendor-icons';
+            }
+            if (id.includes('@tanstack')) {
+              return 'vendor-tanstack';
+            }
           }
         }
       }

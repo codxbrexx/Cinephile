@@ -89,7 +89,11 @@ export default function CinephileSectionRow({ section, movies = [], onMovieClick
               animationFillMode: 'both',
             }}
           >
-            <CinephileCard movie={movie} onClick={() => onMovieClick?.(movie)} />
+            <CinephileCard
+              movie={movie}
+              onClick={() => onMovieClick?.(movie)}
+              priority={!isLazy && i < 6}
+            />
           </div>
         ))}
       </div>

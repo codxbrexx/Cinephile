@@ -3,7 +3,7 @@ import { FaPlay, FaStar } from 'react-icons/fa';
 import { BiTv, BiMovie } from 'react-icons/bi';
 import { prefetchCinephileSearch, prefetchCinephileDetail } from '../../../utils/cinephileCache';
 
-const CinephileCard = memo(({ movie, onClick }) => {
+const CinephileCard = memo(({ movie, onClick, priority = false }) => {
   const [imgLoaded, setImgLoaded] = useState(false);
   const [imgError, setImgError] = useState(false);
 
@@ -24,10 +24,19 @@ const CinephileCard = memo(({ movie, onClick }) => {
   const badgeText = badge || (isTV ? null : null);
   const genreText = genres.slice(0, 2).join(' · ');
 
+  const handlePrefetch = useCallback(() => {
+    const activeSlug = slug || (name ? name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : subjectId);
+    if (activeSlug) {
+      prefetchCinephileDetail(activeSlug, subjectId);
+    }
+  }, [slug, name, subjectId]);
+
   return (
     <div
       className="group relative w-full cursor-pointer rounded-xl overflow-hidden ring-1 ring-white/5 hover:ring-white/25 shadow-md hover:shadow-2xl hover:shadow-black/60 bg-[#0d1117] transition-all duration-300 ease-out hover:scale-[1.04] hover:-translate-y-1 active:scale-[0.97]"
       onClick={onClick}
+      onMouseEnter={handlePrefetch}
+      onFocus={handlePrefetch}
       role="button"
       tabIndex={0}
       onKeyPress={(e) => { if (e.key === 'Enter' || e.key === ' ') onClick?.(); }}
@@ -45,7 +54,9 @@ const CinephileCard = memo(({ movie, onClick }) => {
             <img
               src={poster_url}
               alt={name}
-              loading="lazy"
+              loading={priority ? "eager" : "lazy"}
+              decoding="async"
+              fetchpriority={priority ? "high" : "auto"}
               draggable="false"
               className={`w-full h-full object-cover transition-all duration-500 ${imgLoaded ? 'opacity-100 scale-100' : 'opacity-0 scale-105'}`}
               onLoad={() => setImgLoaded(true)}

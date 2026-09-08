@@ -94,8 +94,11 @@ export function prefetchCinephileSearch(title, type) {
   } catch (_) {}
 }
 
+const prefetchTimers = new Map();
+
 /**
  * Prefetch the Cinephile detail result on hover so it's in cache when the user clicks.
+ * Uses a 120ms hover-intent threshold so sweeping the mouse fast over cards doesn't spam requests.
  *
  * @param {string} slug      - Movie/show URL slug
  * @param {string} subjectId - Content subject ID
@@ -106,8 +109,16 @@ export function prefetchCinephileDetail(slug, subjectId) {
     const base = getApiBase();
     let url = `${base}?action=detail&slug=${encodeURIComponent(slug)}`;
     if (subjectId) url += `&subjectId=${encodeURIComponent(subjectId)}`;
-    // fetchWithCache deduplicates in-flight calls — safe to call on every hover
-    fetchWithCache(url, 'local', 24 * 60 * 60 * 1000).catch(() => {});
+
+    // Skip setting duplicate timers if already queued or fetching
+    if (prefetchTimers.has(url) || inFlightRequests.has(url)) return;
+
+    const timer = setTimeout(() => {
+      prefetchTimers.delete(url);
+      fetchWithCache(url, 'local', 24 * 60 * 60 * 1000).catch(() => {});
+    }, 120); // 120ms hover-intent threshold
+
+    prefetchTimers.set(url, timer);
   } catch (_) {}
 }
 
