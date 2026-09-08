@@ -1,4 +1,4 @@
-import { initializeApp } from "firebase/app";
+import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAuth, GoogleAuthProvider } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 
@@ -12,11 +12,14 @@ const firebaseConfig = {
   measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID
 };
 
-let app, auth, googleProvider, db;
+let app = null;
+let auth = null;
+let googleProvider = null;
+let db = null;
 
 if (firebaseConfig.apiKey && firebaseConfig.apiKey.trim() !== '') {
   try {
-    app = initializeApp(firebaseConfig);
+    app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
     auth = getAuth(app);
     googleProvider = new GoogleAuthProvider();
     db = getFirestore(app);
@@ -25,16 +28,6 @@ if (firebaseConfig.apiKey && firebaseConfig.apiKey.trim() !== '') {
   }
 } else {
   console.warn("Firebase credentials missing. Authentication and Watchlist features will be disabled.");
-  // Mock Firebase to prevent import crashes
-  auth = {
-    onAuthStateChanged: (cb) => {
-      cb(null);
-      return () => {};
-    },
-    signOut: async () => {}
-  };
-  googleProvider = {};
-  db = {};
 }
 
-export { auth, googleProvider, db };
+export { app, auth, googleProvider, db };

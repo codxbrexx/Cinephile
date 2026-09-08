@@ -32,21 +32,34 @@ const FIREBASE_ERRORS = {
 };
 
 const getFirebaseError = (err) => {
+  if (!err) return 'Something went wrong. Please try again.';
   const code = err?.code || '';
-  return FIREBASE_ERRORS[code] || 'Something went wrong. Please try again.';
+  if (FIREBASE_ERRORS[code]) return FIREBASE_ERRORS[code];
+  if (err?.message) {
+    if (err.message.includes('undefined') || err.message.includes('create')) {
+      return 'Firebase Authentication is not initialized. Please check your environment variables.';
+    }
+    return err.message.replace('Firebase:', '').trim();
+  }
+  return 'Something went wrong. Please try again.';
 };
 
 // Upsert user profile in Firestore (merge so existing data is not overwritten)
 const saveUserToFirestore = async (user) => {
-  const ref = doc(db, 'users', user.uid);
-  await setDoc(ref, {
-    uid: user.uid,
-    displayName: user.displayName || null,
-    email: user.email,
-    photoURL: user.photoURL || null,
-    emailVerified: user.emailVerified || false,
-    lastLoginAt: serverTimestamp(),
-  }, { merge: true });
+  if (!db || !user?.uid) return;
+  try {
+    const ref = doc(db, 'users', user.uid);
+    await setDoc(ref, {
+      uid: user.uid,
+      displayName: user.displayName || null,
+      email: user.email,
+      photoURL: user.photoURL || null,
+      emailVerified: user.emailVerified || false,
+      lastLoginAt: serverTimestamp(),
+    }, { merge: true });
+  } catch (e) {
+    console.warn('[Firestore] Failed to save user profile:', e);
+  }
 };
 
 export default function AuthModal({ isOpen, onClose }) {
@@ -84,6 +97,10 @@ export default function AuthModal({ isOpen, onClose }) {
       return;
     }
     if (!resetEmail.trim()) return;
+    if (!auth) {
+      setError('Firebase Authentication is not initialized.');
+      return;
+    }
     setLoading(true);
     setError('');
     try {
@@ -101,6 +118,10 @@ export default function AuthModal({ isOpen, onClose }) {
     if (honeypot) {
       setLoading(false);
       onClose();
+      return;
+    }
+    if (!auth) {
+      setError('Firebase Authentication is not configured or initialized.');
       return;
     }
     setError('');
@@ -151,6 +172,10 @@ export default function AuthModal({ isOpen, onClose }) {
   };
 
   const handleGoogleSignIn = async () => {
+    if (!auth || !googleProvider) {
+      setError('Google Sign-In is not initialized or configured.');
+      return;
+    }
     setError('');
     setLoading(true);
     try {
@@ -159,7 +184,7 @@ export default function AuthModal({ isOpen, onClose }) {
       saveUserToFirestore(result.user).catch(console.error);
       onClose();
     } catch (err) {
-      setError(err.message.replace('Firebase:', '').trim());
+      setError(getFirebaseError(err));
     } finally {
       setLoading(false);
     }
