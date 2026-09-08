@@ -26,8 +26,20 @@ if (firebaseConfig.apiKey && firebaseConfig.apiKey.trim() !== '') {
   } catch (error) {
     console.error("Firebase failed to initialize:", error);
   }
-} else {
-  console.warn("Firebase credentials missing. Authentication and Watchlist features will be disabled.");
 }
 
-export { app, auth, googleProvider, db };
+// Fallback auth object to prevent component crashes when auth is missing or uninitialized
+const fallbackAuth = {
+  onAuthStateChanged: (cb) => {
+    try { cb(null); } catch (_) {}
+    return () => {};
+  },
+  signOut: async () => {},
+  currentUser: null,
+};
+
+const activeAuth = auth || fallbackAuth;
+const activeDb = db || {};
+const activeGoogleProvider = googleProvider || {};
+
+export { app, activeAuth as auth, activeGoogleProvider as googleProvider, activeDb as db };
