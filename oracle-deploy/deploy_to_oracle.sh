@@ -16,8 +16,9 @@ echo "Key: $SSH_KEY"
 echo "===================================================="
 
 # ── 1. Transfer files to VM ──────────────────────────────────
-echo "📤 Transferring files to Oracle Cloud VM..."
+echo "📤 Transferring files & static frontend build to Oracle Cloud VM..."
 scp -i "$SSH_KEY" -o StrictHostKeyChecking=no -r \
+  dist \
   dev-api-server.mjs \
   package.json \
   api \
@@ -25,7 +26,7 @@ scp -i "$SSH_KEY" -o StrictHostKeyChecking=no -r \
   "$USER@$VM_IP:~/"
 
 # ── 2. Copy files to app directory on VM ─────────────────────
-echo "📁 Setting up files on VM..."
+echo "📁 Setting up backend files on VM..."
 ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no "$USER@$VM_IP" "
   sudo mkdir -p /opt/cinephile-api
   sudo cp ~/dev-api-server.mjs /opt/cinephile-api/
@@ -33,6 +34,11 @@ ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no "$USER@$VM_IP" "
   sudo cp -r ~/api /opt/cinephile-api/
   sudo cp ~/oracle-deploy/.env.production /opt/cinephile-api/.env
   sudo chown -R ubuntu:ubuntu /opt/cinephile-api
+
+  # Setup static frontend directory for Nginx
+  sudo mkdir -p /var/www/cinephile
+  sudo cp -r ~/dist/* /var/www/cinephile/
+  sudo chown -R www-data:www-data /var/www/cinephile 2>/dev/null || sudo chown -R nginx:nginx /var/www/cinephile 2>/dev/null || true
 "
 
 # ── 3. Setup Nginx cache directory ───────────────────────────
