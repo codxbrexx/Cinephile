@@ -16,7 +16,7 @@ const makeSlug = (title) => {
   return title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 };
 
-const clean = (str) => (str || '').toLowerCase().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
+const clean = (str) => (str || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
 
 // Strip language tags like [Hindi], [Tamil] or standalone words from title for comparison
 const stripLang = (str) => {
@@ -123,7 +123,7 @@ const getRelevanceScore = (title, query) => {
   }
 
   if (cleanQ) {
-    const escapedQ = cleanQ.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+    const escapedQ = cleanQ.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
     const wordBoundaryRegex = new RegExp(`\\b${escapedQ}\\b`, 'i');
     if (wordBoundaryRegex.test(cleanT)) return Math.max(50, 80 - cleanT.indexOf(cleanQ));
     if (cleanT.includes(cleanQ)) return Math.max(10, 50 - cleanT.indexOf(cleanQ));
@@ -373,7 +373,7 @@ export default function SearchPage() {
 
         // Score and sort MovieBox results
         const scored = merged
-          .map(item => ({ ...item, score: getRelevanceScore(item.name, q) }))
+          .map(item => ({ ...item, score: Math.max(15, getRelevanceScore(item.name, q)) }))
           .filter(item => item.score > 0)
           .sort((a, b) => {
             if (b.score !== a.score) return b.score - a.score;
@@ -543,7 +543,7 @@ export default function SearchPage() {
               <div className="flex items-center gap-2 mb-4">
                 <span className="w-1 h-5 bg-red-600 rounded-full inline-block" />
                 <h2 className="text-lg font-black tracking-tight text-white">
-                  Search Results for <span className="text-red-500">"{debouncedQuery}"</span>
+                  Search Results for <span className="text-red-500">&quot;{debouncedQuery}&quot;</span>
                 </h2>
               </div>
 
@@ -554,7 +554,7 @@ export default function SearchPage() {
                   ))}
                 </div>
               ) : results.length === 0 ? (
-                <p className="text-gray-500 text-sm mt-8">No movies or TV shows found matching "{debouncedQuery}".</p>
+                <p className="text-gray-500 text-sm mt-8">No movies or TV shows found matching &quot;{debouncedQuery}&quot;.</p>
               ) : (
                 <div className={GRID_CLASSES}>
                   {groupedResults.map((movie, index) => (

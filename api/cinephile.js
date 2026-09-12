@@ -1241,75 +1241,50 @@ function reportTokenFailure(token) {
 }
 
 async function h5Search(q, page, perPage, subjectType) {
-  // Ultra-Fast Parallel Search: Try Mobile API (2.5s strict timeout) + TMDB Search concurrently
-  const mobilePromise = apiRequest('/wefeed-mobile-bff/subject-api/search', {
-    method: 'POST',
-    json: { keyword: q, page, perPage, subjectType },
-    timeout: 6000, // 6s timeout — allows proxy handshake + API round-trip on Oracle's Webshare proxies
-  }).then(data => {
-    if (data?.items && Array.isArray(data.items) && data.items.length > 0) {
-      return data.items;
+  // MovieBox Exclusive Search: Try Primary Mobile API, fallback to MovieBox H5 Suggest API if needed.
+  try {
+    const mobileData = await apiRequest('/wefeed-mobile-bff/subject-api/search', {
+      method: 'POST',
+      json: { keyword: q, page, perPage, subjectType },
+      timeout: 7000,
+    }).catch(err => {
+      console.warn('[Cinephile API] Mobile API search failed:', err.message);
+      return null;
+    });
+
+    if (mobileData?.items && Array.isArray(mobileData.items) && mobileData.items.length > 0) {
+      return mobileData.items;
     }
-    return null;
-  }).catch(err => {
-    console.warn('[Cinephile API] Mobile API search failed/timeout:', err.message);
-    return null;
-  });
-
-  const tmdbPromise = fetch(
-    `https://api.themoviedb.org/3/search/multi?api_key=456824d3007e6cafa81f1eeabd3e6e93&query=${encodeURIComponent(q)}`,
-    { signal: AbortSignal.timeout(2000) }
-  ).then(async tmdbRes => {
-    if (!tmdbRes.ok) return null;
-    const tmdbJson = await tmdbRes.json();
-    const rawResults = tmdbJson.results || [];
-    return rawResults
-      .filter((r) => r.media_type === 'movie' || r.media_type === 'tv')
-      .map((r) => {
-        const name = r.title || r.name || q;
-        const slugStr = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-        return {
-          subjectId: String(r.id),
-          title: name,
-          detailPath: `${slugStr}-${r.id}`,
-          releaseDate: (r.release_date || r.first_air_date || '').slice(0, 4) || null,
-          cover: r.poster_path ? `https://image.tmdb.org/t/p/w500${r.poster_path}` : null,
-          imdbRatingValue: r.vote_average ? r.vote_average.toFixed(1) : '7.0',
-          hasResource: true,
-          subjectType: r.media_type === 'tv' ? 2 : 1,
-        };
-      });
-  }).catch(() => null);
-
-  const [mobileItems, tmdbItems] = await Promise.all([mobilePromise, tmdbPromise]);
-
-  if (mobileItems && mobileItems.length > 0) {
-    return mobileItems;
-  }
-  if (tmdbItems && tmdbItems.length > 0) {
-    return tmdbItems;
+  } catch (mobileErr) {
+    console.warn('[Cinephile API] Mobile search error:', mobileErr.message);
   }
 
-  // Secondary Fallback: H5 suggest
+  // Secondary MovieBox Fallback: H5 suggest search (Searches MovieBox catalog natively)
   try {
     const suggestData = await h5Post(H5_SUGGEST_PATH, { keyword: q, perPage: 20 });
     const rawSuggest = suggestData?.items ?? [];
-    return rawSuggest.map(i => {
-      const titleStr = i.word || i.subject?.title || q;
-      const slugVal = i.subject?.detailPath || (titleStr ? titleStr.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : null);
-      return {
-        subjectId: i.subject?.subjectId || i.subjectId || String(Math.abs(cleanTitle(titleStr).split('').reduce((acc, char) => (acc << 5) - acc + char.charCodeAt(0), 0))),
-        title: titleStr,
-        detailPath: slugVal,
-        releaseDate: i.subject?.releaseDate || null,
-        cover: i.subject?.cover?.url || i.subject?.cover || null,
-        imdbRatingValue: i.subject?.imdbRatingValue || null,
-        hasResource: true,
-        subjectType: subjectType || 1,
-      };
-    });
+    const validItems = rawSuggest
+      .map(i => {
+        const titleStr = i.word || i.subject?.title || q;
+        const slugVal = i.subject?.detailPath || (titleStr ? titleStr.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : null);
+        const sid = i.subject?.subjectId || i.subjectId;
+        if (!sid && !slugVal) return null;
+        return {
+          subjectId: sid || String(Math.abs(cleanTitle(titleStr).split('').reduce((acc, char) => (acc << 5) - acc + char.charCodeAt(0), 0))),
+          title: titleStr,
+          detailPath: slugVal,
+          releaseDate: i.subject?.releaseDate || null,
+          cover: i.subject?.cover?.url || i.subject?.cover || null,
+          imdbRatingValue: i.subject?.imdbRatingValue || null,
+          hasResource: true,
+          subjectType: subjectType || (i.subject?.subjectType ?? 1),
+        };
+      })
+      .filter(Boolean);
+
+    return validItems;
   } catch (fallbackErr) {
-    console.error('[Cinephile API] Fallback suggest search failed:', fallbackErr.message);
+    console.error('[Cinephile API] MovieBox suggest search failed:', fallbackErr.message);
     return [];
   }
 }
