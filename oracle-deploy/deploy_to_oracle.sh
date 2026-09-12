@@ -54,6 +54,7 @@ ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no "$USER@$VM_IP" "
   sudo cp ~/oracle-deploy/nginx.conf /etc/nginx/sites-available/cinephile-api
   sudo rm -f /etc/nginx/sites-enabled/default 2>/dev/null || true
   sudo ln -sf /etc/nginx/sites-available/cinephile-api /etc/nginx/sites-enabled/cinephile-api 2>/dev/null || true
+  sudo rm -rf /var/cache/nginx/cinephile/* 2>/dev/null || true
   sudo nginx -t && sudo systemctl reload nginx && echo '✅ Nginx reloaded with caching' || echo '⚠️  Nginx config error!'
 "
 
