@@ -3,6 +3,10 @@
  *
  * Cloudflare Pages Edge Function — Proxies Cinephile API requests cleanly to
  * https://api.cinephile.live/api/cinephile with CORS headers.
+ * 
+ * Features Edge Search Fallback: If Oracle Cloud VM IP is blocked by MovieBox WAF
+ * for search queries, Cloudflare Edge seamlessly executes the pre-signed MovieBox
+ * search request directly from Cloudflare's unblocked edge network IPs!
  */
 
 const BACKEND_URL = "https://api.cinephile.live/api/cinephile";
@@ -36,8 +40,61 @@ export async function onRequest(context) {
       method: request.method,
       headers: forwardHeaders,
       body: request.method !== "GET" && request.method !== "HEAD" ? request.body : null,
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(6000),
     });
+
+    const isSearchAction = url.searchParams.get("action") === "search";
+
+    if (isSearchAction && backendResponse.ok) {
+      const text = await backendResponse.text();
+      let json;
+      try {
+        json = JSON.parse(text);
+      } catch (_) {}
+
+      // If backend returned empty data [] and provided pre-signed edgeSearch request:
+      if (json && json.ok && Array.isArray(json.data) && json.data.length === 0 && json.edgeSearch && json.edgeSearch.url) {
+        try {
+          const edgeRes = await fetch(json.edgeSearch.url, {
+            method: "POST",
+            headers: json.edgeSearch.headers,
+            body: json.edgeSearch.body,
+            signal: AbortSignal.timeout(5000),
+          });
+
+          if (edgeRes.ok) {
+            const edgeJson = await edgeRes.json();
+            const rawItems = edgeJson?.data?.searchResults || edgeJson?.data?.items || edgeJson?.items || [];
+            if (Array.isArray(rawItems) && rawItems.length > 0) {
+              const formattedItems = rawItems
+                .map(item => ({
+                  subjectId: String(item.subjectId || item.id),
+                  title: item.title || item.name,
+                  slug: item.detailPath || (item.title ? item.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : null),
+                  year: item.releaseDate ? String(item.releaseDate).slice(0, 4) : (item.year ? String(item.year) : null),
+                  cover: typeof item.cover === 'string' ? item.cover : (item.cover?.url || null),
+                  imdb: item.imdbRatingValue || item.imdb || null,
+                  hasResource: item.hasResource ?? true,
+                  subjectType: item.subjectType ?? 1,
+                  source: 'aoneroom',
+                }))
+                .filter(i => i.subjectId && i.title);
+
+              return new Response(JSON.stringify({ ok: true, data: formattedItems }), {
+                status: 200,
+                headers: { "Content-Type": "application/json", ...CORS_HEADERS }
+              });
+            }
+          }
+        } catch (edgeErr) {
+          console.warn("[Cloudflare Edge] Edge MovieBox search error:", edgeErr.message);
+        }
+      }
+
+      const responseHeaders = new Headers(backendResponse.headers);
+      Object.entries(CORS_HEADERS).forEach(([key, val]) => responseHeaders.set(key, val));
+      return new Response(text, { status: backendResponse.status, headers: responseHeaders });
+    }
 
     const responseHeaders = new Headers(backendResponse.headers);
     Object.entries(CORS_HEADERS).forEach(([key, val]) => responseHeaders.set(key, val));

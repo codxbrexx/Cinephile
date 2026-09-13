@@ -1235,6 +1235,20 @@ function reportTokenFailure(token) {
   }
 }
 
+export async function getSignedSearchRequest(q, type) {
+  const token = await getOrFetchMobileToken().catch(() => null);
+  if (!token) return null;
+  const targetSubjectType = type === 'tv' ? 2 : type === 'movie' ? 1 : undefined;
+  const payload = { keyword: q, page: 1, perPage: 25 };
+  if (targetSubjectType) payload.subjectType = targetSubjectType;
+
+  const url = 'https://api.inmoviebox.com/wefeed-mobile-bff/subject-api/search';
+  const body = JSON.stringify(payload);
+  const headers = buildSignedHeaders('POST', url, 'application/json', 'application/json; charset=utf-8', body, false, token, true);
+
+  return { url, headers, body };
+}
+
 async function h5Search(q, page = 1, perPage = 30, targetSubjectType = null) {
   // Strategy 1: Primary MovieBox Mobile API Search (Fastest & Unblocked via api.inmoviebox.com)
   try {
@@ -3736,8 +3750,8 @@ export default async function handler(req, res) {
         if (!q) return res.status(400).json({ error: 'Missing q' });
         result = await handleSearch(q, type ?? 'all');
         if (Array.isArray(result) && result.length === 0) {
-          const fallbackToken = await getOrFetchMobileToken().catch(() => null);
-          return res.json({ ok: true, data: [], token: fallbackToken });
+          const edgeSearch = await getSignedSearchRequest(q, type ?? 'all').catch(() => null);
+          return res.json({ ok: true, data: [], edgeSearch });
         }
         break;
 
