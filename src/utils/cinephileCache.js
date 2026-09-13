@@ -41,6 +41,23 @@ export async function fetchWithCache(url, cacheType = 'session', ttlMs = 10 * 60
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
       if (!res.ok) {
+        // If Oracle Cloud VM is down (502/503/504), switch to Cloudflare edge fallback
+        if ((res.status === 502 || res.status === 503 || res.status === 504) &&
+            url.includes('api.cinephile.live')) {
+          markPrimaryApiDead();
+          // Retry with Cloudflare edge fallback (/api/cinephile)
+          const fallbackUrl = url.replace('https://api.cinephile.live/api/cinephile', '/api/cinephile');
+          const fallbackRes = await fetch(fallbackUrl, { signal: AbortSignal.timeout(6000) });
+          if (fallbackRes.ok) {
+            const fallbackJson = await fallbackRes.json();
+            if (fallbackJson && fallbackJson.ok !== false) {
+              try {
+                storage.setItem(cacheKey, JSON.stringify({ data: fallbackJson, timestamp: Date.now() }));
+              } catch (_) {}
+            }
+            return fallbackJson;
+          }
+        }
         throw new Error(`HTTP ${res.status}`);
       }
       const json = await res.json();
@@ -63,6 +80,25 @@ export async function fetchWithCache(url, cacheType = 'session', ttlMs = 10 * 60
       }
 
       return json;
+    } catch (err) {
+      // Network failure (e.g. VM unreachable) — try Cloudflare edge fallback
+      if (url.includes('api.cinephile.live')) {
+        markPrimaryApiDead();
+        try {
+          const fallbackUrl = url.replace('https://api.cinephile.live/api/cinephile', '/api/cinephile');
+          const fallbackRes = await fetch(fallbackUrl, { signal: AbortSignal.timeout(6000) });
+          if (fallbackRes.ok) {
+            const fallbackJson = await fallbackRes.json();
+            if (fallbackJson && fallbackJson.ok !== false) {
+              try {
+                storage.setItem(cacheKey, JSON.stringify({ data: fallbackJson, timestamp: Date.now() }));
+              } catch (_) {}
+            }
+            return fallbackJson;
+          }
+        } catch (_) {}
+      }
+      throw err;
     } finally {
       // Remove from in-flight map when finished
       inFlightRequests.delete(url);
@@ -122,6 +158,10 @@ export function prefetchCinephileDetail(slug, subjectId) {
   } catch (_) {}
 }
 
+// Primary API base (Oracle Cloud VM) with automatic Cloudflare fallback
+let _primaryApiDead = false;
+let _primaryApiDeadUntil = 0;
+
 export const getApiBase = () => {
   let base = import.meta.env.VITE_API_BASE;
   if (base && typeof base === 'string' && base.trim()) {
@@ -135,11 +175,27 @@ export const getApiBase = () => {
   if (typeof window !== 'undefined' && window.location) {
     const host = window.location.hostname;
     if (host.includes('cinephile.live') || host.includes('pages.dev')) {
+      // If primary Oracle Cloud VM is known dead, use Cloudflare edge fallback
+      if (_primaryApiDead && Date.now() < _primaryApiDeadUntil) {
+        return '/api/cinephile';
+      }
       return 'https://api.cinephile.live/api/cinephile';
     }
   }
 
   return '/api/cinephile';
+};
+
+// Mark Oracle Cloud VM as dead for 2 minutes, switch to Cloudflare fallback
+export const markPrimaryApiDead = () => {
+  _primaryApiDead = true;
+  _primaryApiDeadUntil = Date.now() + 2 * 60 * 1000;
+  console.warn('[CinephileCache] Primary API (Oracle VM) marked as dead. Using Cloudflare edge fallback for 2 minutes.');
+};
+
+export const resetPrimaryApi = () => {
+  _primaryApiDead = false;
+  _primaryApiDeadUntil = 0;
 };
 
 
