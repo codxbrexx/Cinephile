@@ -323,19 +323,32 @@ export default function SearchPage() {
       const json = await fetchWithCache(url, 'session', 60 * 60 * 1000).catch(() => null);
       let rawItems = (json && json.ok ? (json.data ?? []) : []);
 
-      // Client-side Direct CORS Fallback: If backend returns empty results (VM IP ban by WAF),
-      // perform direct search from user's unblocked browser IP with native CORS
-      if ((!rawItems || rawItems.length === 0) && typeof window !== 'undefined') {
+      // Direct CORS Fallback: If backend returned pre-signed edgeSearch parameters (due to VM IP ban),
+      // execute direct search from user's unblocked residential browser IP with native CORS
+      if ((!rawItems || rawItems.length === 0) && json?.edgeSearch?.url && typeof window !== 'undefined') {
         try {
-          const token = json?.token || (await getClientMovieBoxToken(base));
-          if (token) {
-            const direct = await directMovieBoxSearch(queryText, type, token);
-            if (Array.isArray(direct) && direct.length > 0) {
-              rawItems = direct;
+          const reqHeaders = new Headers();
+          Object.entries(json.edgeSearch.headers || {}).forEach(([k, v]) => {
+            const lower = k.toLowerCase();
+            if (lower !== 'user-agent' && lower !== 'connection' && lower !== 'host') {
+              reqHeaders.set(k, v);
+            }
+          });
+          const directRes = await fetch(json.edgeSearch.url, {
+            method: 'POST',
+            headers: reqHeaders,
+            body: json.edgeSearch.body,
+            signal: AbortSignal.timeout(5000),
+          });
+          if (directRes.ok) {
+            const directJson = await directRes.json();
+            const items = directJson?.data?.searchResults || directJson?.data?.items || directJson?.items || [];
+            if (Array.isArray(items) && items.length > 0) {
+              rawItems = items;
             }
           }
         } catch (fallbackErr) {
-          console.warn('[SearchPage] Client-side direct MovieBox search error:', fallbackErr.message);
+          console.warn('[SearchPage] Pre-signed browser MovieBox search error:', fallbackErr.message);
         }
       }
 
