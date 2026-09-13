@@ -670,7 +670,7 @@ export async function apiRequest(path, { method = 'GET', params = {}, json = nul
 
         const controller = new AbortController();
         const localDev = !process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME;
-        const noProxyTimeout = localDev ? 8000 : 1500;
+        const noProxyTimeout = localDev ? 3500 : 1500;
         const timeoutId = setTimeout(() => controller.abort(), forceNoProxy ? noProxyTimeout : timeout);
 
         try {
@@ -728,19 +728,13 @@ export async function apiRequest(path, { method = 'GET', params = {}, json = nul
       };
 
       // 1. Try true direct fetch first (completely bypassing SOCKS proxies for maximum speed)
-      // If direct fetches have been failing (e.g. cloud hosting block), skip for 5 mins to avoid 1.5s timeout tax.
-      const shouldTryDirect = !global.directFetchDisabledUntil || Date.now() > global.directFetchDisabledUntil;
-
-      if (shouldTryDirect) {
-        try {
-          return await tryFetch(false, true);
-        } catch (directErr) {
-          if (directErr.message === 'MOBILE_TOKEN_EXPIRED') {
-            throw directErr;
-          }
-          global.directFetchDisabledUntil = Date.now() + 10 * 60 * 1000;
-          console.warn(`[apiRequest] Direct request to ${base} failed: ${directErr.message}. Disabling direct fetches for 10m to bypass timeout delays.`);
+      try {
+        return await tryFetch(false, true);
+      } catch (directErr) {
+        if (directErr.message === 'MOBILE_TOKEN_EXPIRED') {
+          throw directErr;
         }
+        console.warn(`[apiRequest] Direct request to ${base} failed: ${directErr.message}. Falling back...`);
       }
 
         // 2. Strategy 1: Vercel Proxy Fallback (High Quality, bypassing VM geo-blocks - Fast)
@@ -1242,7 +1236,44 @@ function reportTokenFailure(token) {
 }
 
 async function h5Search(q, page = 1, perPage = 30, targetSubjectType = null) {
-  // Exact movieboxhd.net search strategy: H5 suggest search endpoint
+  // Strategy 1: Primary MovieBox Mobile API Search (Fastest & Unblocked via api.inmoviebox.com)
+  try {
+    const payload = { keyword: q, page, perPage };
+    if (targetSubjectType) {
+      payload.subjectType = targetSubjectType;
+    }
+    const mobileData = await apiRequest('/wefeed-mobile-bff/subject-api/search', {
+      method: 'POST',
+      json: payload,
+      timeout: 5000,
+    });
+
+    if (mobileData?.items && Array.isArray(mobileData.items) && mobileData.items.length > 0) {
+      const parsedItems = mobileData.items
+        .map(item => ({
+          subjectId: String(item.subjectId || item.id),
+          title: item.title || item.name || item.word || q,
+          detailPath: item.detailPath || item.slug || (item.title ? item.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : null),
+          releaseDate: item.releaseDate || (item.year ? `${item.year}-01-01` : null),
+          cover: typeof item.cover === 'string' ? item.cover : (item.cover?.url || null),
+          imdbRatingValue: item.imdbRatingValue || item.imdb,
+          hasResource: item.hasResource ?? true,
+          subjectType: item.subjectType ?? (targetSubjectType || 1),
+        }))
+        .filter(i => i.subjectId && i.title);
+
+      if (parsedItems.length > 0) {
+        if (targetSubjectType) {
+          return parsedItems.filter(item => item.subjectType === targetSubjectType);
+        }
+        return parsedItems;
+      }
+    }
+  } catch (mobileErr) {
+    console.warn('[Cinephile API] Mobile API search failed:', mobileErr.message);
+  }
+
+  // Strategy 2: MovieBox H5 suggest search (Fallback)
   try {
     const suggestData = await h5Post(H5_SUGGEST_PATH, { keyword: q, perPage: 30 });
     const rawSuggest = suggestData?.items ?? [];
@@ -1277,39 +1308,12 @@ async function h5Search(q, page = 1, perPage = 30, targetSubjectType = null) {
       return validSubjectItems;
     }
   } catch (err) {
-    console.warn('[Cinephile API] movieboxhd.net suggest search error:', err.message);
+    console.warn('[Cinephile API] H5 suggest search error:', err.message);
   }
-
-  // Fallback: Primary Mobile API search
-  try {
-    const payload = { keyword: q, page, perPage };
-    if (targetSubjectType) {
-      payload.subjectType = targetSubjectType;
-    }
-    const mobileData = await apiRequest('/wefeed-mobile-bff/subject-api/search', {
-      method: 'POST',
-      json: payload,
-      timeout: 6000,
-    });
-
-    if (mobileData?.items && Array.isArray(mobileData.items)) {
-      return mobileData.items
-        .map(item => ({
-          subjectId: String(item.subjectId || item.id),
-          title: item.title || item.name || item.word || q,
-          detailPath: item.detailPath || item.slug || (item.title ? item.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : null),
-          releaseDate: item.releaseDate || (item.year ? `${item.year}-01-01` : null),
-          cover: typeof item.cover === 'string' ? item.cover : (item.cover?.url || null),
-          imdbRatingValue: item.imdbRatingValue || item.imdb,
-          hasResource: item.hasResource ?? true,
-          subjectType: item.subjectType ?? (targetSubjectType || 1),
-        }))
-        .filter(i => i.subjectId && i.cover);
-    }
-  } catch (_) {}
 
   return [];
 }
+
 
 
 async function handleSearch(q, type) {
