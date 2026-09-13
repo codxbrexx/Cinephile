@@ -1241,8 +1241,46 @@ function reportTokenFailure(token) {
   }
 }
 
-async function h5Search(q, page = 1, perPage = 20, targetSubjectType = null) {
-  // MovieBox Mobile API Search: Queries MovieBox catalog natively using official Mobile BFF endpoint
+async function h5Search(q, page = 1, perPage = 30, targetSubjectType = null) {
+  // Exact movieboxhd.net search strategy: H5 suggest search endpoint
+  try {
+    const suggestData = await h5Post(H5_SUGGEST_PATH, { keyword: q, perPage: 30 });
+    const rawSuggest = suggestData?.items ?? [];
+    
+    // Filter items to strictly valid MovieBox subjects (ignore plain text suggestion strings)
+    const validSubjectItems = rawSuggest
+      .map(i => {
+        const s = i.subject;
+        if (!s || (!s.subjectId && !s.detailPath)) return null;
+        
+        const titleStr = s.title || i.word || q;
+        const slugVal = s.detailPath || (titleStr ? titleStr.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : null);
+        const coverUrl = typeof s.cover === 'string' ? s.cover : (s.cover?.url || null);
+        
+        return {
+          subjectId: String(s.subjectId),
+          title: titleStr,
+          detailPath: slugVal,
+          releaseDate: s.releaseDate || null,
+          cover: coverUrl,
+          imdbRatingValue: s.imdbRatingValue || null,
+          hasResource: true,
+          subjectType: s.subjectType ?? (targetSubjectType || 1),
+        };
+      })
+      .filter(Boolean);
+
+    if (validSubjectItems.length > 0) {
+      if (targetSubjectType) {
+        return validSubjectItems.filter(item => item.subjectType === targetSubjectType);
+      }
+      return validSubjectItems;
+    }
+  } catch (err) {
+    console.warn('[Cinephile API] movieboxhd.net suggest search error:', err.message);
+  }
+
+  // Fallback: Primary Mobile API search
   try {
     const payload = { keyword: q, page, perPage };
     if (targetSubjectType) {
@@ -1252,54 +1290,27 @@ async function h5Search(q, page = 1, perPage = 20, targetSubjectType = null) {
       method: 'POST',
       json: payload,
       timeout: 6000,
-    }).catch(err => {
-      console.warn('[Cinephile API] Mobile API search failed:', err.message);
-      return null;
     });
 
-    if (mobileData?.items && Array.isArray(mobileData.items) && mobileData.items.length > 0) {
-      return mobileData.items.map(item => ({
-        subjectId: item.subjectId || item.id,
-        title: item.title || item.name || item.word || q,
-        detailPath: item.detailPath || item.slug || (item.title ? item.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : null),
-        releaseDate: item.releaseDate || (item.year ? `${item.year}-01-01` : null),
-        cover: item.cover?.url || item.cover,
-        imdbRatingValue: item.imdbRatingValue || item.imdb,
-        hasResource: item.hasResource ?? true,
-        subjectType: item.subjectType ?? (targetSubjectType || 1),
-      }));
+    if (mobileData?.items && Array.isArray(mobileData.items)) {
+      return mobileData.items
+        .map(item => ({
+          subjectId: String(item.subjectId || item.id),
+          title: item.title || item.name || item.word || q,
+          detailPath: item.detailPath || item.slug || (item.title ? item.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : null),
+          releaseDate: item.releaseDate || (item.year ? `${item.year}-01-01` : null),
+          cover: typeof item.cover === 'string' ? item.cover : (item.cover?.url || null),
+          imdbRatingValue: item.imdbRatingValue || item.imdb,
+          hasResource: item.hasResource ?? true,
+          subjectType: item.subjectType ?? (targetSubjectType || 1),
+        }))
+        .filter(i => i.subjectId && i.cover);
     }
-  } catch (mobileErr) {
-    console.warn('[Cinephile API] Mobile search error:', mobileErr.message);
-  }
+  } catch (_) {}
 
-  // Fallback: MovieBox H5 suggest search
-  try {
-    const suggestData = await h5Post(H5_SUGGEST_PATH, { keyword: q, perPage: 20 });
-    const rawSuggest = suggestData?.items ?? [];
-    return rawSuggest
-      .map(i => {
-        const titleStr = i.word || i.subject?.title || q;
-        const slugVal = i.subject?.detailPath || (titleStr ? titleStr.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : null);
-        const sid = i.subject?.subjectId || i.subjectId;
-        if (!sid && !slugVal) return null;
-        return {
-          subjectId: sid || String(Math.abs(cleanTitle(titleStr).split('').reduce((acc, char) => (acc << 5) - acc + char.charCodeAt(0), 0))),
-          title: titleStr,
-          detailPath: slugVal,
-          releaseDate: i.subject?.releaseDate || null,
-          cover: i.subject?.cover?.url || i.subject?.cover || null,
-          imdbRatingValue: i.subject?.imdbRatingValue || null,
-          hasResource: true,
-          subjectType: i.subject?.subjectType ?? (targetSubjectType || 1),
-        };
-      })
-      .filter(Boolean);
-  } catch (fallbackErr) {
-    console.error('[Cinephile API] MovieBox suggest search failed:', fallbackErr.message);
-    return [];
-  }
+  return [];
 }
+
 
 async function handleSearch(q, type) {
   const cacheKey = `search:${q}:${type}`;
