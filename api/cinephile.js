@@ -1276,6 +1276,7 @@ async function h5Search(q, page = 1, perPage = 20, targetSubjectType = null) {
       method: 'POST',
       json: payload,
       timeout: 5000,
+      forceNoProxy: true,
     });
 
     const rawResults = mobileData?.searchResults || mobileData?.items || [];
