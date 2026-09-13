@@ -36,6 +36,7 @@ export async function onRequest(context) {
       method: request.method,
       headers: forwardHeaders,
       body: request.method !== "GET" && request.method !== "HEAD" ? request.body : null,
+      signal: AbortSignal.timeout(4000),
     });
 
     const responseHeaders = new Headers(backendResponse.headers);
