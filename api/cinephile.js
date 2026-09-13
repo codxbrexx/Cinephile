@@ -2544,53 +2544,11 @@ async function handleDetail(slug, subjectIdParam) {
     } catch (_) { }
   }
 
-  // Strategy 4: TMDB Multi-search fallback (Generates rich metadata if AOneroom has no direct entry)
-  if (!rawDetail && slug) {
-    try {
-      const cleanTitle = extractCleanTitle(slug);
-      const tmdbRes = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=456824d3007e6cafa81f1eeabd3e6e93&query=${encodeURIComponent(cleanTitle)}`);
-      if (tmdbRes.ok) {
-        const tmdbData = await tmdbRes.json();
-        const first = tmdbData.results?.[0];
-        if (first) {
-          const isTv = first.media_type === 'tv';
-          rawDetail = {
-            subjectId: String(first.id),
-            title: first.title || first.name || cleanTitle,
-            name: first.title || first.name || cleanTitle,
-            cover: first.poster_path ? `https://image.tmdb.org/t/p/w500${first.poster_path}` : null,
-            backdrop: first.backdrop_path ? `https://image.tmdb.org/t/p/original${first.backdrop_path}` : null,
-            description: first.overview || '',
-            imdbRatingValue: first.vote_average ? first.vote_average.toFixed(1) : '7.5',
-            releaseDate: first.release_date || first.first_air_date || '',
-            subjectType: isTv ? 2 : 1,
-            detailPath: slug,
-            genres: [],
-            resourceDetectors: [],
-          };
-        }
-      }
-    } catch (_) {}
+  // MovieBox Strict Mode: If AOneroom/MovieBox has no direct entry, do not create dummy TMDB placeholders.
+  if (!rawDetail) {
+    return { ok: false, error: 'Content not available on MovieBox' };
   }
 
-  // Strategy 5: Fail-safe fallback (Construct minimal detail from slug & subjectId so API never returns 500)
-  if (!rawDetail && (slug || subjectIdParam)) {
-    const rawClean = extractCleanTitle(slug) || slug || 'Title';
-    const formattedTitle = rawClean.replace(/\b\w/g, l => l.toUpperCase());
-    const isTv = (slug && (slug.toLowerCase().includes('season') || slug.toLowerCase().includes('series'))) ? 2 : 1;
-    rawDetail = {
-      subjectId: subjectIdParam || (slug ? (slug.match(/\d+$/)?.[0] || '1') : '1'),
-      title: formattedTitle,
-      name: formattedTitle,
-      description: `Watch ${formattedTitle} on Cinephile.`,
-      imdbRatingValue: '7.5',
-      releaseDate: new Date().getFullYear().toString(),
-      subjectType: isTv,
-      detailPath: slug || '',
-      genres: [],
-      resourceDetectors: [],
-    };
-  }
 
   if (!rawDetail) {
     throw new Error(`Could not load details for '${slug}'. Please go back and try again.`);
