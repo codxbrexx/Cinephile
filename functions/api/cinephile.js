@@ -25,7 +25,7 @@ export async function onRequest(context) {
   const targetUrl = `${BACKEND_URL}${url.search}`;
 
   const forwardHeaders = new Headers();
-  forwardHeaders.set("User-Agent", request.headers.get("user-agent") || "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+  forwardHeaders.set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
   forwardHeaders.set("Accept", "application/json, text/plain, */*");
   if (request.headers.has("content-type")) {
     forwardHeaders.set("Content-Type", request.headers.get("content-type"));
