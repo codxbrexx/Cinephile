@@ -1240,30 +1240,43 @@ function reportTokenFailure(token) {
   }
 }
 
-async function h5Search(q, page, perPage, subjectType) {
-  // MovieBox Exclusive Search: Try Primary Mobile API, fallback to MovieBox H5 Suggest API if needed.
+async function h5Search(q, page = 1, perPage = 20, targetSubjectType = null) {
+  // MovieBox Mobile API Search: Queries MovieBox catalog natively using official Mobile BFF endpoint
   try {
+    const payload = { keyword: q, page, perPage };
+    if (targetSubjectType) {
+      payload.subjectType = targetSubjectType;
+    }
     const mobileData = await apiRequest('/wefeed-mobile-bff/subject-api/search', {
       method: 'POST',
-      json: { keyword: q, page, perPage, subjectType },
-      timeout: 7000,
+      json: payload,
+      timeout: 6000,
     }).catch(err => {
       console.warn('[Cinephile API] Mobile API search failed:', err.message);
       return null;
     });
 
     if (mobileData?.items && Array.isArray(mobileData.items) && mobileData.items.length > 0) {
-      return mobileData.items;
+      return mobileData.items.map(item => ({
+        subjectId: item.subjectId || item.id,
+        title: item.title || item.name || item.word || q,
+        detailPath: item.detailPath || item.slug || (item.title ? item.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : null),
+        releaseDate: item.releaseDate || (item.year ? `${item.year}-01-01` : null),
+        cover: item.cover?.url || item.cover,
+        imdbRatingValue: item.imdbRatingValue || item.imdb,
+        hasResource: item.hasResource ?? true,
+        subjectType: item.subjectType ?? (targetSubjectType || 1),
+      }));
     }
   } catch (mobileErr) {
     console.warn('[Cinephile API] Mobile search error:', mobileErr.message);
   }
 
-  // Secondary MovieBox Fallback: H5 suggest search (Searches MovieBox catalog natively)
+  // Fallback: MovieBox H5 suggest search
   try {
     const suggestData = await h5Post(H5_SUGGEST_PATH, { keyword: q, perPage: 20 });
     const rawSuggest = suggestData?.items ?? [];
-    const validItems = rawSuggest
+    return rawSuggest
       .map(i => {
         const titleStr = i.word || i.subject?.title || q;
         const slugVal = i.subject?.detailPath || (titleStr ? titleStr.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : null);
@@ -1277,42 +1290,10 @@ async function h5Search(q, page, perPage, subjectType) {
           cover: i.subject?.cover?.url || i.subject?.cover || null,
           imdbRatingValue: i.subject?.imdbRatingValue || null,
           hasResource: true,
-          subjectType: subjectType || (i.subject?.subjectType ?? 1),
+          subjectType: i.subject?.subjectType ?? (targetSubjectType || 1),
         };
       })
       .filter(Boolean);
-
-    // Enrich items missing covers/years with TMDB posters & release dates for display
-    const enrichedItems = await Promise.all(
-      validItems.map(async (item) => {
-        if (item.cover && item.releaseDate) return item;
-        try {
-          const cleanTitleStr = item.title.replace(/\[.*?\]/g, '').replace(/\(.*?\)/g, '').trim();
-          const tmdbRes = await fetch(
-            `https://api.themoviedb.org/3/search/multi?api_key=456824d3007e6cafa81f1eeabd3e6e93&query=${encodeURIComponent(cleanTitleStr)}`,
-            {
-              headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36' },
-              signal: AbortSignal.timeout(4500)
-            }
-          );
-          if (tmdbRes.ok) {
-            const tmdbJson = await tmdbRes.json();
-            const match = (tmdbJson.results || []).find(r => r.poster_path);
-            if (match) {
-              return {
-                ...item,
-                cover: item.cover || (match.poster_path ? `https://image.tmdb.org/t/p/w500${match.poster_path}` : null),
-                releaseDate: item.releaseDate || (match.release_date || match.first_air_date || '').slice(0, 4) || null,
-                imdbRatingValue: item.imdbRatingValue || (match.vote_average ? match.vote_average.toFixed(1) : null),
-              };
-            }
-          }
-        } catch (_) {}
-        return item;
-      })
-    );
-
-    return enrichedItems;
   } catch (fallbackErr) {
     console.error('[Cinephile API] MovieBox suggest search failed:', fallbackErr.message);
     return [];
@@ -1325,113 +1306,32 @@ async function handleSearch(q, type) {
   if (cachedData) return cachedData;
 
   const cleanQ = q.trim();
-  const queries = [cleanQ];
+  const targetSubjectType = type === 'tv' ? 2 : type === 'movie' ? 1 : null;
 
-  const noPunctuation = cleanQ.replace(/[:\-–—,\.]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (noPunctuation && noPunctuation.toLowerCase() !== cleanQ.toLowerCase()) {
-    queries.push(noPunctuation);
-  }
-
-  // Acronym helper (e.g. S.W.A.T.) - only checked if the query matches the pattern
-  const KNOWN_ACRONYMS = new Set(['swat', 'ai', 'et', 'gi', 'og', 'cia', 'fbi', 'usa', 'mcu']);
-  const words = cleanQ.split(/\s+/);
-  let hasAcronym = false;
-  const dottedWords = words.map(word => {
-    const cleanWord = word.replace(/[^a-zA-Z]/g, '');
-    const isAcronym = KNOWN_ACRONYMS.has(cleanWord.toLowerCase()) ||
-      /^[b-df-hj-np-tv-xz]{2,4}$/i.test(cleanWord);
-    if (isAcronym) {
-      hasAcronym = true;
-      const dotted = cleanWord.split('').join('.');
-      return word.replace(cleanWord, dotted);
-    }
-    return word;
-  });
-
-  if (hasAcronym) {
-    const acronymQuery = dottedWords.join(' ');
-    if (acronymQuery.toLowerCase() !== cleanQ.toLowerCase()) {
-      queries.push(acronymQuery);
-    }
-  }
-
-  // Determine which subjectTypes to fetch (1 = movie, 2 = tv)
-  const typesToFetch = type === 'all' ? [1, 2] : [type === 'tv' ? 2 : 1];
-
-  // Fetch page 1 for all queries and types in parallel
-  const fetchPromises = [];
-  for (const queryText of queries) {
-    for (const subjectType of typesToFetch) {
-      fetchPromises.push((async () => {
-        try {
-          if (process.env.VERCEL_SEARCH_PROXY && !process.env.VERCEL) {
-            const currentTypeStr = subjectType === 2 ? 'tv' : 'movie';
-            const proxyUrl = `${getVercelProxyUrl()}?action=search&q=${encodeURIComponent(queryText)}&type=${currentTypeStr}`;
-            const res = await fetch(proxyUrl, {
-              headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-              },
-              signal: AbortSignal.timeout(6000),
-            });
-            if (res.ok) {
-              const json = await res.json();
-              return (json.data || []).map(r => ({
-                subjectId: r.subjectId,
-                title: r.title,
-                detailPath: r.slug,
-                releaseDate: r.year ? `${r.year}-01-01` : null,
-                cover: { url: r.cover },
-                imdbRatingValue: r.imdb,
-                hasResource: r.hasResource,
-                subjectType
-              }));
-            }
-          }
-          const items = await h5Search(queryText, 1, 20, subjectType);
-          return (items || []).map(item => ({
-            ...item,
-            subjectType
-          }));
-        } catch (err) {
-          console.error(`[handleSearch] Search failed for query "${queryText}" type ${subjectType}:`, err);
-          return [];
-        }
-      })());
-    }
-  }
-
-  const results = await Promise.all(fetchPromises);
-
+  // Perform direct search using MovieBox Mobile Search API
+  const items = await h5Search(cleanQ, 1, 20, targetSubjectType);
 
   const seenIds = new Set();
   const mergedItems = [];
 
-  for (const items of results) {
-    if (!items) continue;
-    for (const item of items) {
-      if (item && item.subjectId && !seenIds.has(item.subjectId)) {
-        const titleLower = (item.title ?? '').toLowerCase();
-        const isMarathi = titleLower.includes('marathi');
-        const isDeoolBand = titleLower.includes('deool band') || titleLower.includes('deoolband');
-        const isWorldCup = titleLower.includes('world cup') || titleLower.includes('worldcup');
-        if (isMarathi || isDeoolBand || isWorldCup) continue;
-
-        seenIds.add(item.subjectId);
-        mergedItems.push({
-          subjectId: item.subjectId,
-          title: item.title,
-          slug: item.detailPath || (item.detailUrl ? item.detailUrl.split('/detail/')[1] : null),
-          year: item.releaseDate ? item.releaseDate.slice(0, 4) : (item.year ?? null),
-          cover: item.cover?.url || item.cover,
-          imdb: item.imdbRatingValue || item.imdb,
-          hasResource: item.hasResource,
-          subjectType: item.subjectType,
-          directUrl: null,
-          resourceId: null,
-        });
-      }
+  for (const item of items) {
+    if (item && item.subjectId && !seenIds.has(item.subjectId)) {
+      seenIds.add(item.subjectId);
+      mergedItems.push({
+        subjectId: item.subjectId,
+        title: item.title,
+        slug: item.detailPath || (item.detailUrl ? item.detailUrl.split('/detail/')[1] : null),
+        year: item.releaseDate ? item.releaseDate.slice(0, 4) : (item.year ?? null),
+        cover: item.cover?.url || item.cover,
+        imdb: item.imdbRatingValue || item.imdb,
+        hasResource: item.hasResource,
+        subjectType: item.subjectType,
+        directUrl: null,
+        resourceId: null,
+      });
     }
   }
+
   const queryClean = cleanTitle(q);
   mergedItems.sort((a, b) => {
     const titleCleanA = cleanTitle(a.title);
@@ -1449,22 +1349,13 @@ async function handleSearch(q, type) {
     const includesB = titleCleanB.includes(queryClean) ? 1 : 0;
     if (includesB !== includesA) return includesB - includesA;
 
-    const hasResA = a.hasResource ? 1 : 0;
-    const hasResB = b.hasResource ? 1 : 0;
-    if (hasResB !== hasResA) return hasResB - hasResA;
-
-    const distA = levenshteinDistance(titleCleanA, queryClean);
-    const distB = levenshteinDistance(titleCleanB, queryClean);
-    if (distA !== distB) return distA - distB;
-
-    const yearA = parseInt(a.year, 10) || 0;
-    const yearB = parseInt(b.year, 10) || 0;
-    return yearB - yearA;
+    return 0;
   });
 
   await cacheSet(cacheKey, mergedItems, CACHE_TTL_SEARCH);
   return mergedItems;
 }
+
 
 async function handleResources(baseUrl, subjectId, se = 0, ep = 0) {
   const cacheKey = `resources:${subjectId}:${se}:${ep}`;

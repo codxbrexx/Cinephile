@@ -246,17 +246,17 @@ const groupResultsByTitle = (results, searchedLang = null) => {
   return grouped;
 };
 
-// Normalize a raw API item into our card shape
 const normalizeItem = (item, defaultSubjectType = 1) => ({
   subjectId: item.subjectId || item.id,
   name: item.title || item.name,
   poster_url: typeof item.cover === 'string' ? item.cover : (item.cover?.url || item.poster_url || item.poster || ''),
   imdb: item.imdb || item.imdbRatingValue || item.vote_average || null,
   year: item.year || (item.releaseDate ? String(item.releaseDate).slice(0, 4) : null) || (item.release_date ? item.release_date.slice(0, 4) : null) || (item.first_air_date ? item.first_air_date.slice(0, 4) : null),
-  subjectType: defaultSubjectType, // 1 = Movie, 2 = TV Series
+  subjectType: item.subjectType || defaultSubjectType, // 1 = Movie, 2 = TV Series
   slug: item.slug || item.detailPath || makeSlug(item.title || item.name || ''),
   source: item.source || 'aoneroom',
 });
+
 
 export default function SearchPage() {
   const navigate = useNavigate();
