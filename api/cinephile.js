@@ -1282,7 +1282,37 @@ async function h5Search(q, page, perPage, subjectType) {
       })
       .filter(Boolean);
 
-    return validItems;
+    // Enrich items missing covers/years with TMDB posters & release dates for display
+    const enrichedItems = await Promise.all(
+      validItems.map(async (item) => {
+        if (item.cover && item.releaseDate) return item;
+        try {
+          const cleanTitleStr = item.title.replace(/\[.*?\]/g, '').replace(/\(.*?\)/g, '').trim();
+          const tmdbRes = await fetch(
+            `https://api.themoviedb.org/3/search/multi?api_key=456824d3007e6cafa81f1eeabd3e6e93&query=${encodeURIComponent(cleanTitleStr)}`,
+            {
+              headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36' },
+              signal: AbortSignal.timeout(4500)
+            }
+          );
+          if (tmdbRes.ok) {
+            const tmdbJson = await tmdbRes.json();
+            const match = (tmdbJson.results || []).find(r => r.poster_path);
+            if (match) {
+              return {
+                ...item,
+                cover: item.cover || (match.poster_path ? `https://image.tmdb.org/t/p/w500${match.poster_path}` : null),
+                releaseDate: item.releaseDate || (match.release_date || match.first_air_date || '').slice(0, 4) || null,
+                imdbRatingValue: item.imdbRatingValue || (match.vote_average ? match.vote_average.toFixed(1) : null),
+              };
+            }
+          }
+        } catch (_) {}
+        return item;
+      })
+    );
+
+    return enrichedItems;
   } catch (fallbackErr) {
     console.error('[Cinephile API] MovieBox suggest search failed:', fallbackErr.message);
     return [];
@@ -1334,10 +1364,33 @@ async function handleSearch(q, type) {
     for (const subjectType of typesToFetch) {
       fetchPromises.push((async () => {
         try {
+          if (process.env.VERCEL_SEARCH_PROXY && !process.env.VERCEL) {
+            const currentTypeStr = subjectType === 2 ? 'tv' : 'movie';
+            const proxyUrl = `${getVercelProxyUrl()}?action=search&q=${encodeURIComponent(queryText)}&type=${currentTypeStr}`;
+            const res = await fetch(proxyUrl, {
+              headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+              },
+              signal: AbortSignal.timeout(6000),
+            });
+            if (res.ok) {
+              const json = await res.json();
+              return (json.data || []).map(r => ({
+                subjectId: r.subjectId,
+                title: r.title,
+                detailPath: r.slug,
+                releaseDate: r.year ? `${r.year}-01-01` : null,
+                cover: { url: r.cover },
+                imdbRatingValue: r.imdb,
+                hasResource: r.hasResource,
+                subjectType
+              }));
+            }
+          }
           const items = await h5Search(queryText, 1, 20, subjectType);
           return (items || []).map(item => ({
             ...item,
-            subjectType: item.subjectType || subjectType
+            subjectType
           }));
         } catch (err) {
           console.error(`[handleSearch] Search failed for query "${queryText}" type ${subjectType}:`, err);
@@ -3629,7 +3682,7 @@ export default async function handler(req, res) {
   const isGeneralBot = /bot|spider|crawler|scrape|ahrefs|semrush|bytespider|curl|wget|python|node|axios/i.test(ua);
 
   const action = req.query.action || '';
-  const isPublicAction = ['home', 'tabcontent', 'detail', 'search', 'suggest', 'season_info', 'playinfo', 'captions', 'resources'].includes(action);
+  const isPublicAction = ['home', 'tabcontent', 'detail', 'search', 'suggest', 'season_info', 'playinfo', 'captions'].includes(action);
   const isProxyAction = ['hls', 'mpd', 'segment', 'video', 'subtitle', 'transcode'].includes(action);
 
   if (!isPublicAction && (isSearchBot || isGeneralBot)) {

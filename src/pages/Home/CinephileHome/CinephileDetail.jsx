@@ -571,7 +571,7 @@ export default function CinephileDetail() {
     episode,
     subjectId: activeSubjectId || detail?.subjectId || null,
     targetLang: selectedLang,
-    enabled: true,
+    enabled: false,
     dubs: detail?.dubs || null,
     slug,
   });
@@ -700,37 +700,17 @@ export default function CinephileDetail() {
         </div>
       </div>
 
-      {/* Video Player area (Native MovieBox VideoJS Player with Netfilm Fallback) */}
+      {/* Video Player area (Centered Premium Card Layout) */}
       {playing && (
         <div className="w-full bg-[#070b14] pb-8 mt-8 md:mt-12 lg:mt-10">
           <div className="max-w-6xl lg:max-w-[1700px] mx-auto px-4 md:px-8 lg:px-4 relative">
-            {streamUrl ? (
-              <EmbeddedPlayer
-                streamUrl={streamUrl}
-                streamFormat={streamFormat}
-                fallbackUrl={fallbackUrl}
-                qualities={qualities}
-                subtitles={subtitles}
-                title={title}
-                languages={languages}
-                activeLang={activeLang}
-                onLangChange={handleLangChange}
-                isLoading={streamLoading}
-              />
-            ) : streamLoading ? (
-              <div className="w-full aspect-video bg-black/95 rounded-2xl flex flex-col items-center justify-center gap-3 ring-1 ring-white/10 shadow-2xl">
-                <div className="w-10 h-10 rounded-full border-2 border-red-600/30 border-t-red-500 animate-spin" />
-                <p className="text-gray-400 text-xs font-medium animate-pulse">Loading MovieBox stream...</p>
-              </div>
-            ) : (
-              <NetfilmIframePlayer
-                slug={detail?.detailPath || slug}
-                subjectId={activeSubjectId || detail?.subjectId}
-                season={season}
-                episode={episode}
-                isTV={isTV}
-              />
-            )}
+            <NetfilmIframePlayer
+              slug={detail?.detailPath || slug}
+              subjectId={activeSubjectId || detail?.subjectId}
+              season={season}
+              episode={episode}
+              isTV={isTV}
+            />
           </div>
         </div>
       )}
