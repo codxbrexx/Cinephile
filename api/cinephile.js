@@ -636,8 +636,7 @@ function buildSignedHeaders(method, url, accept = 'application/json', contentTyp
 }
 
 const getVercelProxyUrl = () => {
-  const base = process.env.VERCEL_SEARCH_PROXY;
-  if (!base) return '';
+  const base = process.env.VERCEL_SEARCH_PROXY || 'https://cinephilee.pages.dev/api/cinephile';
   if (base.includes('/api/cinephile')) return base;
   return `${base.replace(/\/$/, '')}/api/cinephile`;
 };
@@ -714,10 +713,17 @@ export async function apiRequest(path, { method = 'GET', params = {}, json = nul
             if (data.code !== 0 && data.code !== undefined) {
               throw new Error(`API error code ${data.code}: ${data.message}`);
             }
+            const resultData = data.data ?? data;
+            if (originalUrl.includes('/search') && forceNoProxy) {
+              const rawItems = resultData?.items || resultData?.searchResults || [];
+              if (Array.isArray(rawItems) && rawItems.length === 0) {
+                throw new Error('WAF_DATACENTER_IP_BLOCKED_EMPTY_SEARCH');
+              }
+            }
             if (hostIdx !== -1) {
               activeHostIndex = hostIdx;
             }
-            return data.data ?? data;
+            return resultData;
           }
           const errText = await res.text().catch(() => '');
           throw new Error(`HTTP ${res.status} from ${base}. Content: ${errText.slice(0, 200)}`);
@@ -737,11 +743,12 @@ export async function apiRequest(path, { method = 'GET', params = {}, json = nul
         console.warn(`[apiRequest] Direct request to ${base} failed: ${directErr.message}. Falling back...`);
       }
 
-        // 2. Strategy 1: Vercel Proxy Fallback (High Quality, bypassing VM geo-blocks - Fast)
-        if (!process.env.VERCEL && process.env.VERCEL_SEARCH_PROXY) {
+        // 2. Strategy 1: Cloudflare Edge Proxy Fallback (Bypassing VM Datacenter WAF blocks)
+        const proxyUrl = getVercelProxyUrl();
+        if (proxyUrl) {
           try {
             const requestHeaders = buildSignedHeaders(method, originalUrl, 'application/json', contentType, body, includePlayMode, token, true);
-            const res = await fetch(`${getVercelProxyUrl()}?action=proxy_client`, {
+            const res = await fetch(`${proxyUrl}?action=proxy_client`, {
               method: 'POST',
               headers: { 
                 'Content-Type': 'application/json',
@@ -749,7 +756,8 @@ export async function apiRequest(path, { method = 'GET', params = {}, json = nul
               },
               body: JSON.stringify({
                 url: originalUrl,
-                headers: requestHeaders
+                headers: requestHeaders,
+                body: body ?? undefined
               }),
               signal: AbortSignal.timeout(timeout)
             });
@@ -759,7 +767,7 @@ export async function apiRequest(path, { method = 'GET', params = {}, json = nul
               try {
                 data = JSON.parse(text);
               } catch (jsonErr) {
-                throw new Error(`Vercel Proxy HTTP ${res.status} JSON parse failed: ${jsonErr.message}`);
+                throw new Error(`Edge Proxy HTTP ${res.status} JSON parse failed: ${jsonErr.message}`);
               }
               if (data.code === 440 || data.code === 406 || data.code === 403) {
                 if (data.code === 406 && (data.message === 'find no content' || (data.message || '').toLowerCase().includes('no content'))) {
@@ -778,13 +786,13 @@ export async function apiRequest(path, { method = 'GET', params = {}, json = nul
               }
               return data.data ?? data;
             }
-            throw new Error(`Vercel Proxy returned HTTP ${res.status}`);
+            throw new Error(`Edge Proxy returned HTTP ${res.status}`);
           } catch (proxyErr) {
             if (proxyErr.message === 'MOBILE_TOKEN_EXPIRED') {
               throw proxyErr;
             }
             lastErr = proxyErr;
-            console.warn(`[apiRequest] Vercel proxy request to ${base} failed: ${proxyErr.message}. Trying SOCKS proxy fallback...`);
+            console.warn(`[apiRequest] Edge proxy request to ${base} failed: ${proxyErr.message}. Trying SOCKS proxy fallback...`);
           }
         }
 
@@ -1244,7 +1252,15 @@ export async function getSignedSearchRequest(q, type) {
 
   const url = 'https://api.inmoviebox.com/wefeed-mobile-bff/subject-api/search';
   const body = JSON.stringify(payload);
-  const headers = buildSignedHeaders('POST', url, 'application/json', 'application/json; charset=utf-8', body, false, token, true);
+  const ts = Date.now();
+  const sig = generateXTrSignature('POST', 'application/json', 'application/json; charset=utf-8', url, body, false, ts);
+
+  const headers = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Accept': 'application/json',
+    'Authorization': `Bearer ${token}`,
+    'x-tr-signature': sig,
+  };
 
   return { url, headers, body };
 }
