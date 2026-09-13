@@ -1,11 +1,11 @@
 /**
  * functions/api/cinephile.js
  *
- * Cloudflare Pages Edge Function — Executes Cinephile backend API directly
- * on Cloudflare Edge network for 100% uptime, zero 502 gateway errors, and ultra-low latency.
+ * Cloudflare Pages Edge Function — Proxies Cinephile API requests cleanly to
+ * https://api.cinephile.live/api/cinephile with CORS headers.
  */
 
-import handler from '../../api/cinephile.js';
+const BACKEND_URL = "https://api.cinephile.live/api/cinephile";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -22,57 +22,33 @@ export async function onRequest(context) {
   }
 
   const url = new URL(request.url);
-  const query = Object.fromEntries(url.searchParams.entries());
+  const targetUrl = `${BACKEND_URL}${url.search}`;
 
-  let body = {};
-  if (request.method === "POST" || request.method === "PUT") {
-    try {
-      body = await request.json();
-    } catch (_) {}
+  const forwardHeaders = new Headers();
+  forwardHeaders.set("User-Agent", request.headers.get("user-agent") || "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+  forwardHeaders.set("Accept", "application/json, text/plain, */*");
+  if (request.headers.has("content-type")) {
+    forwardHeaders.set("Content-Type", request.headers.get("content-type"));
   }
 
-  const req = {
-    method: request.method,
-    headers: Object.fromEntries(request.headers.entries()),
-    query,
-    body,
-    url: request.url,
-  };
-
-  let responseStatus = 200;
-  let responseHeaders = new Headers(CORS_HEADERS);
-  let responseBody = null;
-
-  const res = {
-    setHeader(key, value) {
-      responseHeaders.set(key, value);
-    },
-    status(code) {
-      responseStatus = code;
-      return this;
-    },
-    json(data) {
-      responseHeaders.set("Content-Type", "application/json");
-      responseBody = JSON.stringify(data);
-    },
-    send(data) {
-      responseBody = data;
-    },
-    end(data) {
-      if (data) responseBody = data;
-    },
-  };
-
   try {
-    await handler(req, res);
-    return new Response(responseBody, {
-      status: responseStatus,
+    const backendResponse = await fetch(targetUrl, {
+      method: request.method,
+      headers: forwardHeaders,
+      body: request.method !== "GET" && request.method !== "HEAD" ? request.body : null,
+    });
+
+    const responseHeaders = new Headers(backendResponse.headers);
+    Object.entries(CORS_HEADERS).forEach(([key, val]) => responseHeaders.set(key, val));
+
+    return new Response(backendResponse.body, {
+      status: backendResponse.status,
       headers: responseHeaders,
     });
   } catch (err) {
     return new Response(
-      JSON.stringify({ ok: false, error: `Cloudflare Edge Error: ${err.message}` }),
-      { status: 500, headers: { "Content-Type": "application/json", ...CORS_HEADERS } }
+      JSON.stringify({ ok: false, error: `Cloudflare Edge Proxy Error: ${err.message}` }),
+      { status: 502, headers: { "Content-Type": "application/json", ...CORS_HEADERS } }
     );
   }
 }

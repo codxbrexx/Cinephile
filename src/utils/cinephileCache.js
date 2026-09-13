@@ -124,14 +124,23 @@ export function prefetchCinephileDetail(slug, subjectId) {
 
 export const getApiBase = () => {
   let base = import.meta.env.VITE_API_BASE;
-  if (base && typeof base === 'string') {
+  if (base && typeof base === 'string' && base.trim()) {
     base = base.trim().replace(/\/+$/, '');
     if (base.endsWith('/api/cinephile')) {
       return base;
     }
     return `${base}/api/cinephile`;
   }
+
+  if (typeof window !== 'undefined' && window.location) {
+    const host = window.location.hostname;
+    if (host.includes('cinephile.live') || host.includes('pages.dev')) {
+      return 'https://api.cinephile.live/api/cinephile';
+    }
+  }
+
   return '/api/cinephile';
 };
+
 
 
