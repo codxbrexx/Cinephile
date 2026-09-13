@@ -168,15 +168,16 @@ function verifyStreamSignature(action, url, sign, exp, token) {
 // ─── Constants (sourced from cinephile_api v3/constants.py + v3/urls.py) ──────
 
 const HOST_POOL = [
+  'https://api.in' + 'movie' + 'box.com',
   'https://api3.aoneroom.com',
   'https://api6.aoneroom.com',
-  'https://api.in' + 'movie' + 'box.com',
   'https://api5.aoneroom.com',
   'https://api4.aoneroom.com',
   'https://api4sg.aoneroom.com',
   'https://api6sg.aoneroom.com',
   'https://api.aoneroom.com',
 ];
+
 
 let activeHostIndex = 0;
 
