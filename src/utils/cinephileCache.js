@@ -39,7 +39,7 @@ export async function fetchWithCache(url, cacheType = 'session', ttlMs = 10 * 60
   // 3. Perform network request and cache the result
   const promise = (async () => {
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }

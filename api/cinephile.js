@@ -865,9 +865,9 @@ async function h5Fetch(path, options = {}) {
         fetchOpts.dispatcher = directAgent;
       }
       
-      // Use a 7.5s timeout for the direct attempt locally to allow slow connections to load H5 stream sources
-      fetchOpts.signal = AbortSignal.timeout(7500);
-
+      // Use a 2.0s timeout for direct attempt
+      fetchOpts.signal = AbortSignal.timeout(2000);
+      
       const res = await fetch(originalUrl, fetchOpts);
       if (res.status === 404) {
         return res; // Target host confirmed it's 404, no need to fallback or proxy
@@ -886,7 +886,7 @@ async function h5Fetch(path, options = {}) {
   }
 
   // Fallback to proxy rotation with retries (tries up to maxRetries proxies)
-  const maxRetries = options.maxRetries ?? 3;
+  const maxRetries = options.maxRetries ?? 2;
   if (CF_PROXIES.length > 0) {
     const maxTries = Math.min(maxRetries, CF_PROXIES.length);
     for (let attempt = 0; attempt < maxTries; attempt++) {
@@ -898,7 +898,7 @@ async function h5Fetch(path, options = {}) {
       headers['X-Target-Host'] = H5_BASE;
 
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 9000); // 9.0s timeout for proxy request
+      const timeoutId = setTimeout(() => controller.abort(), 1500); // 1.5s timeout for proxy request
 
       let res;
       try {
