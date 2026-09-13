@@ -55,9 +55,17 @@ export async function onRequest(context) {
       // If backend returned empty data [] and provided pre-signed edgeSearch request:
       if (json && json.ok && Array.isArray(json.data) && json.data.length === 0 && json.edgeSearch && json.edgeSearch.url) {
         try {
+          const edgeHeaders = new Headers();
+          Object.entries(json.edgeSearch.headers || {}).forEach(([k, v]) => {
+            const lowerK = k.toLowerCase();
+            if (lowerK !== "connection" && lowerK !== "host" && lowerK !== "content-length") {
+              edgeHeaders.set(k, v);
+            }
+          });
+
           const edgeRes = await fetch(json.edgeSearch.url, {
             method: "POST",
-            headers: json.edgeSearch.headers,
+            headers: edgeHeaders,
             body: json.edgeSearch.body,
             signal: AbortSignal.timeout(5000),
           });
@@ -85,6 +93,8 @@ export async function onRequest(context) {
                 headers: { "Content-Type": "application/json", ...CORS_HEADERS }
               });
             }
+          } else {
+            console.warn(`[Cloudflare Edge] Edge MovieBox returned HTTP ${edgeRes.status}`);
           }
         } catch (edgeErr) {
           console.warn("[Cloudflare Edge] Edge MovieBox search error:", edgeErr.message);
