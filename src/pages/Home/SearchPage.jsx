@@ -6,6 +6,7 @@ import { BiMoviePlay, BiTv, BiLoaderAlt } from 'react-icons/bi';
 import CinephileCard from './CinephileHome/CinephileCard';
 import { useCinephileHome } from '../../hooks/useCinephileHome';
 import { fetchWithCache, getApiBase } from '../../utils/cinephileCache';
+import { directMovieBoxSearch, getClientMovieBoxToken } from '../../utils/movieboxSearch';
 import SEO from './SEO';
 
 const GRID_CLASSES = 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-3 sm:gap-4 mt-4';
@@ -319,11 +320,32 @@ export default function SearchPage() {
       if (searchCache[cacheKey]) return searchCache[cacheKey];
       const base = getApiBase();
       const url = `${base}?action=search&q=${encodeURIComponent(queryText)}&type=${type}`;
-      const json = await fetchWithCache(url, 'session', 60 * 60 * 1000);
-      const data = (json.ok ? (json.data ?? []) : [])
+      const json = await fetchWithCache(url, 'session', 60 * 60 * 1000).catch(() => null);
+      let rawItems = (json && json.ok ? (json.data ?? []) : []);
+
+      // Client-side Direct CORS Fallback: If backend returns empty results (VM IP ban by WAF),
+      // perform direct search from user's unblocked browser IP with native CORS
+      if ((!rawItems || rawItems.length === 0) && typeof window !== 'undefined') {
+        try {
+          const token = json?.token || (await getClientMovieBoxToken(base));
+          if (token) {
+            const direct = await directMovieBoxSearch(queryText, type, token);
+            if (Array.isArray(direct) && direct.length > 0) {
+              rawItems = direct;
+            }
+          }
+        } catch (fallbackErr) {
+          console.warn('[SearchPage] Client-side direct MovieBox search error:', fallbackErr.message);
+        }
+      }
+
+      const data = (rawItems ?? [])
         .filter(item => !isAdultContent(item.title || item.name))
         .map(item => normalizeItem({ ...item, source: 'aoneroom' }, type === 'tv' ? 2 : 1));
-      searchCache[cacheKey] = data;
+
+      if (data.length > 0) {
+        searchCache[cacheKey] = data;
+      }
       return data;
     };
 

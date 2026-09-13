@@ -1368,7 +1368,9 @@ async function handleSearch(q, type) {
     return 0;
   });
 
-  await cacheSet(cacheKey, mergedItems, CACHE_TTL_SEARCH);
+  if (mergedItems.length > 0) {
+    await cacheSet(cacheKey, mergedItems, CACHE_TTL_SEARCH);
+  }
   return mergedItems;
 }
 
@@ -3589,7 +3591,7 @@ export default async function handler(req, res) {
   const isGeneralBot = /bot|spider|crawler|scrape|ahrefs|semrush|bytespider|curl|wget|python|node|axios/i.test(ua);
 
   const action = req.query.action || '';
-  const isPublicAction = ['home', 'tabcontent', 'detail', 'search', 'suggest', 'season_info', 'playinfo', 'captions'].includes(action);
+  const isPublicAction = ['home', 'tabcontent', 'detail', 'search', 'suggest', 'season_info', 'playinfo', 'captions', 'get_token'].includes(action);
   const isProxyAction = ['hls', 'mpd', 'segment', 'video', 'subtitle', 'transcode'].includes(action);
 
   if (!isPublicAction && (isSearchBot || isGeneralBot)) {
@@ -3719,6 +3721,13 @@ export default async function handler(req, res) {
         result = await handleSuggest(q);
         break;
 
+      case 'get_token':
+        res.setHeader('Cache-Control', 'no-store, no-cache');
+        {
+          const tokenVal = await getOrFetchMobileToken().catch(() => null);
+          return res.json({ ok: true, token: tokenVal });
+        }
+
       case 'search':
         // No CDN/edge caching for search — results are query-specific and must be fresh.
         // Client-side sessionStorage in cinephileCache.js provides 60-minute deduplication.
@@ -3726,6 +3735,10 @@ export default async function handler(req, res) {
         res.setHeader('Cache-Control', 'no-store, no-cache');
         if (!q) return res.status(400).json({ error: 'Missing q' });
         result = await handleSearch(q, type ?? 'all');
+        if (Array.isArray(result) && result.length === 0) {
+          const fallbackToken = await getOrFetchMobileToken().catch(() => null);
+          return res.json({ ok: true, data: [], token: fallbackToken });
+        }
         break;
 
       case 'resources':
