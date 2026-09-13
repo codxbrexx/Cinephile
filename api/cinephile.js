@@ -1247,7 +1247,7 @@ export async function getSignedSearchRequest(q, type) {
   const token = await getOrFetchMobileToken().catch(() => null);
   if (!token) return null;
   const targetSubjectType = type === 'tv' ? 2 : type === 'movie' ? 1 : undefined;
-  const payload = { keyword: q, page: 1, perPage: 25 };
+  const payload = { keyword: q, page: 1, perPage: 20 };
   if (targetSubjectType) payload.subjectType = targetSubjectType;
 
   const url = 'https://api.inmoviebox.com/wefeed-mobile-bff/subject-api/search';
@@ -1265,7 +1265,7 @@ export async function getSignedSearchRequest(q, type) {
   return { url, headers, body };
 }
 
-async function h5Search(q, page = 1, perPage = 30, targetSubjectType = null) {
+async function h5Search(q, page = 1, perPage = 20, targetSubjectType = null) {
   // Strategy 1: Primary MovieBox Mobile API Search (Fastest & Unblocked via api.inmoviebox.com)
   try {
     const payload = { keyword: q, page, perPage };
@@ -1278,8 +1278,9 @@ async function h5Search(q, page = 1, perPage = 30, targetSubjectType = null) {
       timeout: 5000,
     });
 
-    if (mobileData?.items && Array.isArray(mobileData.items) && mobileData.items.length > 0) {
-      const parsedItems = mobileData.items
+    const rawResults = mobileData?.searchResults || mobileData?.items || [];
+    if (Array.isArray(rawResults) && rawResults.length > 0) {
+      const parsedItems = rawResults
         .map(item => ({
           subjectId: String(item.subjectId || item.id),
           title: item.title || item.name || item.word || q,
