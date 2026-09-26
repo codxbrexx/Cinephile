@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useEffect, useRef, lazy, Suspense } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
-import { FaPlay, FaStar, FaChevronLeft, FaSpinner } from 'react-icons/fa';
+import { FaPlay, FaStar, FaChevronLeft, FaSpinner, FaLock } from 'react-icons/fa';
 import { BiCalendar, BiTime, BiGlobe } from 'react-icons/bi';
 import { MdHighQuality } from 'react-icons/md';
 import { useCinephileDetail } from '../../../hooks/useCinephileDetail';
@@ -8,6 +8,8 @@ import { useCinephileStream } from '../../../hooks/useCinephileStream';
 import { fetchWithCache, getApiBase } from '../../../utils/cinephileCache';
 import SEO from '../SEO';
 import DetailPageSkeleton from '../reused/DetailPageSkeleton';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth } from '../../../firebase';
 
 const VideoJsPlayer = lazy(() => import('../../../components/VideoJsPlayer'));
 
@@ -244,7 +246,26 @@ export default function CinephileDetail() {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const subjectIdFromUrl = searchParams.get('sid');
-  const [playing, setPlaying] = useState(true);
+  const [playing, setPlaying] = useState(false);
+  const [user, setUser] = useState(undefined); // undefined = loading, null = not logged in
+  const [pendingPlay, setPendingPlay] = useState(false); // play after login
+
+  // Track Firebase auth state
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Auto-play when user logs in (if they clicked Play while logged out)
+  useEffect(() => {
+    if (pendingPlay && user) {
+      setPlaying(true);
+      setPendingPlay(false);
+    }
+  }, [user, pendingPlay]);
+
   const [useNetfilmPlayer, setUseNetfilmPlayer] = useState(false);
   const [season, setSeason] = useState(() => {
     const s = Number(searchParams.get('se') || searchParams.get('season'));
@@ -599,7 +620,15 @@ export default function CinephileDetail() {
     }
   }, [filteredDubs, navigate]);
 
-  const handlePlay = useCallback(() => setPlaying(true), []);
+  const handlePlay = useCallback(() => {
+    if (!user) {
+      // Not logged in — open auth modal and remember they want to play
+      setPendingPlay(true);
+      window.dispatchEvent(new Event('openAuthModal'));
+      return;
+    }
+    setPlaying(true);
+  }, [user]);
 
   const hasDetail = !!detail;
 
@@ -691,10 +720,19 @@ export default function CinephileDetail() {
           {!playing && (
             <button
               onClick={handlePlay}
-              className="flex items-center gap-2.5 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-bold px-6 py-3 rounded-xl shadow-lg shadow-red-900/40 transition-all duration-150 text-sm"
+              className="flex items-center gap-2.5 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-bold px-6 py-3 rounded-xl shadow-lg shadow-red-900/40 transition-all duration-150 text-sm group"
             >
-              <FaPlay className="text-xs" />
-              Play Now
+              {user === null ? (
+                <>
+                  <FaLock className="text-xs group-hover:scale-110 transition-transform" />
+                  Login to Watch
+                </>
+              ) : (
+                <>
+                  <FaPlay className="text-xs" />
+                  Play Now
+                </>
+              )}
             </button>
           )}
         </div>
