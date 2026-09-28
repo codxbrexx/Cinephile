@@ -14,6 +14,7 @@ import CastRow from "../reused/CastRow";
 import AuthModal from "../../../components/AuthModal";
 import AdBanner from "../../../components/AdBanner";
 import { useWatchlist } from "../../../context/WatchlistContext";
+import { useWatchTimeTracker } from "../../../hooks/useWatchTimeTracker";
 
 const MemoizedVideoPlayer = memo(VideoPlayer);
 
@@ -35,6 +36,8 @@ const MovieDetails = ({ movieId: movieIdProp }) => {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const { user, watchlistIds, toggleWatchlist: ctxToggleWatchlist } = useWatchlist();
   const inWatchlist = movie?.id ? watchlistIds.has(String(movie.id)) : false;
+
+  useWatchTimeTracker(user, !!movie);
 
   const relatedListRef = useRef(null);
   const relatedDragStateRef = useRef({ active: false, startX: 0, startScrollLeft: 0, moved: false });

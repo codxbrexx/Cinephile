@@ -22,6 +22,7 @@ const CinephileAnimePage = lazy(() => import('./pages/Home/CinephileHome/Cinephi
 const CinephileDetail = lazy(() => import('./pages/Home/CinephileHome/CinephileDetail'));
 const TermsOfService = lazy(() => import('./pages/Home/TermsOfService'));
 const DMCAPolicy = lazy(() => import('./pages/Home/DMCAPolicy'));
+const LeaderboardPage = lazy(() => import('./pages/Home/CinephileHome/LeaderboardPage'));
 import DomainAlertModal from './components/DomainAlertModal';
 
 function App() {
@@ -40,6 +41,7 @@ function App() {
           <Route path="/search" element={<SearchPage />} />
           <Route path="/person/:id/:slug" element={<PersonPage />} />
           <Route path="/watchlist" element={<WatchlistPage />} />
+          <Route path="/leaderboard" element={<LeaderboardPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/verify-email" element={<EmailVerificationPage />} />
           <Route path="/auth-action" element={<AuthActionPage />} />

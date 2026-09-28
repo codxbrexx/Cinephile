@@ -24,6 +24,7 @@ import AdBanner from "../../../components/AdBanner";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "../../../firebase";
 import { useWatchlist } from "../../../context/WatchlistContext";
+import { useWatchTimeTracker } from "../../../hooks/useWatchTimeTracker";
 
 const MemoizedVideoPlayer = memo(VideoPlayer);
 
@@ -72,6 +73,8 @@ const TvDetails = ({ tvId: tvIdProp }) => {
   const { user, watchlistIds, toggleWatchlist: ctxToggleWatchlist } = useWatchlist();
   const inWatchlist = tv?.id ? watchlistIds.has(String(tv.id)) : false;
   const numericTvId = Number(tvId);
+
+  useWatchTimeTracker(user, playingSeason !== null && playingEpisode !== null);
 
   const handleBack = () => {
     if (location.state?.from) {

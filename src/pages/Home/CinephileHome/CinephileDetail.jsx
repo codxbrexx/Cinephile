@@ -10,6 +10,7 @@ import SEO from '../SEO';
 import DetailPageSkeleton from '../reused/DetailPageSkeleton';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from '../../../firebase';
+import { useWatchTimeTracker } from '../../../hooks/useWatchTimeTracker';
 
 const VideoJsPlayer = lazy(() => import('../../../components/VideoJsPlayer'));
 
@@ -629,6 +630,10 @@ export default function CinephileDetail() {
     }
     setPlaying(true);
   }, [user]);
+
+  // ── Watch-time tracking ───────────────────────────────────────────────────
+  // Track time only when the user is logged in AND the player is active
+  useWatchTimeTracker(user, playing);
 
   const hasDetail = !!detail;
 

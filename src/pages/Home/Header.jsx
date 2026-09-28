@@ -2,15 +2,17 @@ import React, { useState, useEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
 import { useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import { BiSearch, BiBookmark, BiX } from 'react-icons/bi';
-import { FaSignOutAlt, FaYoutube } from 'react-icons/fa';
+import { FaSignOutAlt, FaYoutube, FaTrophy } from 'react-icons/fa';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { auth } from '../../firebase';
+import { auth, db } from '../../firebase';
+import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 
 const NAV_ITEMS = [
   { id: 'home', label: 'Home' },
   { id: 'movies', label: 'Movies' },
   { id: 'series', label: 'TV Shows' },
   { id: 'anime', label: 'Anime' },
+  { id: 'leaderboard', label: '🏆 Rankings' },
 ];
 
 const getCachedUser = () => {
@@ -20,6 +22,7 @@ const getCachedUser = () => {
     return null;
   }
 };
+
 
 function Header({ activePage, onNavigate, onOpenAuthModal }) {
   const navigate = useNavigate();
@@ -31,14 +34,40 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
   const [searchValue, setSearchValue] = useState(searchParams.get('q') || '');
   const dropdownRef = useRef(null);
 
+  const [photoError, setPhotoError] = useState(false);
+
+  useEffect(() => {
+    setPhotoError(false);
+  }, [user?.photoURL]);
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       if (currentUser) {
-        const cached = { uid: currentUser.uid, displayName: currentUser.displayName, email: currentUser.email };
+        const cached = {
+          uid: currentUser.uid,
+          displayName: currentUser.displayName,
+          email: currentUser.email,
+          photoURL: currentUser.photoURL || null,
+        };
         localStorage.setItem('cinephile_user', JSON.stringify(cached));
+
+        // Sync photoURL & displayName to Firestore leaderboard document
+        if (db && db.app) {
+          setDoc(
+            doc(db, 'leaderboard', currentUser.uid),
+            {
+              uid: currentUser.uid,
+              displayName: currentUser.displayName || currentUser.email?.split('@')[0] || 'Cinephile User',
+              photoURL: currentUser.photoURL || null,
+              lastActive: serverTimestamp(),
+            },
+            { merge: true }
+          ).catch((err) => console.warn('[Header] Sync leaderboard warning:', err));
+        }
       } else {
         localStorage.removeItem('cinephile_user');
       }
+      setPhotoError(false);
       setUser(currentUser);
     });
     return () => unsubscribe();
@@ -222,9 +251,19 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
           <div className="relative">
             <button
               onClick={toggleDropdown}
-              className="flex items-center justify-center w-8 h-8 rounded-full bg-red-600/20 border border-red-500/35 text-red-400 font-bold hover:bg-red-600 hover:text-white transition-all cursor-pointer select-none focus:outline-none hover:scale-105 active:scale-95"
+              className="flex items-center justify-center w-8 h-8 rounded-full overflow-hidden bg-red-600/20 border border-red-500/35 text-red-400 font-bold hover:scale-105 active:scale-95 transition-all cursor-pointer select-none focus:outline-none shadow-md shadow-red-950/20"
             >
-              {getInitials()}
+              {user.photoURL && !photoError ? (
+                <img
+                  src={user.photoURL}
+                  alt={user.displayName || 'Profile'}
+                  className="w-full h-full object-cover"
+                  onError={() => setPhotoError(true)}
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                getInitials()
+              )}
             </button>
 
             {/* Dropdown Menu */}

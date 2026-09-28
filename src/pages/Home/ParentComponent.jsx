@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, Suspense } from 'react';
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { BiUpArrowAlt, BiHomeAlt, BiMoviePlay, BiTv, BiSearch, BiBookmark } from 'react-icons/bi';
-import { FaUserCircle, FaSignOutAlt } from 'react-icons/fa';
+import { FaUserCircle, FaSignOutAlt, FaTrophy } from 'react-icons/fa';
 import { SiCrunchyroll } from 'react-icons/si';
 import Header from './Header';
 import { buildBrowsePath, getCategoryBySlug } from './urlFilters';
@@ -73,6 +73,7 @@ function ParentComponent() {
     : location.pathname.startsWith('/anime')        ? 'anime'
     : location.pathname.startsWith('/search')       ? 'search'
     : location.pathname.startsWith('/watchlist')    ? 'watchlist'
+    : location.pathname.startsWith('/leaderboard')  ? 'leaderboard'
     : location.pathname.startsWith('/movie/')       ? 'movies'
     : location.pathname.startsWith('/tv/')          ? 'series'
     : location.pathname.startsWith('/watch/')       ? 'home'
@@ -179,10 +180,11 @@ function ParentComponent() {
       {/* Mobile bottom navigation */}
       <nav className={`md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#070b14] border-t border-white/[0.08] shadow-[0_-10px_30px_rgba(0,0,0,0.55)] items-center justify-around px-2 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.45rem)] ${keyboardOpen ? 'hidden' : 'flex'}`}>
         {[
-          { id: 'home',   icon: BiHomeAlt,   label: 'Home'    },
-          { id: 'movies', icon: BiMoviePlay, label: 'Movies'  },
-          { id: 'series', icon: BiTv,        label: 'TV'      },
-          { id: 'anime',  icon: SiCrunchyroll, label: 'Anime' },
+          { id: 'home',        icon: BiHomeAlt,   label: 'Home'    },
+          { id: 'movies',      icon: BiMoviePlay, label: 'Movies'  },
+          { id: 'series',      icon: BiTv,        label: 'TV'      },
+          { id: 'anime',       icon: SiCrunchyroll, label: 'Anime' },
+          { id: 'leaderboard', icon: FaTrophy,    label: 'Ranks'   },
         ].map(({ id, icon: Icon, label }) => {
           const isActive = activePage === id;
           return (

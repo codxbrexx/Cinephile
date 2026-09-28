@@ -91,7 +91,7 @@ export default function CinephileAnimePage() {
       )}
 
       {!loading && !error && (
-        <div className="flex flex-col gap-8">
+        <div className="flex flex-col gap-8 px-0 md:px-2">
           {sections.length === 0 ? (
             <p className="text-gray-500 text-center pt-24">No sections found.</p>
           ) : (

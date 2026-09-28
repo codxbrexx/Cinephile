@@ -57,6 +57,15 @@ const saveUserToFirestore = async (user) => {
       emailVerified: user.emailVerified || false,
       lastLoginAt: serverTimestamp(),
     }, { merge: true });
+
+    // Also sync to public leaderboard document so photoURL & name appear instantly
+    const lbRef = doc(db, 'leaderboard', user.uid);
+    await setDoc(lbRef, {
+      uid: user.uid,
+      displayName: user.displayName || user.email?.split('@')[0] || 'Cinephile User',
+      photoURL: user.photoURL || null,
+      lastActive: serverTimestamp(),
+    }, { merge: true });
   } catch (e) {
     console.warn('[Firestore] Failed to save user profile:', e);
   }
