@@ -43,7 +43,7 @@ PlayerError.propTypes = {
 };
 
 // ─── Main VideoPlayer ─────────────────────────────────────────────────────────
-const VideoPlayer = ({ tvId, title, year, season = 1, episode = 1, defaultLang = 'en' }) => {
+const VideoPlayer = ({ tvId, title, year, season = 1, episode = 1, defaultLang = 'en', onPlayerActive }) => {
   const [selectedLang, setSelectedLang] = useState(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('cinephile_pref_lang') || defaultLang;
@@ -69,6 +69,14 @@ const VideoPlayer = ({ tvId, title, year, season = 1, episode = 1, defaultLang =
       setSelectedLang(activeLang);
     }
   }, [activeLang, selectedLang, loading]);
+
+  // Notify parent that player is active when a stream URL resolves
+  useEffect(() => {
+    if (streamUrl && onPlayerActive) {
+      onPlayerActive();
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [streamUrl]);
 
   const handleLangChange = (langCode) => {
     setSelectedLang(langCode);
@@ -123,6 +131,7 @@ VideoPlayer.propTypes = {
   season:  PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
   episode: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
   defaultLang: PropTypes.string,
+  onPlayerActive: PropTypes.func,
 };
 
 export default memo(VideoPlayer);

@@ -73,8 +73,10 @@ const TvDetails = ({ tvId: tvIdProp }) => {
   const { user, watchlistIds, toggleWatchlist: ctxToggleWatchlist } = useWatchlist();
   const inWatchlist = tv?.id ? watchlistIds.has(String(tv.id)) : false;
   const numericTvId = Number(tvId);
+  const [isPlayerActive, setIsPlayerActive] = useState(false);
 
-  useWatchTimeTracker(user, playingSeason !== null && playingEpisode !== null);
+  // Only track watch time when the player is actually streaming (not just when episode is selected)
+  useWatchTimeTracker(user, isPlayerActive);
 
   const handleBack = () => {
     if (location.state?.from) {
@@ -114,6 +116,7 @@ const TvDetails = ({ tvId: tvIdProp }) => {
     setIsDraggingSeasons(false);
     setIsDraggingRelated(false);
     setIsAuthModalOpen(false);
+    setIsPlayerActive(false);
     suppressClickRef.current = false;
     suppressSeasonClickRef.current = false;
     suppressRelatedClickRef.current = false;
@@ -725,6 +728,7 @@ const TvDetails = ({ tvId: tvIdProp }) => {
                 year={year}
                 defaultLang={location.state?.targetLang || 'en'}
                 key={`${tvId}-${playingSeason}-${playingEpisode}`}
+                onPlayerActive={() => setIsPlayerActive(true)}
               />
             ) : (
               <div className="w-full aspect-video bg-black rounded-xl flex items-center justify-center text-gray-400 font-medium">

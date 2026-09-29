@@ -23,13 +23,14 @@ export function useWatchTimeTracker(user, isPlaying) {
   const intervalRef = useRef(null);
   const userRef = useRef(user);
 
-  // Keep userRef in sync
+  // Keep userRef in sync so flush always reads the latest user
   useEffect(() => {
     userRef.current = user;
   }, [user]);
 
-  // Flush accumulated minutes to Firestore
-  const flush = async (minutes) => {
+  // Store flush in a ref so setInterval always calls the latest version (avoids stale closure)
+  const flushRef = useRef(null);
+  flushRef.current = async (minutes) => {
     const currentUser = userRef.current;
     if (!currentUser || minutes < MIN_FLUSH_MINUTES) return;
 
@@ -83,7 +84,7 @@ export function useWatchTimeTracker(user, isPlaying) {
         const elapsedMs = Date.now() - startTimeRef.current;
         const elapsedMins = elapsedMs / 60000;
         startTimeRef.current = null;
-        flush(elapsedMins);
+        flushRef.current(elapsedMins);
       }
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
@@ -103,7 +104,7 @@ export function useWatchTimeTracker(user, isPlaying) {
 
       if (elapsedMins >= 0.25) { // At least 15 seconds elapsed
         startTimeRef.current = now; // Reset timer baseline to now
-        flush(elapsedMins);
+        flushRef.current(elapsedMins);
       }
     }, FLUSH_INTERVAL_MS);
 
@@ -116,7 +117,7 @@ export function useWatchTimeTracker(user, isPlaying) {
         const elapsedMs = Date.now() - startTimeRef.current;
         const elapsedMins = elapsedMs / 60000;
         startTimeRef.current = null;
-        flush(elapsedMins);
+        flushRef.current(elapsedMins);
       }
     };
   }, [user, isPlaying]);

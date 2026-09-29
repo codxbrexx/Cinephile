@@ -34,10 +34,12 @@ const MovieDetails = ({ movieId: movieIdProp }) => {
   const [related, setRelated] = useState([]);
   const [isDraggingRelated, setIsDraggingRelated] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [isPlayerActive, setIsPlayerActive] = useState(false);
   const { user, watchlistIds, toggleWatchlist: ctxToggleWatchlist } = useWatchlist();
   const inWatchlist = movie?.id ? watchlistIds.has(String(movie.id)) : false;
 
-  useWatchTimeTracker(user, !!movie);
+  // Only track watch time when player is actually mounted & active (not just when movie data loads)
+  useWatchTimeTracker(user, isPlayerActive);
 
   const relatedListRef = useRef(null);
   const relatedDragStateRef = useRef({ active: false, startX: 0, startScrollLeft: 0, moved: false });
@@ -52,6 +54,7 @@ const MovieDetails = ({ movieId: movieIdProp }) => {
     setShowOverview(false);
     setIsDraggingRelated(false);
     setIsAuthModalOpen(false);
+    setIsPlayerActive(false);
     suppressRelatedClickRef.current = false;
   }, [movieId]);
 
@@ -352,7 +355,7 @@ const MovieDetails = ({ movieId: movieIdProp }) => {
           <div className="absolute -inset-1 bg-gradient-to-r from-red-600/30 to-blue-600/30 blur-2xl opacity-50 z-0 rounded-2xl md:rounded-[2rem]"></div>
 
           <div className="relative z-10 bg-[#0f1117]/80 backdrop-blur-xl border border-white/5 rounded-2xl md:rounded-[2rem] p-2 md:p-4 shadow-2xl mb-6 ring-1 ring-white/5">
-            <MemoizedVideoPlayer key={movieId} movieId={movieId} title={movie.title} year={movie.release_date?.slice(0, 4)} defaultLang={location.state?.targetLang || 'en'} />
+            <MemoizedVideoPlayer key={movieId} movieId={movieId} title={movie.title} year={movie.release_date?.slice(0, 4)} defaultLang={location.state?.targetLang || 'en'} onPlayerActive={() => setIsPlayerActive(true)} />
           </div>
         </div>
 
