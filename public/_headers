@@ -4,6 +4,11 @@
   Content-Type: application/javascript
   Service-Worker-Allowed: /
 
+# ads.txt for Google AdSense
+/ads.txt
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=3600
+
 # API endpoints — no cache, CORS open
 /api/*
   Access-Control-Allow-Origin: *
