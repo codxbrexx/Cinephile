@@ -23,13 +23,14 @@ const CinephileDetail = lazy(() => import('./pages/Home/CinephileHome/CinephileD
 const TermsOfService = lazy(() => import('./pages/Home/TermsOfService'));
 const DMCAPolicy = lazy(() => import('./pages/Home/DMCAPolicy'));
 const LeaderboardPage = lazy(() => import('./pages/Home/CinephileHome/LeaderboardPage'));
-import DomainAlertModal from './components/DomainAlertModal';
+import DomainAlertModal, { YoutubeSubscribePopup } from './components/DomainAlertModal';
 
 function App() {
   // useSecurityHardening();
   return (
     <Router>
       {/* <DomainAlertModal /> */}
+      <YoutubeSubscribePopup />
       <Routes>
         <Route element={<ParentComponent />}>
           <Route index element={<CinephileHomePage />} />

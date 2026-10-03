@@ -52,7 +52,7 @@ export default function CinephileHero({ movies = [], onWatch, onDetail }) {
 
   const isTV = movie.subjectType === 2;
   const ratingNum = movie.imdb ? Number(movie.imdb).toFixed(1) : null;
-  const genreText = (movie.genres ?? []).slice(0, 3).join(' · ');
+  const genreText = (movie.genres ?? []).slice(0, 3).map(g => typeof g === 'string' ? g : g.name).join(' · ');
   const year = movie.year;
 
   const slideVariants = {

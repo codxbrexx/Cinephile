@@ -10,6 +10,7 @@ import { createServer } from 'http';
 import { readFileSync, existsSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { join, dirname } from 'path';
+import { spawn } from 'child_process';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -197,18 +198,16 @@ const server = createServer(async (req, res) => {
 
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {
-    console.warn(`[dev-api-server] Port ${PORT} is in use by an old process. Clearing port...`);
-    try {
-      import('child_process').then(({ execSync }) => {
-        try { execSync(`fuser -k ${PORT}/tcp || true`); } catch (_) {}
-        setTimeout(() => {
-          server.listen(PORT, '0.0.0.0', () => {
-            console.log(`🎬 Cinephile dev API server running on port ${PORT}`);
-          });
-        }, 500);
-      });
-    } catch (_) {
-      process.exit(1);
+    console.warn(`[dev-api-server] Port ${PORT} is already in use by another running process.`);
+    console.warn(`[dev-api-server] Frontend/Vite can still connect to the existing API server.`);
+    if (process.env.NODE_ENV !== 'production' && !process.argv.includes('--no-vite')) {
+      const viteProcess = spawn('npx', ['vite'], { stdio: 'inherit', shell: true });
+      const cleanExit = () => {
+        try { viteProcess.kill(); } catch (_) {}
+        process.exit(0);
+      };
+      process.on('SIGINT', cleanExit);
+      process.on('SIGTERM', cleanExit);
     }
   } else {
     console.error('Server error:', err);
@@ -217,10 +216,16 @@ server.on('error', (err) => {
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`🎬 Cinephile dev API server running on port ${PORT}`);
+  if (process.env.NODE_ENV !== 'production' && !process.argv.includes('--no-vite')) {
+    const viteProcess = spawn('npx', ['vite'], { stdio: 'inherit', shell: true });
+    const cleanExit = () => {
+      try { viteProcess.kill(); } catch (_) {}
+      process.exit(0);
+    };
+    process.on('SIGINT', cleanExit);
+    process.on('SIGTERM', cleanExit);
+  }
 });
-
-process.on('SIGINT', () => process.exit(0));
-process.on('SIGTERM', () => process.exit(0));
 
 // ─── Render.com Free Tier Keep-Alive (auto-ping every 14 min) ────────────────
 // Render free services sleep after 15 min of inactivity. This self-ping prevents that.

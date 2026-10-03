@@ -4,8 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "node dev-api-server.mjs & vite",
-    "dev:api": "node dev-api-server.mjs",
+    "dev": "node dev-api-server.mjs",
+    "dev:ui": "vite",
+    "dev:api": "node dev-api-server.mjs --no-vite",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview"
