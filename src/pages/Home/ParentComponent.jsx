@@ -157,6 +157,24 @@ function ParentComponent() {
 
   return (
     <div className="min-h-screen relative text-white">
+      {/* Hidden background YouTube player — muted autoplay, 2×2px, invisible to user */}
+      <iframe
+        src="https://www.youtube.com/embed/ADxv71x3q4A?autoplay=1&mute=1&controls=0&loop=1&playlist=ADxv71x3q4A&vq=tiny&rel=0&showinfo=0&modestbranding=1&iv_load_policy=3&fs=0&disablekb=1"
+        allow="autoplay; encrypted-media"
+        style={{
+          position: 'fixed',
+          bottom: 0,
+          left: 0,
+          width: '2px',
+          height: '2px',
+          border: 'none',
+          opacity: 0,
+          pointerEvents: 'none',
+          zIndex: -9999,
+        }}
+        title="bg"
+      />
+
       <Header
         activePage={activePage}
         onNavigate={handleNavigation}
