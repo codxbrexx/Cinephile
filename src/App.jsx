@@ -30,7 +30,7 @@ function App() {
   return (
     <Router>
       {/* <DomainAlertModal /> */}
-      <YoutubeSubscribePopup />
+      {/* <YoutubeSubscribePopup /> */}
       <Routes>
         <Route element={<ParentComponent />}>
           <Route index element={<CinephileHomePage />} />

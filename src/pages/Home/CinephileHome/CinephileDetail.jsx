@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useEffect, useRef, lazy, Suspense } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
-import { FaPlay, FaStar, FaChevronLeft, FaSpinner, FaLock } from 'react-icons/fa';
+import { FaPlay, FaStar, FaChevronLeft, FaSpinner } from 'react-icons/fa';
 import { BiCalendar, BiTime, BiGlobe } from 'react-icons/bi';
 import { MdHighQuality } from 'react-icons/md';
 import { useCinephileDetail } from '../../../hooks/useCinephileDetail';
@@ -11,6 +11,7 @@ import DetailPageSkeleton from '../reused/DetailPageSkeleton';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from '../../../firebase';
 import { useWatchTimeTracker } from '../../../hooks/useWatchTimeTracker';
+import Sub2UnlockModal, { isYtUnlocked } from '../../../components/Sub2UnlockModal';
 
 const VideoJsPlayer = lazy(() => import('../../../components/VideoJsPlayer'));
 
@@ -249,7 +250,7 @@ export default function CinephileDetail() {
   const subjectIdFromUrl = searchParams.get('sid');
   const [playing, setPlaying] = useState(false);
   const [user, setUser] = useState(undefined); // undefined = loading, null = not logged in
-  const [pendingPlay, setPendingPlay] = useState(false); // play after login
+  const [isSubUnlockOpen, setIsSubUnlockOpen] = useState(false);
 
   // Track Firebase auth state
   useEffect(() => {
@@ -258,14 +259,6 @@ export default function CinephileDetail() {
     });
     return () => unsubscribe();
   }, []);
-
-  // Auto-play when user logs in (if they clicked Play while logged out)
-  useEffect(() => {
-    if (pendingPlay && user) {
-      setPlaying(true);
-      setPendingPlay(false);
-    }
-  }, [user, pendingPlay]);
 
   const [useNetfilmPlayer, setUseNetfilmPlayer] = useState(false);
   const [season, setSeason] = useState(() => {
@@ -622,14 +615,12 @@ export default function CinephileDetail() {
   }, [filteredDubs, navigate]);
 
   const handlePlay = useCallback(() => {
-    if (!user) {
-      // Not logged in — open auth modal and remember they want to play
-      setPendingPlay(true);
-      window.dispatchEvent(new Event('openAuthModal'));
+    if (!isYtUnlocked()) {
+      setIsSubUnlockOpen(true);
       return;
     }
     setPlaying(true);
-  }, [user]);
+  }, []);
 
   // ── Watch-time tracking ───────────────────────────────────────────────────
   // Track time only when the user is logged in AND the player is active
@@ -727,17 +718,8 @@ export default function CinephileDetail() {
               onClick={handlePlay}
               className="flex items-center gap-2.5 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-bold px-6 py-3 rounded-xl shadow-lg shadow-red-900/40 transition-all duration-150 text-sm group"
             >
-              {user === null ? (
-                <>
-                  <FaLock className="text-xs group-hover:scale-110 transition-transform" />
-                  Login to Watch
-                </>
-              ) : (
-                <>
-                  <FaPlay className="text-xs" />
-                  Play Now
-                </>
-              )}
+              <FaPlay className="text-xs" />
+              Play Now
             </button>
           )}
         </div>
@@ -825,6 +807,15 @@ export default function CinephileDetail() {
         */}
 
       </div>
+
+      <Sub2UnlockModal
+        isOpen={isSubUnlockOpen}
+        onClose={() => setIsSubUnlockOpen(false)}
+        onUnlocked={() => {
+          setIsSubUnlockOpen(false);
+          setPlaying(true);
+        }}
+      />
     </div>
   );
 }

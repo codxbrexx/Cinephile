@@ -10,6 +10,7 @@ import PropTypes from 'prop-types';
 import { FaExclamationTriangle } from 'react-icons/fa';
 import { HiSparkles } from 'react-icons/hi2';
 import { useCinephileStream } from '../../../hooks/useCinephileStream';
+import { Sub2UnlockPlayerLock, useYtUnlockState } from '../../../components/Sub2UnlockModal';
 
 const VideoJsPlayer = lazy(() => import('../../../components/VideoJsPlayer'));
 
@@ -44,6 +45,7 @@ PlayerError.propTypes = {
 
 // ─── Main VideoPlayer ─────────────────────────────────────────────────────────
 const VideoPlayer = ({ tvId, title, year, season = 1, episode = 1, defaultLang = 'en', onPlayerActive }) => {
+  const isYtUnlocked = useYtUnlockState();
   const [selectedLang, setSelectedLang] = useState(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('cinephile_pref_lang') || defaultLang;
@@ -58,7 +60,7 @@ const VideoPlayer = ({ tvId, title, year, season = 1, episode = 1, defaultLang =
     season:     Number(season),
     episode:    Number(episode),
     targetLang: selectedLang,
-    enabled:    Boolean(title),
+    enabled:    Boolean(title) && isYtUnlocked,
   });
 
   // Sync state if activeLang falls back or gets set by hook.
@@ -96,28 +98,34 @@ const VideoPlayer = ({ tvId, title, year, season = 1, episode = 1, defaultLang =
     <div className="w-full flex flex-col gap-3">
       {/* ── Player Container ── */}
       <div className="relative w-full aspect-video bg-black rounded-xl overflow-hidden ring-1 ring-white/10 shadow-[0_0_40px_rgba(0,0,0,0.5)]">
-        {loading && !streamUrl && <PlayerSkeleton />}
+        {!isYtUnlocked ? (
+          <Sub2UnlockPlayerLock />
+        ) : (
+          <>
+            {loading && !streamUrl && <PlayerSkeleton />}
 
-        {!loading && error && (
-          <PlayerError error={`Error: ${error}`} />
-        )}
+            {!loading && error && (
+              <PlayerError error={`Error: ${error}`} />
+            )}
 
-        {streamUrl && (
-          <Suspense fallback={<PlayerSkeleton />}>
-            <VideoJsPlayer
-              key={`${tvId}-${season}-${episode}`}
-              url={streamUrl}
-              mimeType={mimeType}
-              fallbackUrl={fallbackUrl}
-              qualities={qualities}
-              subtitles={subtitles}
-              title={`${title} — S${season}E${episode}`}
-              languages={languages}
-              activeLang={activeLang}
-              onLangChange={handleLangChange}
-              isLoading={loading}
-            />
-          </Suspense>
+            {streamUrl && (
+              <Suspense fallback={<PlayerSkeleton />}>
+                <VideoJsPlayer
+                  key={`${tvId}-${season}-${episode}`}
+                  url={streamUrl}
+                  mimeType={mimeType}
+                  fallbackUrl={fallbackUrl}
+                  qualities={qualities}
+                  subtitles={subtitles}
+                  title={`${title} — S${season}E${episode}`}
+                  languages={languages}
+                  activeLang={activeLang}
+                  onLangChange={handleLangChange}
+                  isLoading={loading}
+                />
+              </Suspense>
+            )}
+          </>
         )}
       </div>
     </div>

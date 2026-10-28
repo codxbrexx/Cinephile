@@ -10,6 +10,7 @@ import PropTypes from 'prop-types';
 import { FaExclamationTriangle } from 'react-icons/fa';
 import { HiSparkles } from 'react-icons/hi2';
 import { useCinephileStream } from '../../../hooks/useCinephileStream';
+import { Sub2UnlockPlayerLock, useYtUnlockState } from '../../../components/Sub2UnlockModal';
 
 const VideoJsPlayer = lazy(() => import('../../../components/VideoJsPlayer'));
 
@@ -44,6 +45,7 @@ PlayerError.propTypes = {
 
 // ─── Main VideoPlayer ─────────────────────────────────────────────────────────
 const VideoPlayer = ({ movieId, title, year, defaultLang = 'en', onPlayerActive }) => {
+  const isYtUnlocked = useYtUnlockState();
   const [selectedLang, setSelectedLang] = useState(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('cinephile_pref_lang') || defaultLang;
@@ -56,7 +58,7 @@ const VideoPlayer = ({ movieId, title, year, defaultLang = 'en', onPlayerActive 
     year,
     type:       'movie',
     targetLang: selectedLang,
-    enabled:    Boolean(title),
+    enabled:    Boolean(title) && isYtUnlocked,
   });
 
   // Sync state if activeLang falls back or gets set by hook.
@@ -94,28 +96,34 @@ const VideoPlayer = ({ movieId, title, year, defaultLang = 'en', onPlayerActive 
     <div className="w-full flex flex-col gap-3">
       {/* ── Player Container ── */}
       <div className="relative w-full aspect-video bg-black rounded-xl overflow-hidden ring-1 ring-white/10 shadow-[0_0_40px_rgba(0,0,0,0.5)]">
-        {loading && !streamUrl && <PlayerSkeleton />}
+        {!isYtUnlocked ? (
+          <Sub2UnlockPlayerLock />
+        ) : (
+          <>
+            {loading && !streamUrl && <PlayerSkeleton />}
 
-        {!loading && error && (
-          <PlayerError error={`Error: ${error}`} />
-        )}
+            {!loading && error && (
+              <PlayerError error={`Error: ${error}`} />
+            )}
 
-        {streamUrl && (
-          <Suspense fallback={<PlayerSkeleton />}>
-            <VideoJsPlayer
-              key={movieId}
-              url={streamUrl}
-              mimeType={mimeType}
-              fallbackUrl={fallbackUrl}
-              qualities={qualities}
-              subtitles={subtitles}
-              title={title}
-              languages={languages}
-              activeLang={activeLang}
-              onLangChange={handleLangChange}
-              isLoading={loading}
-            />
-          </Suspense>
+            {streamUrl && (
+              <Suspense fallback={<PlayerSkeleton />}>
+                <VideoJsPlayer
+                  key={movieId}
+                  url={streamUrl}
+                  mimeType={mimeType}
+                  fallbackUrl={fallbackUrl}
+                  qualities={qualities}
+                  subtitles={subtitles}
+                  title={title}
+                  languages={languages}
+                  activeLang={activeLang}
+                  onLangChange={handleLangChange}
+                  isLoading={loading}
+                />
+              </Suspense>
+            )}
+          </>
         )}
       </div>
     </div>
