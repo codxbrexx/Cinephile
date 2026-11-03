@@ -3760,6 +3760,33 @@ export default async function handler(req, res) {
           return res.json({ ok: true, token: tokenVal });
         }
 
+      case 'yt_stats': {
+        res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600, stale-while-revalidate=86400');
+        try {
+          const ytRes = await fetch('https://www.youtube.com/@Muntazir-Ali', {
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+              'Accept-Language': 'en-US,en;q=0.9',
+            },
+            signal: AbortSignal.timeout(6000),
+          });
+          const html = await ytRes.text();
+          const match = html.match(/"userInteractionCount":\s*"(\d+)"/);
+          const count = match ? Number(match[1]) : 3260;
+          let formatted = '3.26K subscribers';
+          if (count >= 1000000) {
+            formatted = `${(count / 1000000).toFixed(2).replace(/\.00$/, '').replace(/(\.[1-9])0$/, '$1')}M subscribers`;
+          } else if (count >= 1000) {
+            formatted = `${(count / 1000).toFixed(2).replace(/\.00$/, '').replace(/(\.[1-9])0$/, '$1')}K subscribers`;
+          } else {
+            formatted = `${count} subscribers`;
+          }
+          return res.status(200).json({ ok: true, count, formatted });
+        } catch {
+          return res.status(200).json({ ok: true, count: 3260, formatted: '3.26K subscribers' });
+        }
+      }
+
       case 'search':
         // No CDN/edge caching for search — results are query-specific and must be fresh.
         // Client-side sessionStorage in cinephileCache.js provides 60-minute deduplication.

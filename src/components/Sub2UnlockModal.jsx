@@ -3,6 +3,7 @@ import PropTypes from 'prop-types';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaYoutube, FaCheck, FaTimes, FaExternalLinkAlt } from 'react-icons/fa';
 import { MdVerified } from 'react-icons/md';
+import { getApiBase } from '../utils/cinephileCache';
 
 export const YT_CHANNEL_URL = 'https://www.youtube.com/@Muntazir-Ali?sub_confirmation=1';
 export const YT_CHANNEL_AVATAR = '/channel-avatar.jpg';
@@ -42,9 +43,49 @@ export function useYtUnlockState() {
 }
 
 /**
+ * Hook to fetch and return real-time subscriber count
+ */
+export function useYtSubscribers() {
+  const [subscribers, setSubscribers] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('cinephile_yt_sub_count') || '3.26K subscribers';
+    }
+    return '3.26K subscribers';
+  });
+
+  useEffect(() => {
+    let active = true;
+    const fetchStats = async () => {
+      try {
+        const base = getApiBase();
+        const res = await fetch(`${base}?action=yt_stats`, { signal: AbortSignal.timeout(6000) });
+        if (res.ok) {
+          const json = await res.json();
+          if (json && json.formatted && active) {
+            setSubscribers(json.formatted);
+            try {
+              localStorage.setItem('cinephile_yt_sub_count', json.formatted);
+            } catch (storageErr) {
+              console.warn('[Sub2Unlock] Failed to cache subscriber count:', storageErr);
+            }
+          }
+        }
+      } catch {
+        // Keeps latest known or cached value
+      }
+    };
+    fetchStats();
+    return () => { active = false; };
+  }, []);
+
+  return subscribers;
+}
+
+/**
  * Modal Popup: Modern, Human-crafted, Creator Support / Unlock Dialog
  */
 export default function Sub2UnlockModal({ isOpen, onClose, onUnlocked }) {
+  const subscribers = useYtSubscribers();
   const [verifying, setVerifying] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(5);
   const [unlocked, setUnlocked] = useState(false);
@@ -119,7 +160,7 @@ export default function Sub2UnlockModal({ isOpen, onClose, onUnlocked }) {
                   <div className="flex items-center gap-2 text-xs text-gray-400">
                     <span className="font-mono">@Muntazir-Ali</span>
                     <span>•</span>
-                    <span className="text-gray-300 font-medium">1.75K subscribers</span>
+                    <span className="text-gray-300 font-medium">{subscribers}</span>
                   </div>
                 </div>
               </div>
@@ -203,6 +244,7 @@ Sub2UnlockModal.propTypes = {
  * Inline Player Lock: Clean, authentic player overlay for Movie & TV detail views
  */
 export function Sub2UnlockPlayerLock({ onUnlocked }) {
+  const subscribers = useYtSubscribers();
   const [verifying, setVerifying] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(5);
   const [unlocked, setUnlocked] = useState(false);
@@ -256,7 +298,7 @@ export function Sub2UnlockPlayerLock({ onUnlocked }) {
         <div className="flex items-center gap-2 text-xs text-gray-400 mb-3">
           <span className="font-mono">@Muntazir-Ali</span>
           <span>•</span>
-          <span className="text-gray-300 font-medium">1.75K subscribers</span>
+          <span className="text-gray-300 font-medium">{subscribers}</span>
         </div>
 
         <h4 className="text-white font-bold text-base sm:text-lg mb-1.5">
