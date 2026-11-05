@@ -21,7 +21,7 @@ import {
   updateDoc,
   deleteDoc,
   query,
-  orderBy,
+  where,
   limit,
   serverTimestamp,
 } from 'firebase/firestore';
@@ -109,23 +109,35 @@ export default function RequestPage() {
     if (!db || !db.app) return;
     setFeedLoading(true);
     try {
-      const q = query(
-        collection(db, 'requests'),
-        orderBy('createdAt', 'desc'),
-        limit(100)
-      );
+      let q;
+      if (isAdmin) {
+        q = query(collection(db, 'requests'), limit(150));
+      } else if (user?.uid) {
+        q = query(collection(db, 'requests'), where('userId', '==', user.uid), limit(50));
+      } else {
+        setFeedLoading(false);
+        return;
+      }
       const snap = await getDocs(q);
       const items = snap.docs.map((docSnap) => ({
         id: docSnap.id,
         ...docSnap.data(),
       }));
+
+      // Sort in memory by createdAt descending
+      items.sort((a, b) => {
+        const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : new Date(a.createdAt || 0).getTime();
+        const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : new Date(b.createdAt || 0).getTime();
+        return timeB - timeA;
+      });
+
       setRequestsList(items);
     } catch (err) {
       console.warn('[RequestPage] Fetch requests error:', err);
     } finally {
       setFeedLoading(false);
     }
-  }, []);
+  }, [isAdmin, user]);
 
   useEffect(() => {
     if (activeTab === 'admin_inbox' || activeTab === 'my_requests') {
