@@ -74,6 +74,7 @@ function ParentComponent() {
     : location.pathname.startsWith('/search')       ? 'search'
     : location.pathname.startsWith('/watchlist')    ? 'watchlist'
     : location.pathname.startsWith('/leaderboard')  ? 'leaderboard'
+    : location.pathname.startsWith('/request')      ? 'request'
     : location.pathname.startsWith('/movie/')       ? 'movies'
     : location.pathname.startsWith('/tv/')          ? 'series'
     : location.pathname.startsWith('/watch/')       ? 'home'
@@ -146,6 +147,7 @@ function ParentComponent() {
     else if (page === 'movies' || page === 'cinephile-movies') navigate('/movies');
     else if (page === 'series' || page === 'cinephile-tv')     navigate('/series');
     else if (page === 'anime' || page === 'cinephile-anime')   navigate('/anime');
+    else if (page === 'request')                              navigate('/request');
     else                                                    navigate(`/${page}`);
   };
 

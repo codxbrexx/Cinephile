@@ -3787,6 +3787,44 @@ export default async function handler(req, res) {
         }
       }
 
+      case 'submit_request': {
+        res.setHeader('Cache-Control', 'no-store, no-cache');
+        const reqData = req.body || {};
+        const { title: reqTitle, category: reqCat, year: reqYear, language: reqLang, notes: reqNotes, userName: reqUser, userEmail: reqEmail } = reqData;
+        if (!reqTitle) {
+          return res.status(400).json({ ok: false, error: 'Title is required' });
+        }
+
+        // If Telegram Bot Token and Chat ID are configured in environment, send instant alert!
+        const tgToken = process.env.TELEGRAM_BOT_TOKEN;
+        const tgChatId = process.env.TELEGRAM_CHAT_ID;
+        if (tgToken && tgChatId) {
+          try {
+            const message = `🎬 *New Request on Cinephile!*\n\n` +
+              `📌 *Title:* ${reqTitle}\n` +
+              `🏷️ *Category:* ${reqCat || 'movie'}\n` +
+              (reqYear ? `📅 *Year:* ${reqYear}\n` : '') +
+              (reqLang ? `🎧 *Language:* ${reqLang}\n` : '') +
+              `👤 *User:* ${reqUser || 'Anonymous'} (${reqEmail || 'No email'})\n` +
+              (reqNotes ? `📝 *Notes:* ${reqNotes}\n` : '');
+
+            await fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                chat_id: tgChatId,
+                text: message,
+                parse_mode: 'Markdown',
+              }),
+            });
+          } catch (tgErr) {
+            console.warn('[Request] Telegram notification error:', tgErr.message);
+          }
+        }
+
+        return res.status(200).json({ ok: true, message: 'Request received successfully' });
+      }
+
       case 'search':
         // No CDN/edge caching for search — results are query-specific and must be fresh.
         // Client-side sessionStorage in cinephileCache.js provides 60-minute deduplication.

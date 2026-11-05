@@ -23,6 +23,7 @@ const CinephileDetail = lazy(() => import('./pages/Home/CinephileHome/CinephileD
 const TermsOfService = lazy(() => import('./pages/Home/TermsOfService'));
 const DMCAPolicy = lazy(() => import('./pages/Home/DMCAPolicy'));
 const LeaderboardPage = lazy(() => import('./pages/Home/CinephileHome/LeaderboardPage'));
+const RequestPage = lazy(() => import('./pages/Home/RequestPage'));
 import DomainAlertModal, { YoutubeSubscribePopup } from './components/DomainAlertModal';
 
 function App() {
@@ -43,6 +44,7 @@ function App() {
           <Route path="/person/:id/:slug" element={<PersonPage />} />
           <Route path="/watchlist" element={<WatchlistPage />} />
           <Route path="/leaderboard" element={<LeaderboardPage />} />
+          <Route path="/request" element={<RequestPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/verify-email" element={<EmailVerificationPage />} />
           <Route path="/auth-action" element={<AuthActionPage />} />
