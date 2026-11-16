@@ -3772,8 +3772,8 @@ export default async function handler(req, res) {
           });
           const html = await ytRes.text();
           const match = html.match(/"userInteractionCount":\s*"(\d+)"/);
-          const count = match ? Number(match[1]) : 3260;
-          let formatted = '3.26K subscribers';
+          const count = match ? Number(match[1]) : 4980;
+          let formatted = '4.98K subscribers';
           if (count >= 1000000) {
             formatted = `${(count / 1000000).toFixed(2).replace(/\.00$/, '').replace(/(\.[1-9])0$/, '$1')}M subscribers`;
           } else if (count >= 1000) {

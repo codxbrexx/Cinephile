@@ -59,7 +59,56 @@ export async function onRequest(context) {
     }
   }
 
-  // 2. Normal Proxy to Oracle Cloud VM Backend
+  // 2. Real-time YouTube Channel Stats (cached at Cloudflare Edge)
+  if (url.searchParams.get("action") === "yt_stats") {
+    try {
+      const ytRes = await fetch("https://www.youtube.com/@Muntazir-Ali", {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+          "Accept-Language": "en-US,en;q=0.9",
+        },
+        signal: AbortSignal.timeout(5000),
+      });
+
+      let count = 4980;
+      if (ytRes.ok) {
+        const html = await ytRes.text();
+        const match = html.match(/"userInteractionCount":\s*"(\d+)"/);
+        if (match && match[1]) {
+          count = Number(match[1]);
+        }
+      }
+
+      let formatted = `${count} subscribers`;
+      if (count >= 1000000) {
+        formatted = `${(count / 1000000).toFixed(2).replace(/\.00$/, "").replace(/(\.[1-9])0$/, "$1")}M subscribers`;
+      } else if (count >= 1000) {
+        formatted = `${(count / 1000).toFixed(2).replace(/\.00$/, "").replace(/(\.[1-9])0$/, "$1")}K subscribers`;
+      }
+
+      return new Response(
+        JSON.stringify({ ok: true, count, formatted }),
+        {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": "public, max-age=180, s-maxage=300, stale-while-revalidate=86400",
+            ...CORS_HEADERS,
+          },
+        }
+      );
+    } catch {
+      return new Response(
+        JSON.stringify({ ok: true, count: 4980, formatted: "4.98K subscribers", fallback: true }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json", ...CORS_HEADERS },
+        }
+      );
+    }
+  }
+
+  // 3. Normal Proxy to Oracle Cloud VM Backend
   const targetUrl = `${BACKEND_URL}${url.search}`;
   const forwardHeaders = new Headers();
   forwardHeaders.set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");

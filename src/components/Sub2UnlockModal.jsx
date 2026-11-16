@@ -48,30 +48,40 @@ export function useYtUnlockState() {
 export function useYtSubscribers() {
   const [subscribers, setSubscribers] = useState(() => {
     if (typeof window !== 'undefined') {
-      return localStorage.getItem('cinephile_yt_sub_count') || '3.26K subscribers';
+      const cached = localStorage.getItem('cinephile_yt_sub_count');
+      // If cached value is older/stale (e.g. 1.75K, 3.26K, etc.), ignore it and use fresh count
+      if (cached && !cached.startsWith('1.') && !cached.startsWith('2.') && !cached.startsWith('3.')) {
+        return cached;
+      }
     }
-    return '3.26K subscribers';
+    return '4.98K subscribers';
   });
 
   useEffect(() => {
     let active = true;
     const fetchStats = async () => {
-      try {
-        const base = getApiBase();
-        const res = await fetch(`${base}?action=yt_stats`, { signal: AbortSignal.timeout(6000) });
-        if (res.ok) {
-          const json = await res.json();
-          if (json && json.formatted && active) {
-            setSubscribers(json.formatted);
-            try {
-              localStorage.setItem('cinephile_yt_sub_count', json.formatted);
-            } catch (storageErr) {
-              console.warn('[Sub2Unlock] Failed to cache subscriber count:', storageErr);
+      const endpoints = [
+        '/api/cinephile?action=yt_stats',
+        `${getApiBase()}?action=yt_stats`
+      ];
+
+      for (const endpoint of endpoints) {
+        try {
+          const res = await fetch(endpoint, { signal: AbortSignal.timeout(5000) });
+          if (res.ok) {
+            const json = await res.json();
+            if (json && json.formatted && active) {
+              setSubscribers(json.formatted);
+              try {
+                localStorage.setItem('cinephile_yt_sub_count', json.formatted);
+                localStorage.setItem('cinephile_yt_sub_ts', Date.now().toString());
+              } catch (_) {}
+              return;
             }
           }
+        } catch (_) {
+          // Try next endpoint
         }
-      } catch {
-        // Keeps latest known or cached value
       }
     };
     fetchStats();
