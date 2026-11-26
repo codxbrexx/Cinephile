@@ -16,7 +16,8 @@
 
 # All pages — security headers
 /*
-  Permissions-Policy: fullscreen=*, picture-in-picture=*, autoplay=*, encrypted-media=*, screen-wake-lock=*
-  Feature-Policy: fullscreen *; picture-in-picture *; autoplay *; encrypted-media *
   X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: fullscreen=*, picture-in-picture=*, autoplay=*, encrypted-media=*, screen-wake-lock=*
   Content-Security-Policy: default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; font-src 'self' data: https:; img-src 'self' data: blob: https:; connect-src 'self' https: wss: data: blob:; media-src 'self' https: blob: data:; frame-src 'self' https:; worker-src 'self' blob:;
