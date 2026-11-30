@@ -13,7 +13,6 @@ const NAV_ITEMS = [
   { id: 'series', label: 'TV Shows' },
   { id: 'anime', label: 'Anime' },
   { id: 'leaderboard', label: '🏆 Rankings' },
-  { id: 'request', label: 'Request' },
 ];
 
 const getCachedUser = () => {
@@ -234,19 +233,6 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
             <BiSearch className="text-xl" />
           </button>
         )}
-
-        {/* Mobile Request Button */}
-        <button
-          onClick={() => onNavigate('request')}
-          className={`md:hidden flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full border transition-colors ${
-            activePage === 'request'
-              ? 'bg-red-600 border-red-500 text-white shadow-sm'
-              : 'bg-white/[0.05] border-white/10 text-gray-300 hover:text-white'
-          }`}
-          aria-label="Request"
-        >
-          Request
-        </button>
 
         {/* Profile Dropdown / Sign In Button */}
         {user ? (
