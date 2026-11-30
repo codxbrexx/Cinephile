@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaTimes, FaGoogle, FaEnvelope, FaLock, FaUser, FaSpinner, FaExclamationCircle, FaCheckCircle } from 'react-icons/fa';
 
@@ -7,6 +7,9 @@ import {
   createUserWithEmailAndPassword, 
   signInWithEmailAndPassword, 
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  GoogleAuthProvider,
   fetchSignInMethodsForEmail,
   linkWithCredential,
   EmailAuthProvider,
@@ -28,6 +31,8 @@ const FIREBASE_ERRORS = {
   'auth/popup-closed-by-user':        'Sign-in popup was closed. Please try again.',
   'auth/cancelled-popup-request':     'Another sign-in popup is already open.',
   'auth/popup-blocked':               'Popup was blocked by your browser. Please allow popups and try again.',
+  'auth/unauthorized-domain':         'This domain is not authorized in Firebase Console (Authentication → Settings → Authorized domains).',
+  'auth/account-exists-with-different-credential': 'An account already exists with this email. Log in with your password to link Google.',
   'auth/user-disabled':               'This account has been disabled. Contact support.',
 };
 
@@ -86,6 +91,21 @@ export default function AuthModal({ isOpen, onClose }) {
 
   const [verificationSent, setVerificationSent] = useState(false);
   const [honeypot, setHoneypot] = useState('');
+
+  // Complete Google sign-in if returning from a redirect fallback
+  useEffect(() => {
+    if (!auth?.app) return;
+    getRedirectResult(auth)
+      .then((result) => {
+        if (result?.user) {
+          saveUserToFirestore(result.user).catch(console.error);
+          if (isOpen && onClose) onClose();
+        }
+      })
+      .catch((err) => {
+        if (err?.code) setError(getFirebaseError(err));
+      });
+  }, []);
 
   // Clear errors when switching tabs
   const handleSwitchTab = (toLogin) => {
@@ -181,7 +201,7 @@ export default function AuthModal({ isOpen, onClose }) {
   };
 
   const handleGoogleSignIn = async () => {
-    if (!auth || !googleProvider) {
+    if (!auth?.app || !googleProvider) {
       setError('Google Sign-In is not initialized or configured.');
       return;
     }
@@ -193,7 +213,25 @@ export default function AuthModal({ isOpen, onClose }) {
       saveUserToFirestore(result.user).catch(console.error);
       onClose();
     } catch (err) {
-      setError(getFirebaseError(err));
+      if (
+        err?.code === 'auth/popup-blocked' ||
+        err?.code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          setError(getFirebaseError(redirectErr));
+        }
+      } else if (err?.code === 'auth/account-exists-with-different-credential') {
+        const cred = GoogleAuthProvider.credentialFromError(err);
+        if (cred) setPendingGoogleCred(cred);
+        if (err?.customData?.email) setEmail(err.customData.email);
+        setIsLogin(true);
+        setError(getFirebaseError(err));
+      } else {
+        setError(getFirebaseError(err));
+      }
     } finally {
       setLoading(false);
     }
