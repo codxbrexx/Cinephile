@@ -352,6 +352,22 @@ export default function SearchPage() {
         }
       }
 
+      // Direct Client-Side MovieBox Fallback: If backend timed out (502/504) or returned empty,
+      // fetch token and search api.inmoviebox.com directly from user's residential browser IP
+      if ((!rawItems || rawItems.length === 0) && typeof window !== 'undefined') {
+        try {
+          const token = await getClientMovieBoxToken(base);
+          if (token) {
+            const directItems = await directMovieBoxSearch(queryText, type, token);
+            if (Array.isArray(directItems) && directItems.length > 0) {
+              rawItems = directItems;
+            }
+          }
+        } catch (directErr) {
+          console.warn('[SearchPage] Direct MovieBox search fallback error:', directErr.message);
+        }
+      }
+
       const data = (rawItems ?? [])
         .filter(item => !isAdultContent(item.title || item.name))
         .map(item => normalizeItem({ ...item, source: 'aoneroom' }, type === 'tv' ? 2 : 1));

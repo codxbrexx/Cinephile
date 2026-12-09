@@ -3793,7 +3793,10 @@ export default async function handler(req, res) {
         // s-maxage=1800 was causing Cloudflare to cache stale/error responses for 30 min for all users.
         res.setHeader('Cache-Control', 'no-store, no-cache');
         if (!q) return res.status(400).json({ error: 'Missing q' });
-        result = await handleSearch(q, type ?? 'all');
+        result = await Promise.race([
+          handleSearch(q, type ?? 'all'),
+          new Promise((resolve) => setTimeout(() => resolve([]), 8000)),
+        ]);
         if (Array.isArray(result) && result.length === 0) {
           const edgeSearch = await getSignedSearchRequest(q, type ?? 'all').catch(() => null);
           return res.json({ ok: true, data: [], edgeSearch });
