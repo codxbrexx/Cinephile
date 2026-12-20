@@ -59,7 +59,7 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
     ? `/videoPlayPage/${slug}?type=/tv/detail&detailSe=${season}&detailEp=${episode}&lang=en`
     : `/videoPlayPage/${slug}?type=/movie/detail&lang=en`;
 
-  const [embedOrigin, setEmbedOrigin] = useState('https://netnaija.film');
+  const [embedOrigin, setEmbedOrigin] = useState('https://netfilm.world');
   const iframeSrc = `${embedOrigin}${pathQuery}`;
 
   const [status, setStatus] = useState('checking'); // 'checking' | 'ready' | 'failed'
@@ -87,17 +87,17 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
     };
 
     (async () => {
-      // Try netnaija.film first, fallback to netfilm.world if unreachable/timeout
-      if (await checkHost('https://netnaija.film')) {
+      // Try netfilm.world first (active & fast), fallback to netnaija.film if unreachable/timeout
+      if (await checkHost('https://netfilm.world')) {
         if (active) {
-          setEmbedOrigin('https://netnaija.film');
+          setEmbedOrigin('https://netfilm.world');
           setStatus('ready');
         }
         return;
       }
-      if (await checkHost('https://netfilm.world')) {
+      if (await checkHost('https://netnaija.film')) {
         if (active) {
-          setEmbedOrigin('https://netfilm.world');
+          setEmbedOrigin('https://netnaija.film');
           setStatus('ready');
         }
         return;
