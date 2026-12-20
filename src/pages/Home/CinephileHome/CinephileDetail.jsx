@@ -54,11 +54,11 @@ function EmbeddedPlayer({ streamUrl, streamFormat, fallbackUrl, qualities = [], 
 }
 
 // ── Netfilm / Loklok Iframe Player ─────────────────────────────────────────────
-function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
-  // Netnaija Player (Active)
-  const iframeSrc = isTV
-    ? `https://netnaija.film/videoPlayPage/${slug}?type=/tv/detail&detailSe=${season}&detailEp=${episode}&lang=en`
-    : `https://netnaija.film/videoPlayPage/${slug}?type=/movie/detail&lang=en`;
+function NetfilmIframePlayer({ slug, subjectId }) {
+  // Netnaija Player (Active) — use ?type=/movie/detail without detailSe/detailEp/lang=en,
+  // because those params cause netnaija.film's episode sidebar next to the player to stay blank.
+  const idParam = subjectId ? `id=${subjectId}&` : '';
+  const iframeSrc = `https://netnaija.film/videoPlayPage/${slug}?${idParam}type=/movie/detail`;
 
   const [status, setStatus] = useState('checking'); // 'checking' | 'ready' | 'failed'
   const [containerWidth, setContainerWidth] = useState(1152);
