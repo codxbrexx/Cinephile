@@ -159,23 +159,23 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
 
   // Proportional responsive math based on desktop configuration (1600x1876 native iframe dimensions)
   const activeWidth = isFs ? windowWidth : containerWidth;
-  const activeHeight = isFs ? window.innerHeight : (activeWidth / 2.0785);
+  const activeHeight = isFs ? window.innerHeight : (activeWidth / 2.318);
 
   const scale = (1.04 * activeWidth) / 1600;
   const leftOffset = -0.02 * activeWidth;
   
-  // Center vertically when in fullscreen mode, otherwise align y=186px to container top
+  // Center vertically when in fullscreen mode, otherwise use baseline offset
   const topOffset = isFs
-    ? (activeHeight / 2 - 555.5 * scale)
-    : -139 * (activeWidth / 1152);
+    ? (activeHeight / 2 - 525.5 * scale)
+    : -145 * (activeWidth / 1152);
 
-  const clipTop = isFs ? Math.round(Math.max(0, (activeHeight - activeWidth / 2.0785) / 2)) : 0;
-  const clipBottom = isFs ? Math.round(Math.max(0, ((activeHeight - activeWidth / 2.0785) / 2) - 12)) : 0;
+  const clipTop = isFs ? Math.round(Math.max(0, (activeHeight - activeWidth / 2.318) / 2)) : 0;
+  const clipBottom = isFs ? Math.round(Math.max(0, ((activeHeight - activeWidth / 2.318) / 2) - 12)) : 0;
 
   return (
     <div
       ref={containerRef}
-      className="relative w-full aspect-[16/7.70] md:aspect-[16/7.70] overflow-hidden bg-black z-10 rounded-sm md:rounded-md ring-1 ring-white/10 shadow-2xl"
+      className="relative w-full aspect-[16/6.90] md:aspect-[16/6.94] overflow-hidden bg-black z-10 rounded-sm md:rounded-md ring-1 ring-white/10 shadow-2xl"
     >
       {/* Cinematic Theater Ambient Backlight Glow */}
       <div className="absolute -inset-10 bg-gradient-to-tr from-red-600/20 via-purple-600/10 to-transparent filter blur-3xl opacity-50 pointer-events-none -z-10 animate-pulse duration-[4000ms]" />
@@ -227,8 +227,8 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
               '--iframe-top': `${topOffset}px`,
               '--clip-top': `${clipTop}px`,
               '--clip-bottom': `${clipBottom}px`,
-              clipPath: isFs ? `inset(${clipTop}px 0px ${clipBottom}px 0px)` : 'inset(186px 32px 951px 32px)',
-              WebkitClipPath: isFs ? `inset(${clipTop}px 0px ${clipBottom}px 0px)` : 'inset(186px 32px 951px 32px)',
+              clipPath: isFs ? `inset(${clipTop}px 0px ${clipBottom}px 0px)` : 'inset(194px 32px 1019px 32px)',
+              WebkitClipPath: isFs ? `inset(${clipTop}px 0px ${clipBottom}px 0px)` : 'inset(194px 32px 1019px 32px)',
             }}
             className="absolute border-none z-10"
             scrolling="no"
