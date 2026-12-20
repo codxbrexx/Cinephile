@@ -233,7 +233,8 @@ function isBlockedH5Item(name, badge) {
   return (
     n.includes('marathi') || b.includes('marathi') ||
     n.includes('deool band') || n.includes('deoolband') ||
-    n.includes('world cup') || n.includes('worldcup')
+    n.includes('world cup') || n.includes('worldcup') ||
+    n.includes('avengers: doomsday') || n.includes('avengers doomsday')
   );
 }
 
