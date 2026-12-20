@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { getApiBase } from '../utils/cinephileCache';
+import { fetchApiWithFallback } from '../utils/cinephileCache';
 
 const getCacheKey = (tabId) => `cinephile_cache_tab_${tabId}`;
 const CACHE_TTL = 30 * 60 * 1000; // 30 minutes client cache
@@ -57,21 +57,16 @@ export function useCinephileTab(tabId = '0') {
       setLoading(true);
     }
 
-    const base = getApiBase();
-
     const fetchTabFeed = async () => {
       let tabRes = null;
 
-      // Primary: try tabcontent action
+      // Primary: try tabcontent action (with automatic timeout + Cloudflare Edge fallback)
       try {
-        const r = await fetch(`${base}?action=tabcontent&tabId=${encodeURIComponent(tabId)}`);
-        if (r.ok) {
-          const json = await r.json();
-          if (json && json.ok !== false) {
-            const res = json.data ?? json;
-            if (res && Array.isArray(res.sections) && res.sections.length > 0) {
-              tabRes = res;
-            }
+        const json = await fetchApiWithFallback(`action=tabcontent&tabId=${encodeURIComponent(tabId)}`, 4500);
+        if (json && json.ok !== false) {
+          const res = json.data ?? json;
+          if (res && Array.isArray(res.sections) && res.sections.length > 0) {
+            tabRes = res;
           }
         }
       } catch (_) {}
@@ -79,14 +74,11 @@ export function useCinephileTab(tabId = '0') {
       // Fallback: try action=home if tabcontent failed or returned empty
       if (!tabRes) {
         try {
-          const r2 = await fetch(`${base}?action=home`);
-          if (r2.ok) {
-            const json2 = await r2.json();
-            if (json2 && json2.ok !== false) {
-              const res2 = json2.data ?? json2;
-              if (res2 && Array.isArray(res2.sections) && res2.sections.length > 0) {
-                tabRes = res2;
-              }
+          const json2 = await fetchApiWithFallback('action=home', 4500);
+          if (json2 && json2.ok !== false) {
+            const res2 = json2.data ?? json2;
+            if (res2 && Array.isArray(res2.sections) && res2.sections.length > 0) {
+              tabRes = res2;
             }
           }
         } catch (_) {}

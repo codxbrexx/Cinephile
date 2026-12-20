@@ -162,6 +162,24 @@ export function prefetchCinephileDetail(slug, subjectId) {
 let _primaryApiDead = false;
 let _primaryApiDeadUntil = 0;
 
+/**
+ * Cross-browser timeout helper (works on older iOS Safari / Android WebView
+ * where AbortSignal.timeout is not supported).
+ */
+export function createTimeoutSignal(ms = 6000) {
+  if (typeof AbortController === 'undefined') return undefined;
+  const controller = new AbortController();
+  const id = setTimeout(() => controller.abort(), ms);
+  controller.signal._timeoutId = id;
+  return controller.signal;
+}
+
+function clearTimeoutSignal(signal) {
+  if (signal && signal._timeoutId) {
+    clearTimeout(signal._timeoutId);
+  }
+}
+
 export const getApiBase = () => {
   let base = import.meta.env.VITE_API_BASE;
   if (base && typeof base === 'string' && base.trim()) {
@@ -186,17 +204,61 @@ export const getApiBase = () => {
   return '/api/cinephile';
 };
 
-// Mark Oracle Cloud VM as dead for 2 minutes, switch to Cloudflare fallback
+// Mark Oracle Cloud VM as dead for 5 minutes, switch to Cloudflare fallback
 export const markPrimaryApiDead = () => {
   _primaryApiDead = true;
-  _primaryApiDeadUntil = Date.now() + 2 * 60 * 1000;
-  console.warn('[CinephileCache] Primary API (Oracle VM) marked as dead. Using Cloudflare edge fallback for 2 minutes.');
+  _primaryApiDeadUntil = Date.now() + 5 * 60 * 1000;
+  console.warn('[CinephileCache] Primary API (Oracle VM) marked as dead. Using Cloudflare edge fallback for 5 minutes.');
 };
 
 export const resetPrimaryApi = () => {
   _primaryApiDead = false;
   _primaryApiDeadUntil = 0;
 };
+
+/**
+ * Fetch an API query with automatic timeout and Cloudflare Edge (/api/cinephile) fallback
+ * if api.cinephile.live is unreachable, blocked by ISP, or returns 5xx.
+ */
+export async function fetchApiWithFallback(queryString, timeoutMs = 4500) {
+  const base = getApiBase();
+  const primaryUrl = `${base}?${queryString}`;
+  const sig = createTimeoutSignal(timeoutMs);
+
+  try {
+    const res = await fetch(primaryUrl, sig ? { signal: sig } : undefined);
+    clearTimeoutSignal(sig);
+    if (res.ok) {
+      return await res.json();
+    }
+    if (primaryUrl.includes('api.cinephile.live') && res.status >= 500) {
+      markPrimaryApiDead();
+      const fbSig = createTimeoutSignal(8000);
+      try {
+        const fbRes = await fetch(`/api/cinephile?${queryString}`, fbSig ? { signal: fbSig } : undefined);
+        clearTimeoutSignal(fbSig);
+        if (fbRes.ok) return await fbRes.json();
+      } catch (_) {
+        clearTimeoutSignal(fbSig);
+      }
+    }
+    throw new Error(`HTTP ${res.status}`);
+  } catch (err) {
+    clearTimeoutSignal(sig);
+    if (primaryUrl.includes('api.cinephile.live')) {
+      markPrimaryApiDead();
+      const fbSig = createTimeoutSignal(8000);
+      try {
+        const fbRes = await fetch(`/api/cinephile?${queryString}`, fbSig ? { signal: fbSig } : undefined);
+        clearTimeoutSignal(fbSig);
+        if (fbRes.ok) return await fbRes.json();
+      } catch (_) {
+        clearTimeoutSignal(fbSig);
+      }
+    }
+    throw err;
+  }
+}
 
 
 

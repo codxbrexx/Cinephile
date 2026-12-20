@@ -9,12 +9,164 @@
  */
 
 const BACKEND_URL = "https://api.cinephile.live/api/cinephile";
+const H5_BASE = "https://h5-api.aoneroom.com";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With",
 };
+
+function stripEmojis(str) {
+  if (typeof str !== "string") return str;
+  return str.replace(/[\uD83C-\uDBFF][\uDC00-\uDFFF]|\uD83C[\uDDE6-\uDDFF]|[\u2600-\u27BF]/g, "").trim();
+}
+
+function isBlockedItem(name, badge) {
+  const n = (name ?? "").toLowerCase();
+  const b = (badge ?? "").toLowerCase();
+  return (
+    n.includes("marathi") || b.includes("marathi") ||
+    n.includes("deool band") || n.includes("deoolband") ||
+    n.includes("world cup") || n.includes("worldcup")
+  );
+}
+
+function processOperatingItem(op) {
+  if (op.banner) {
+    const items = (op.banner.items ?? [])
+      .filter((i) => i.title && !i.title.includes("Communities"))
+      .map((item) => ({
+        name: item.title,
+        poster_url: item.image?.url ?? item.subject?.cover?.url ?? null,
+        url: null,
+        slug: item.detailPath ?? null,
+        subjectId: item.subjectId ?? item.subject?.subjectId ?? null,
+        badge: item.subject?.corner ?? null,
+        subjectType: item.subjectType ?? item.subject?.subjectType ?? 1,
+        year: item.subject?.releaseDate ? String(item.subject.releaseDate).slice(0, 4) : null,
+        genres: item.subject?.genre
+          ? Array.isArray(item.subject.genre)
+            ? item.subject.genre
+            : item.subject.genre.split(",").map((g) => g.trim())
+          : [],
+        imdb: item.subject?.imdbRatingValue ?? null,
+      }))
+      .filter((m) => !isBlockedItem(m.name, m.badge));
+    return { section: "Banner", count: items.length, movies: items, more_url: null, type: "BANNER" };
+  }
+
+  const subs = op.subjects ?? [];
+  const title = stripEmojis(op.title ?? "");
+  if (!subs.length || !title) return null;
+
+  const titleLower = title.toLowerCase();
+  if (titleLower.includes("short tv") || titleLower.includes("hot short")) return null;
+
+  const movies = subs
+    .map((sub) => ({
+      name: sub.title ?? sub.name ?? "",
+      poster_url: sub.cover?.url ?? sub.thumbnail ?? null,
+      url: null,
+      slug: sub.detailPath ?? null,
+      subjectId: sub.subjectId ?? null,
+      badge: sub.corner ?? null,
+      imdb: sub.imdbRatingValue ?? null,
+      year: sub.releaseDate ? String(sub.releaseDate).slice(0, 4) : null,
+      subjectType: sub.subjectType ?? 1,
+      genres: sub.genre
+        ? Array.isArray(sub.genre)
+          ? sub.genre
+          : sub.genre.split(",").map((g) => g.trim())
+        : [],
+    }))
+    .filter((m) => !isBlockedItem(m.name, m.badge));
+
+  return { section: title, count: movies.length, movies, more_url: null, type: op.type ?? "SUBJECTS_MOVIE" };
+}
+
+async function fetchH5HomeFallback(tabId = null) {
+  const res = await fetch(`${H5_BASE}/wefeed-h5api-bff/home?host=moviebox.ph`, {
+    headers: {
+      "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
+      "Accept": "application/json",
+    },
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!res.ok) throw new Error(`H5 home HTTP ${res.status}`);
+  const json = await res.json();
+  if (json.code !== 0) throw new Error(`H5 home code ${json.code}`);
+  const ops = json.data?.operatingList ?? [];
+  let sections = ops.map(processOperatingItem).filter(Boolean);
+
+  if (tabId) {
+    const t = String(tabId).toLowerCase();
+    if (t === "movie" || t === "movies" || t === "2") {
+      sections = sections
+        .map((s) => {
+          const filtered = (s.movies || []).filter((m) => m.subjectType === 1);
+          return filtered.length ? { ...s, count: filtered.length, movies: filtered } : null;
+        })
+        .filter(Boolean);
+    } else if (t === "tv" || t === "tvseries" || t === "series" || t === "5") {
+      sections = sections
+        .map((s) => {
+          const filtered = (s.movies || []).filter((m) => m.subjectType === 2);
+          return filtered.length ? { ...s, count: filtered.length, movies: filtered } : null;
+        })
+        .filter(Boolean);
+    } else if (t === "animation" || t === "anime" || t === "8") {
+      sections = sections
+        .map((s) => {
+          const filtered = (s.movies || []).filter((m) =>
+            (m.genres || []).some((g) => g.toLowerCase().includes("anime") || g.toLowerCase().includes("animation"))
+          );
+          return filtered.length ? { ...s, count: filtered.length, movies: filtered } : null;
+        })
+        .filter(Boolean);
+    }
+  }
+
+  return { total_sections: sections.length, sections };
+}
+
+async function fetchH5SearchFallback(q, type) {
+  const res = await fetch(`${H5_BASE}/wefeed-h5api-bff/subject/search-suggest`, {
+    method: "POST",
+    headers: {
+      "User-Agent": "Mozilla/5.0",
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+    },
+    body: JSON.stringify({ keyword: q, perPage: 30 }),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!res.ok) return [];
+  const json = await res.json();
+  const items = json?.data?.items ?? [];
+  const targetType = type === "tv" ? 2 : type === "movie" ? 1 : null;
+  const results = [];
+  const seen = new Set();
+
+  for (const i of items) {
+    const s = i?.subject;
+    if (!s || !s.subjectId || seen.has(String(s.subjectId))) continue;
+    if (targetType && s.subjectType && s.subjectType !== targetType) continue;
+    seen.add(String(s.subjectId));
+    const titleStr = s.title || i.word || q;
+    results.push({
+      subjectId: String(s.subjectId),
+      title: titleStr,
+      slug: s.detailPath || titleStr.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, ""),
+      year: s.releaseDate ? String(s.releaseDate).slice(0, 4) : null,
+      cover: typeof s.cover === "string" ? s.cover : s.cover?.url || null,
+      imdb: s.imdbRatingValue || null,
+      hasResource: true,
+      subjectType: s.subjectType ?? (targetType || 1),
+    });
+  }
+  return results;
+}
 
 export async function onRequest(context) {
   const { request } = context;
@@ -108,7 +260,11 @@ export async function onRequest(context) {
     }
   }
 
-  // 3. Normal Proxy to Oracle Cloud VM Backend
+  // 3. Normal Proxy to Oracle Cloud VM Backend (with Edge fallback for home/tabcontent/search)
+  const action = url.searchParams.get("action") || "";
+  const isFeedOrSearch = action === "home" || action === "tabcontent" || action === "search";
+  const vmTimeoutMs = isFeedOrSearch ? 4500 : 12000;
+
   const targetUrl = `${BACKEND_URL}${url.search}`;
   const forwardHeaders = new Headers();
   forwardHeaders.set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
@@ -122,17 +278,50 @@ export async function onRequest(context) {
       method: request.method,
       headers: forwardHeaders,
       body: request.method !== "GET" && request.method !== "HEAD" ? request.body : null,
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(vmTimeoutMs),
     });
 
-    const responseHeaders = new Headers(backendResponse.headers);
-    Object.entries(CORS_HEADERS).forEach(([key, val]) => responseHeaders.set(key, val));
+    if (backendResponse.ok || !isFeedOrSearch) {
+      const responseHeaders = new Headers(backendResponse.headers);
+      Object.entries(CORS_HEADERS).forEach(([key, val]) => responseHeaders.set(key, val));
 
-    return new Response(backendResponse.body, {
-      status: backendResponse.status,
-      headers: responseHeaders,
-    });
+      return new Response(backendResponse.body, {
+        status: backendResponse.status,
+        headers: responseHeaders,
+      });
+    }
+    throw new Error(`Backend HTTP ${backendResponse.status}`);
   } catch (err) {
+    // Fallback directly at Cloudflare Edge if Oracle VM is down / timed out
+    if (action === "home" || action === "tabcontent") {
+      try {
+        const tabId = action === "tabcontent" ? url.searchParams.get("tabId") : null;
+        const data = await fetchH5HomeFallback(tabId);
+        if (data && data.sections && data.sections.length > 0) {
+          return new Response(JSON.stringify({ ok: true, data, edgeFallback: true }), {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json",
+              "Cache-Control": "public, max-age=300, s-maxage=900, stale-while-revalidate=86400",
+              ...CORS_HEADERS,
+            },
+          });
+        }
+      } catch (_) {}
+    } else if (action === "search") {
+      try {
+        const q = url.searchParams.get("q") || "";
+        const type = url.searchParams.get("type") || "all";
+        if (q) {
+          const results = await fetchH5SearchFallback(q, type);
+          return new Response(JSON.stringify({ ok: true, data: results, edgeFallback: true }), {
+            status: 200,
+            headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...CORS_HEADERS },
+          });
+        }
+      } catch (_) {}
+    }
+
     return new Response(
       JSON.stringify({ ok: false, error: `Cloudflare Edge Proxy Error: ${err.message}` }),
       { status: 502, headers: { "Content-Type": "application/json", ...CORS_HEADERS } }

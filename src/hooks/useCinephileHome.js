@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { getApiBase } from '../utils/cinephileCache';
+import { fetchApiWithFallback } from '../utils/cinephileCache';
 
 const CACHE_KEY = 'cinephile_cache_home';
 const CACHE_TTL = 30 * 60 * 1000; // 30 minutes client cache
@@ -56,21 +56,16 @@ export function useCinephileHome() {
     } else if (!initialData) {
       setLoading(true);
     }
-    const base = getApiBase();
-
     const fetchHomeFeed = async () => {
       let homeRes = null;
 
-      // Primary: try action=home
+      // Primary: try action=home (with automatic timeout + Cloudflare Edge fallback)
       try {
-        const r = await fetch(`${base}?action=home`);
-        if (r.ok) {
-          const json = await r.json();
-          if (json && json.ok !== false) {
-            const res = json.data ?? json;
-            if (res && Array.isArray(res.sections) && res.sections.length > 0) {
-              homeRes = res;
-            }
+        const json = await fetchApiWithFallback('action=home', 4500);
+        if (json && json.ok !== false) {
+          const res = json.data ?? json;
+          if (res && Array.isArray(res.sections) && res.sections.length > 0) {
+            homeRes = res;
           }
         }
       } catch (_) {}
@@ -78,14 +73,11 @@ export function useCinephileHome() {
       // Fallback: try action=tabcontent&tabId=0 if action=home fails or returns empty
       if (!homeRes) {
         try {
-          const r2 = await fetch(`${base}?action=tabcontent&tabId=0`);
-          if (r2.ok) {
-            const json2 = await r2.json();
-            if (json2 && json2.ok !== false) {
-              const res2 = json2.data ?? json2;
-              if (res2 && Array.isArray(res2.sections) && res2.sections.length > 0) {
-                homeRes = res2;
-              }
+          const json2 = await fetchApiWithFallback('action=tabcontent&tabId=0', 4500);
+          if (json2 && json2.ok !== false) {
+            const res2 = json2.data ?? json2;
+            if (res2 && Array.isArray(res2.sections) && res2.sections.length > 0) {
+              homeRes = res2;
             }
           }
         } catch (_) {}
