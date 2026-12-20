@@ -111,7 +111,10 @@ export default function CinephileHomePage() {
     if (!movie) return;
     const slug = movie.slug || (movie.name ? movie.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : movie.subjectId);
     if (slug) {
-      const params = movie.subjectId ? `?sid=${movie.subjectId}` : '';
+      const qs = new URLSearchParams();
+      if (movie.subjectId) qs.set('sid', movie.subjectId);
+      if (movie.subjectType === 2) qs.set('type', 'tv');
+      const params = qs.toString() ? `?${qs.toString()}` : '';
       navigate(`/watch/${encodeURIComponent(slug)}${params}`, { state: { movie } });
     }
   }, [navigate]);

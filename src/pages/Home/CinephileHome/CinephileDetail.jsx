@@ -55,10 +55,12 @@ function EmbeddedPlayer({ streamUrl, streamFormat, fallbackUrl, qualities = [], 
 
 // ── Netfilm / Loklok Iframe Player ─────────────────────────────────────────────
 function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
-  // Netnaija Player (Active)
-  const iframeSrc = isTV
-    ? `https://netnaija.film/videoPlayPage/${slug}?type=/tv/detail&detailSe=${season}&detailEp=${episode}&lang=en`
-    : `https://netnaija.film/videoPlayPage/${slug}?type=/movie/detail&lang=en`;
+  const pathQuery = isTV
+    ? `/videoPlayPage/${slug}?type=/tv/detail&detailSe=${season}&detailEp=${episode}&lang=en`
+    : `/videoPlayPage/${slug}?type=/movie/detail&lang=en`;
+
+  const [embedOrigin, setEmbedOrigin] = useState('https://netnaija.film');
+  const iframeSrc = `${embedOrigin}${pathQuery}`;
 
   const [status, setStatus] = useState('checking'); // 'checking' | 'ready' | 'failed'
   const [containerWidth, setContainerWidth] = useState(1152);
@@ -68,37 +70,45 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
     let active = true;
     setStatus('checking');
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => {
-      controller.abort();
-    }, 4500); // 4.5 seconds timeout
-
-    // Ping the domain to see if it is reachable.
-    // Note: mode:'no-cors' always gives an opaque success response even for blocked domains,
-    // so we just use it to check network reachability (abort = genuinely unreachable).
-    fetch('https://netnaija.film/favicon.ico', {
-      mode: 'no-cors',
-      signal: controller.signal
-    })
-      .then(() => {
-        if (active) setStatus('ready');
-      })
-      .catch((err) => {
-        if (active) {
-          console.warn('Embed connection check failed:', err);
-          setStatus('failed');
-        }
-      })
-      .finally(() => {
+    const checkHost = async (origin) => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3500);
+      try {
+        await fetch(`${origin}/favicon.ico`, {
+          mode: 'no-cors',
+          signal: controller.signal,
+        });
         clearTimeout(timeoutId);
-      });
+        return true;
+      } catch (_) {
+        clearTimeout(timeoutId);
+        return false;
+      }
+    };
+
+    (async () => {
+      // Try netnaija.film first, fallback to netfilm.world if unreachable/timeout
+      if (await checkHost('https://netnaija.film')) {
+        if (active) {
+          setEmbedOrigin('https://netnaija.film');
+          setStatus('ready');
+        }
+        return;
+      }
+      if (await checkHost('https://netfilm.world')) {
+        if (active) {
+          setEmbedOrigin('https://netfilm.world');
+          setStatus('ready');
+        }
+        return;
+      }
+      if (active) setStatus('failed');
+    })();
 
     return () => {
       active = false;
-      controller.abort();
-      clearTimeout(timeoutId);
     };
-  }, [iframeSrc]);
+  }, [pathQuery]);
 
   // Track parent width for proportional scaling
   useEffect(() => {
@@ -303,14 +313,23 @@ export default function CinephileDetail() {
       .replace(/-/g, ' ')
       .trim();
     const formattedTitle = (rawClean || 'Movie').replace(/\b\w/g, l => l.toUpperCase());
-    const isTv = decodedSlug.toLowerCase().includes('season') || decodedSlug.toLowerCase().includes('series');
+    const hasTvParams =
+      searchParams.get('type') === 'tv' ||
+      searchParams.has('se') ||
+      searchParams.has('season') ||
+      searchParams.has('ep') ||
+      searchParams.has('episode');
+    const isTv =
+      hasTvParams ||
+      decodedSlug.toLowerCase().includes('season') ||
+      decodedSlug.toLowerCase().includes('series');
     return {
       title: formattedTitle,
       subjectType: isTv ? 2 : 1,
       subjectId: subjectIdFromUrl || (decodedSlug.match(/\d+$/)?.[0] || '1'),
       detailPath: decodedSlug,
     };
-  }, [decodedSlug, subjectIdFromUrl]);
+  }, [decodedSlug, subjectIdFromUrl, searchParams]);
 
   const detail = detailApi || (stateMovie ? {
     title: stateMovie.name,
