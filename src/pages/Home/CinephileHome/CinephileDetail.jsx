@@ -159,25 +159,23 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
 
   // Proportional responsive math based on desktop configuration (1600x1876 native iframe dimensions)
   const activeWidth = isFs ? windowWidth : containerWidth;
-  const baseRatio = isTV ? 2.02 : 2.318;
-  const activeHeight = isFs ? window.innerHeight : (activeWidth / baseRatio);
+  const activeHeight = isFs ? window.innerHeight : (activeWidth / 2.0785);
 
   const scale = (1.04 * activeWidth) / 1600;
   const leftOffset = -0.02 * activeWidth;
   
-  // Center vertically when in fullscreen mode, otherwise use baseline offset
+  // Center vertically when in fullscreen mode, otherwise align y=186px to container top
   const topOffset = isFs
-    ? (activeHeight / 2 - 525.5 * scale)
-    : -145 * (activeWidth / 1152);
+    ? (activeHeight / 2 - 555.5 * scale)
+    : -139 * (activeWidth / 1152);
 
-  const clipTop = isFs ? Math.round(Math.max(0, (activeHeight - activeWidth / baseRatio) / 2)) : 0;
-  const clipBottom = isFs ? Math.round(Math.max(0, ((activeHeight - activeWidth / baseRatio) / 2) - 12)) : 0;
-  const defaultClipPath = isTV ? 'inset(194px 32px 910px 32px)' : 'inset(194px 32px 1019px 32px)';
+  const clipTop = isFs ? Math.round(Math.max(0, (activeHeight - activeWidth / 2.0785) / 2)) : 0;
+  const clipBottom = isFs ? Math.round(Math.max(0, ((activeHeight - activeWidth / 2.0785) / 2) - 12)) : 0;
 
   return (
     <div
       ref={containerRef}
-      className={`relative w-full ${isTV ? 'aspect-[16/7.85] md:aspect-[16/7.92]' : 'aspect-[16/6.90] md:aspect-[16/6.94]'} overflow-hidden bg-black z-10 rounded-sm md:rounded-md ring-1 ring-white/10 shadow-2xl`}
+      className="relative w-full aspect-[16/7.70] md:aspect-[16/7.70] overflow-hidden bg-black z-10 rounded-sm md:rounded-md ring-1 ring-white/10 shadow-2xl"
     >
       {/* Cinematic Theater Ambient Backlight Glow */}
       <div className="absolute -inset-10 bg-gradient-to-tr from-red-600/20 via-purple-600/10 to-transparent filter blur-3xl opacity-50 pointer-events-none -z-10 animate-pulse duration-[4000ms]" />
@@ -229,13 +227,13 @@ function NetfilmIframePlayer({ slug, subjectId, season, episode, isTV }) {
               '--iframe-top': `${topOffset}px`,
               '--clip-top': `${clipTop}px`,
               '--clip-bottom': `${clipBottom}px`,
-              clipPath: isFs ? `inset(${clipTop}px 0px ${clipBottom}px 0px)` : defaultClipPath,
-              WebkitClipPath: isFs ? `inset(${clipTop}px 0px ${clipBottom}px 0px)` : defaultClipPath,
+              clipPath: isFs ? `inset(${clipTop}px 0px ${clipBottom}px 0px)` : 'inset(186px 32px 951px 32px)',
+              WebkitClipPath: isFs ? `inset(${clipTop}px 0px ${clipBottom}px 0px)` : 'inset(186px 32px 951px 32px)',
             }}
             className="absolute border-none z-10"
             scrolling="no"
-            allowFullScreen
-            allow="autoplay; encrypted-media; fullscreen"
+            allowFullScreen={isMobileOrTablet}
+            allow={isMobileOrTablet ? "autoplay; encrypted-media; fullscreen" : "autoplay; encrypted-media"}
           />
         </div>
       )}
@@ -743,60 +741,51 @@ export default function CinephileDetail() {
       )}
 
       {/* Main content */}
-      <div className={`max-w-7xl mx-auto px-4 md:px-8 pb-16 ${playing ? 'mt-4' : 'mt-8 md:mt-12'}`}>
+      <div className={`max-w-7xl mx-auto px-4 md:px-8 pb-16 ${playing ? 'mt-8' : 'mt-8 md:mt-12'}`}>
 
-        {/* Season & Episode Selector for TV Shows (always accessible on mobile & desktop) */}
-        {playing && isTV && (
-          <div className="mb-6 bg-[#0d121f]/90 border border-white/10 rounded-2xl p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-bold uppercase tracking-wider text-gray-400 mr-1">Season:</span>
-                {Array.from({ length: seasonCount || 1 }, (_, i) => i + 1).map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => { setSeason(s); setEpisode(1); }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      season === s
-                        ? 'bg-red-600 text-white shadow-md shadow-red-900/30'
-                        : 'bg-white/5 text-gray-300 hover:bg-white/10 border border-white/10'
-                    }`}
+        {/* Controls Row (Commented Out per User Request) */}
+        {/*
+        <div className="flex flex-wrap items-center justify-between gap-4 mb-6 mt-4 md:mt-6">
+          {isTV ? (
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2.5">
+                <label className="text-gray-400 text-sm font-semibold">Season</label>
+                {!detail ? (
+                  <div className="h-9 w-28 rounded-xl bg-white/5 animate-pulse" />
+                ) : (
+                  <select
+                    value={season}
+                    onChange={e => { setSeason(Number(e.target.value)); setEpisode(1); }}
+                    className="bg-[#151926] border border-white/10 text-white text-sm rounded-xl px-4 py-2 focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500/35 transition-all cursor-pointer font-medium hover:bg-[#1a1f30] hover:border-white/20"
                   >
-                    S{String(s).padStart(2, '0')}
-                  </button>
-                ))}
+                    {Array.from({ length: seasonCount || 1 }, (_, i) => i + 1).map(s => (
+                      <option key={s} value={s}>Season {s}</option>
+                    ))}
+                  </select>
+                )}
               </div>
-              <span className="text-xs text-gray-400 font-medium">
-                Playing <strong className="text-white">S{String(season).padStart(2, '0')} E{String(episode).padStart(2, '0')}</strong>
-              </span>
+              <div className="flex items-center gap-2.5">
+                <label className="text-gray-400 text-sm font-semibold">Episode</label>
+                {(!detail) || loadingEpisodes || loadingSeasons ? (
+                  <div className="h-9 w-28 rounded-xl bg-white/5 animate-pulse flex items-center justify-center text-[10px] text-gray-500 font-bold">
+                    Loading...
+                  </div>
+                ) : (
+                  <select
+                    value={episode}
+                    onChange={e => { setEpisode(Number(e.target.value)); }}
+                    className="bg-[#151926] border border-white/10 text-white text-sm rounded-xl px-4 py-2 focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500/35 transition-all cursor-pointer font-medium hover:bg-[#1a1f30] hover:border-white/20"
+                  >
+                    {Array.from({ length: maxEpisodes }, (_, i) => i + 1).map(ep => (
+                      <option key={ep} value={ep}>Episode {ep}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
             </div>
-
-            {loadingEpisodes || loadingSeasons ? (
-              <div className="grid grid-cols-6 sm:grid-cols-10 md:grid-cols-12 gap-2">
-                {Array.from({ length: 12 }, (_, i) => (
-                  <div key={i} className="h-9 rounded-lg bg-white/5 animate-pulse" />
-                ))}
-              </div>
-            ) : (
-              <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-12 lg:grid-cols-14 gap-2 max-h-56 overflow-y-auto pr-1">
-                {Array.from({ length: maxEpisodes || 1 }, (_, i) => i + 1).map((ep) => (
-                  <button
-                    key={ep}
-                    type="button"
-                    onClick={() => setEpisode(ep)}
-                    className={`h-9 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      episode === ep
-                        ? 'bg-emerald-600 text-white ring-1 ring-emerald-400 shadow-md shadow-emerald-900/30'
-                        : 'bg-white/[0.05] text-gray-300 hover:bg-white/15 border border-white/10'
-                    }`}
-                  >
-                    {String(ep).padStart(2, '0')}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+          ) : <div />}
+        </div>
+        */}
 
         {/* Video Player rendered above */}
 
