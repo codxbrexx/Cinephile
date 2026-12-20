@@ -60,9 +60,9 @@ export function useCinephileTab(tabId = '0') {
     const fetchTabFeed = async () => {
       let tabRes = null;
 
-      // Primary: try tabcontent action (with automatic timeout + Cloudflare Edge fallback)
+      // Primary: try tabcontent action (with automatic timeout + Cloudflare Edge + direct H5 fallback)
       try {
-        const json = await fetchApiWithFallback(`action=tabcontent&tabId=${encodeURIComponent(tabId)}`, 4500);
+        const json = await fetchApiWithFallback(`action=tabcontent&tabId=${encodeURIComponent(tabId)}`, 2500);
         if (json && json.ok !== false) {
           const res = json.data ?? json;
           if (res && Array.isArray(res.sections) && res.sections.length > 0) {
@@ -74,7 +74,7 @@ export function useCinephileTab(tabId = '0') {
       // Fallback: try action=home if tabcontent failed or returned empty
       if (!tabRes) {
         try {
-          const json2 = await fetchApiWithFallback('action=home', 4500);
+          const json2 = await fetchApiWithFallback('action=home', 2500);
           if (json2 && json2.ok !== false) {
             const res2 = json2.data ?? json2;
             if (res2 && Array.isArray(res2.sections) && res2.sections.length > 0) {

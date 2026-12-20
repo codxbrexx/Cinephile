@@ -59,9 +59,9 @@ export function useCinephileHome() {
     const fetchHomeFeed = async () => {
       let homeRes = null;
 
-      // Primary: try action=home (with automatic timeout + Cloudflare Edge fallback)
+      // Primary: try action=home (with automatic timeout + Cloudflare Edge + direct H5 fallback)
       try {
-        const json = await fetchApiWithFallback('action=home', 4500);
+        const json = await fetchApiWithFallback('action=home', 2500);
         if (json && json.ok !== false) {
           const res = json.data ?? json;
           if (res && Array.isArray(res.sections) && res.sections.length > 0) {
@@ -73,7 +73,7 @@ export function useCinephileHome() {
       // Fallback: try action=tabcontent&tabId=0 if action=home fails or returns empty
       if (!homeRes) {
         try {
-          const json2 = await fetchApiWithFallback('action=tabcontent&tabId=0', 4500);
+          const json2 = await fetchApiWithFallback('action=tabcontent&tabId=0', 2500);
           if (json2 && json2.ok !== false) {
             const res2 = json2.data ?? json2;
             if (res2 && Array.isArray(res2.sections) && res2.sections.length > 0) {

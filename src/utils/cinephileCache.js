@@ -217,13 +217,146 @@ export const resetPrimaryApi = () => {
 };
 
 /**
- * Fetch an API query with automatic timeout and Cloudflare Edge (/api/cinephile) fallback
- * if api.cinephile.live is unreachable, blocked by ISP, or returns 5xx.
+ * Direct Browser H5 Fallback:
+ * When both Oracle VM (api.cinephile.live) and Cloudflare Edge (/api/cinephile)
+ * fail or are blocked, fetch directly from h5-api.aoneroom.com via native CORS
+ * from the user's residential/mobile browser IP (bypasses datacenter IP bans).
  */
-export async function fetchApiWithFallback(queryString, timeoutMs = 4500) {
+function stripEmojis(str) {
+  if (typeof str !== 'string') return str;
+  return str.replace(/[\uD83C-\uDBFF][\uDC00-\uDFFF]|\uD83C[\uDDE6-\uDDFF]|[\u2600-\u27BF]/g, '').trim();
+}
+
+function isBlockedH5Item(name, badge) {
+  const n = (name ?? '').toLowerCase();
+  const b = (badge ?? '').toLowerCase();
+  return (
+    n.includes('marathi') || b.includes('marathi') ||
+    n.includes('deool band') || n.includes('deoolband') ||
+    n.includes('world cup') || n.includes('worldcup')
+  );
+}
+
+function transformH5OperatingItem(op) {
+  if (op.banner) {
+    const items = (op.banner.items ?? [])
+      .filter((i) => i.title && !i.title.includes('Communities'))
+      .map((item) => ({
+        name: item.title,
+        poster_url: item.image?.url ?? item.subject?.cover?.url ?? null,
+        url: null,
+        slug: item.detailPath ?? null,
+        subjectId: item.subjectId ?? item.subject?.subjectId ?? null,
+        badge: item.subject?.corner ?? null,
+        subjectType: item.subjectType ?? item.subject?.subjectType ?? 1,
+        year: item.subject?.releaseDate ? String(item.subject.releaseDate).slice(0, 4) : null,
+        genres: item.subject?.genre
+          ? Array.isArray(item.subject.genre)
+            ? item.subject.genre
+            : item.subject.genre.split(',').map((g) => g.trim())
+          : [],
+        imdb: item.subject?.imdbRatingValue ?? null,
+      }))
+      .filter((m) => !isBlockedH5Item(m.name, m.badge));
+    return { section: 'Banner', count: items.length, movies: items, more_url: null, type: 'BANNER' };
+  }
+
+  const subs = op.subjects ?? [];
+  const title = stripEmojis(op.title ?? '');
+  if (!subs.length || !title) return null;
+
+  const titleLower = title.toLowerCase();
+  if (titleLower.includes('short tv') || titleLower.includes('hot short')) return null;
+
+  const movies = subs
+    .map((sub) => ({
+      name: sub.title ?? sub.name ?? '',
+      poster_url: sub.cover?.url ?? sub.thumbnail ?? null,
+      url: null,
+      slug: sub.detailPath ?? null,
+      subjectId: sub.subjectId ?? null,
+      badge: sub.corner ?? null,
+      imdb: sub.imdbRatingValue ?? null,
+      year: sub.releaseDate ? String(sub.releaseDate).slice(0, 4) : null,
+      subjectType: sub.subjectType ?? 1,
+      genres: sub.genre
+        ? Array.isArray(sub.genre)
+          ? sub.genre
+          : sub.genre.split(',').map((g) => g.trim())
+        : [],
+    }))
+    .filter((m) => !isBlockedH5Item(m.name, m.badge));
+
+  return { section: title, count: movies.length, movies, more_url: null, type: op.type ?? 'SUBJECTS_MOVIE' };
+}
+
+async function fetchDirectH5Home(tabId = null) {
+  const sig = createTimeoutSignal(6000);
+  try {
+    const res = await fetch('https://h5-api.aoneroom.com/wefeed-h5api-bff/home?host=moviebox.ph', {
+      headers: { Accept: 'application/json' },
+      ...(sig ? { signal: sig } : {}),
+    });
+    clearTimeoutSignal(sig);
+    if (!res.ok) return null;
+    const json = await res.json();
+    if (json.code !== 0) return null;
+    const ops = json.data?.operatingList ?? [];
+    let sections = ops.map(transformH5OperatingItem).filter(Boolean);
+
+    if (tabId) {
+      const t = String(tabId).toLowerCase();
+      if (t === 'movie' || t === 'movies' || t === '2') {
+        sections = sections
+          .map((s) => {
+            const filtered = (s.movies || []).filter((m) => m.subjectType === 1);
+            return filtered.length ? { ...s, count: filtered.length, movies: filtered } : null;
+          })
+          .filter(Boolean);
+      } else if (t === 'tv' || t === 'tvseries' || t === 'series' || t === '5') {
+        sections = sections
+          .map((s) => {
+            const filtered = (s.movies || []).filter((m) => m.subjectType === 2);
+            return filtered.length ? { ...s, count: filtered.length, movies: filtered } : null;
+          })
+          .filter(Boolean);
+      } else if (t === 'animation' || t === 'anime' || t === '8') {
+        sections = sections
+          .map((s) => {
+            const filtered = (s.movies || []).filter((m) =>
+              (m.genres || []).some((g) => g.toLowerCase().includes('anime') || g.toLowerCase().includes('animation'))
+            );
+            return filtered.length ? { ...s, count: filtered.length, movies: filtered } : null;
+          })
+          .filter(Boolean);
+      }
+    }
+
+    if (sections.length === 0) return null;
+    return { ok: true, data: { total_sections: sections.length, sections }, directFallback: true };
+  } catch (_) {
+    clearTimeoutSignal(sig);
+    return null;
+  }
+}
+
+/**
+ * Fetch an API query with automatic timeout, Cloudflare Edge (/api/cinephile) fallback,
+ * and direct browser H5 CORS fallback if both Oracle VM and Edge are unavailable.
+ */
+export async function fetchApiWithFallback(queryString, timeoutMs = 3000) {
   const base = getApiBase();
   const primaryUrl = `${base}?${queryString}`;
   const sig = createTimeoutSignal(timeoutMs);
+
+  const tryDirectH5IfApplicable = async () => {
+    const params = new URLSearchParams(queryString);
+    const action = params.get('action');
+    if (action === 'home' || action === 'tabcontent') {
+      return await fetchDirectH5Home(action === 'tabcontent' ? params.get('tabId') : null);
+    }
+    return null;
+  };
 
   try {
     const res = await fetch(primaryUrl, sig ? { signal: sig } : undefined);
@@ -233,7 +366,7 @@ export async function fetchApiWithFallback(queryString, timeoutMs = 4500) {
     }
     if (primaryUrl.includes('api.cinephile.live') && res.status >= 500) {
       markPrimaryApiDead();
-      const fbSig = createTimeoutSignal(8000);
+      const fbSig = createTimeoutSignal(5500);
       try {
         const fbRes = await fetch(`/api/cinephile?${queryString}`, fbSig ? { signal: fbSig } : undefined);
         clearTimeoutSignal(fbSig);
@@ -242,12 +375,14 @@ export async function fetchApiWithFallback(queryString, timeoutMs = 4500) {
         clearTimeoutSignal(fbSig);
       }
     }
+    const h5 = await tryDirectH5IfApplicable();
+    if (h5) return h5;
     throw new Error(`HTTP ${res.status}`);
   } catch (err) {
     clearTimeoutSignal(sig);
     if (primaryUrl.includes('api.cinephile.live')) {
       markPrimaryApiDead();
-      const fbSig = createTimeoutSignal(8000);
+      const fbSig = createTimeoutSignal(5500);
       try {
         const fbRes = await fetch(`/api/cinephile?${queryString}`, fbSig ? { signal: fbSig } : undefined);
         clearTimeoutSignal(fbSig);
@@ -256,6 +391,8 @@ export async function fetchApiWithFallback(queryString, timeoutMs = 4500) {
         clearTimeoutSignal(fbSig);
       }
     }
+    const h5 = await tryDirectH5IfApplicable();
+    if (h5) return h5;
     throw err;
   }
 }
