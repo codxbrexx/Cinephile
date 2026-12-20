@@ -456,10 +456,7 @@ export default function SearchPage() {
 
   const handleMovieClick = useCallback((movie) => {
     if (movie.slug) {
-      const qs = new URLSearchParams();
-      if (movie.subjectId) qs.set('sid', movie.subjectId);
-      if (movie.subjectType === 2) qs.set('type', 'tv');
-      const params = qs.toString() ? `?${qs.toString()}` : '';
+      const params = movie.subjectId ? `?sid=${movie.subjectId}` : '';
       navigate(`/watch/${encodeURIComponent(movie.slug)}${params}`, { state: { movie } });
     }
   }, [navigate]);

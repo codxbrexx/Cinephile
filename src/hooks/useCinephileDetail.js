@@ -60,7 +60,7 @@ export function useCinephileDetail(slug, subjectId = null) {
       .then(json => {
         if (cancelled) return;
         const result = json.data ?? json;
-        if (result && json.ok !== false && result.title) {
+        if (result && json.ok !== false) {
           setData(result);
           setError(null);
         } else {

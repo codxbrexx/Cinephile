@@ -42,10 +42,8 @@ export default function CinephileTVPage() {
     if (!movie) return;
     const slug = movie.slug || (movie.name ? movie.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : movie.subjectId);
     if (slug) {
-      const qs = new URLSearchParams();
-      if (movie.subjectId) qs.set('sid', movie.subjectId);
-      qs.set('type', 'tv');
-      navigate(`/watch/${encodeURIComponent(slug)}?${qs.toString()}`, { state: { movie } });
+      const params = movie.subjectId ? `?sid=${movie.subjectId}` : '';
+      navigate(`/watch/${encodeURIComponent(slug)}${params}`, { state: { movie } });
     }
   }, [navigate]);
 
