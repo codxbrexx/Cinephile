@@ -202,7 +202,6 @@ function ParentComponent() {
           { id: 'movies',      icon: BiMoviePlay, label: 'Movies'  },
           { id: 'series',      icon: BiTv,        label: 'TV'      },
           { id: 'anime',       icon: SiCrunchyroll, label: 'Anime' },
-          { id: 'leaderboard', icon: FaTrophy,    label: 'Ranks'   },
         ].map(({ id, icon: Icon, label }) => {
           const isActive = activePage === id;
           return (

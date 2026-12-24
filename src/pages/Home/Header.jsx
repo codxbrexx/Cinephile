@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
 import { useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import { BiSearch, BiBookmark, BiX } from 'react-icons/bi';
-import { FaSignOutAlt } from 'react-icons/fa';
+import { FaSignOutAlt, FaTrophy } from 'react-icons/fa';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth, db } from '../../firebase';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
@@ -12,7 +12,6 @@ const NAV_ITEMS = [
   { id: 'movies', label: 'Movies' },
   { id: 'series', label: 'TV Shows' },
   { id: 'anime', label: 'Anime' },
-  { id: 'leaderboard', label: '🏆 Rankings' },
 ];
 
 const getCachedUser = () => {
@@ -274,6 +273,15 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
                   className="w-full text-left px-4 py-2 text-xs text-gray-300 hover:text-white hover:bg-white/5 transition-colors font-medium flex items-center gap-2"
                 >
                   <BiBookmark className="text-sm text-gray-400" /> My Watchlist
+                </button>
+                <button
+                  onClick={() => {
+                    onNavigate('leaderboard');
+                    setShowDropdown(false);
+                  }}
+                  className="w-full text-left px-4 py-2 text-xs text-gray-300 hover:text-white hover:bg-white/5 transition-colors font-medium flex items-center gap-2"
+                >
+                  <FaTrophy className="text-sm text-amber-400" /> Rankings
                 </button>
                 <div className="h-px bg-white/[0.05] my-1" />
                 <button
