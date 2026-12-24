@@ -202,7 +202,7 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
 
       {/* Right side: Search Input & Profile/Sign In */}
       <div className="flex items-center gap-3 sm:gap-4">
-        {/* Search Bar Input (Desktop & Mobile on /search) */}
+        {/* Search disabled for now
         <div className={`relative ${location.pathname === '/search' ? 'flex flex-1 max-w-[170px] sm:max-w-xs' : 'hidden md:block'}`}>
           <BiSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-base pointer-events-none" />
           <input
@@ -223,7 +223,6 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
           )}
         </div>
 
-        {/* Mobile Search Icon (only when not on /search) */}
         {location.pathname !== '/search' && (
           <button
             onClick={() => onNavigate('search')}
@@ -233,6 +232,7 @@ function Header({ activePage, onNavigate, onOpenAuthModal }) {
             <BiSearch className="text-xl" />
           </button>
         )}
+        */}
 
         {/* Profile Dropdown / Sign In Button */}
         {user ? (

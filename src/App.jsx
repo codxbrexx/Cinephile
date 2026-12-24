@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { BrowserRouter as Router, Route, Routes } from 'react-router-dom';
+import { BrowserRouter as Router, Navigate, Route, Routes } from 'react-router-dom';
 import ParentComponent from './pages/Home/ParentComponent';
 
 const HomePage = lazy(() => import('./pages/Home/HomePage'));
@@ -39,7 +39,8 @@ function App() {
           <Route path="/anime" element={<CinephileAnimePage />} />
           <Route path="/movies/watch/:slug" element={<MovieDetails />} />
           <Route path="/series/watch/:slug" element={<TvDetails />} />
-          <Route path="/search" element={<SearchPage />} />
+          {/* Search disabled for now */}
+          <Route path="/search" element={<Navigate to="/" replace />} />
           <Route path="/person/:id/:slug" element={<PersonPage />} />
           <Route path="/watchlist" element={<WatchlistPage />} />
           <Route path="/leaderboard" element={<LeaderboardPage />} />
