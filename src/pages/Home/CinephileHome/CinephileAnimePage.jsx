@@ -41,7 +41,14 @@ export default function CinephileAnimePage() {
   const navigate = useNavigate();
 
   const sections = useMemo(() => {
-    return (data?.sections?.filter(s => s.type !== 'BANNER') ?? []).map(sec => ({
+    const seenTitles = new Set();
+    return (data?.sections?.filter(s => {
+      if (s.type === 'BANNER' || s.section?.toLowerCase().includes('coming soon')) return false;
+      const displayTitle = (SECTION_TITLE_MAP[s.section] || s.section || '').trim().toLowerCase();
+      if (!displayTitle || seenTitles.has(displayTitle)) return false;
+      seenTitles.add(displayTitle);
+      return true;
+    }) ?? []).map(sec => ({
       ...sec,
       movies: filterMovies(sec.movies)
     }));

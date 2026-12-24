@@ -47,7 +47,16 @@ const filterMovies = (moviesList) => {
     const isDeoolBand = nameLower.includes('deool band') || nameLower.includes('deoolband');
     const isWorldCup = nameLower.includes('world cup') || nameLower.includes('worldcup');
     const isAvengersDoomsday = nameLower.includes('avengers: doomsday') || nameLower.includes('avengers doomsday');
-    return !isMarathi && !isDeoolBand && !isWorldCup && !isAvengersDoomsday;
+    const isTvInstallPromo =
+      nameLower.includes('अपने टीवी पर') ||
+      nameLower.includes('इंस्टॉल करें') ||
+      nameLower.includes('प्रीमियम') ||
+      nameLower.includes('मुफ्त में') ||
+      nameLower.includes('install on your tv') ||
+      nameLower.includes('install app') ||
+      nameLower.includes('download app') ||
+      nameLower.includes('free premium');
+    return !isMarathi && !isDeoolBand && !isWorldCup && !isAvengersDoomsday && !isTvInstallPromo;
   });
 };
 
@@ -60,16 +69,26 @@ export default function CinephileHomePage() {
     const bannerSection = sections.find(s => s.type === 'BANNER' || s.section === 'Banner');
     const bMovies = bannerSection ? filterMovies(bannerSection.movies) : [];
 
-    // Filter out banners, "Popular Mini Series", "Upcoming Calendar" and all its variants
+    // Filter out banners, "Popular Mini Series", "Upcoming Calendar", "Coming Soon" and duplicate sections
+    const seenTitles = new Set();
     const filteredSections = sections
-      .filter(s =>
-        s.type !== 'BANNER' &&
-        s.section !== 'Banner' &&
-        s.section !== '🔥Hot Short TV' &&
-        s.section !== 'Hot Short TV' &&
-        !s.section?.toLowerCase().includes('upcoming calendar') &&
-        !s.section?.toLowerCase().includes('upcoming')
-      )
+      .filter(s => {
+        if (
+          s.type === 'BANNER' ||
+          s.section === 'Banner' ||
+          s.section === '🔥Hot Short TV' ||
+          s.section === 'Hot Short TV' ||
+          s.section?.toLowerCase().includes('upcoming calendar') ||
+          s.section?.toLowerCase().includes('upcoming') ||
+          s.section?.toLowerCase().includes('coming soon')
+        ) {
+          return false;
+        }
+        const displayTitle = (SECTION_TITLE_MAP[s.section] || s.section || '').trim().toLowerCase();
+        if (!displayTitle || seenTitles.has(displayTitle)) return false;
+        seenTitles.add(displayTitle);
+        return true;
+      })
       .map(sec => ({
         ...sec,
         movies: filterMovies(sec.movies)

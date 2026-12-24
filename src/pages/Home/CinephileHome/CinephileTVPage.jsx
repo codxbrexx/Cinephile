@@ -32,7 +32,14 @@ export default function CinephileTVPage() {
   const navigate = useNavigate();
 
   const sections = useMemo(() => {
-    return (data?.sections?.filter(s => s.type !== 'BANNER' && s.section !== '🔥Hot Short TV' && s.section !== 'Hot Short TV') ?? [])
+    const seenTitles = new Set();
+    return (data?.sections?.filter(s => {
+      if (s.type === 'BANNER' || s.section === '🔥Hot Short TV' || s.section === 'Hot Short TV' || s.section?.toLowerCase().includes('coming soon')) return false;
+      const displayTitle = (SECTION_TITLE_MAP[s.section] || s.section || '').trim().toLowerCase();
+      if (!displayTitle || seenTitles.has(displayTitle)) return false;
+      seenTitles.add(displayTitle);
+      return true;
+    }) ?? [])
       .map(sec => ({
         ...sec,
         movies: filterMovies(sec.movies)
