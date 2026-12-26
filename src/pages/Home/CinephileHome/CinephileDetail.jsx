@@ -103,7 +103,7 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
       syncViewport();
       // Unlock orientation when exiting native fullscreen
       if (!fsEl) {
-        try { window.screen?.orientation?.unlock?.(); } catch (_) {}
+        try { window.screen?.orientation?.unlock?.(); } catch (_) { }
       }
     };
 
@@ -133,10 +133,10 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
 
     if (effectiveFs) {
       setCssFs(false);
-      try { window.screen?.orientation?.unlock?.(); } catch (_) {}
+      try { window.screen?.orientation?.unlock?.(); } catch (_) { }
       const exitFs = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen || document.msExitFullscreen;
       if (exitFs && (document.fullscreenElement || document.webkitFullscreenElement)) {
-        try { await exitFs.call(document); } catch (_) {}
+        try { await exitFs.call(document); } catch (_) { }
       }
       return;
     }
@@ -145,9 +145,9 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
     if (reqFs) {
       try {
         await reqFs.call(el);
-        try { await window.screen?.orientation?.lock?.('landscape'); } catch (_) {}
+        try { await window.screen?.orientation?.lock?.('landscape'); } catch (_) { }
         return;
-      } catch (_) {}
+      } catch (_) { }
     }
     // Fallback CSS fullscreen (e.g. iOS Safari)
     setCssFs(true);
@@ -175,19 +175,18 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
   // Desktop layout (1600x1876 iframe):
   // - Normal mode: player + right sidebar at x=[28..1572] (1544px), y=[120..762] (642px)
   // - Fullscreen mode: ONLY the 16:9 video player at x=[28..1186] (1158px), y=[120..772] (652px)
-  // Normal Mobile layout:
-  // - Normal mode: ONLY the video player (907x417), clipped via overflow-hidden
-  //   (shifted further right from 12..744 without changing width/scale).
-  // - Fullscreen mode: ONLY the video player (907x417)
-  const CROP_LEFT = (isMobileLayout || (effectiveFs && isMobileOrTablet)) ? -36 : 28;
-  const CROP_RIGHT = effectiveFs ? (isMobileOrTablet ? 729 : 414) : (isMobileLayout ? 729 : 28);
-  const CROP_TOP = (isMobileLayout || (effectiveFs && isMobileOrTablet)) ? 123 : 120;
-  const CROP_BOTTOM = effectiveFs ? (isMobileOrTablet ? 1336 : 1104) : (isMobileLayout ? 1336 : 1114);
+  // Mobile / Tablet layout:
+  // - Full video + controls area at x=[29..787] (758px), y=[195..648] (453px)
+  // - Slightly taller than 16:9 so bottom seekbar/controls and TV top framing fit
+  //   cleanly without clipping in both normal and fullscreen modes.
+  const useMobileCrop = isMobileLayout || (effectiveFs && isMobileOrTablet);
+  const CROP_LEFT = useMobileCrop ? 29 : 28;
+  const CROP_RIGHT = useMobileCrop ? 813 : (effectiveFs ? 414 : 28);
+  const CROP_TOP = useMobileCrop ? 195 : 120;
+  const CROP_BOTTOM = useMobileCrop ? 1228 : (effectiveFs ? 1104 : 1114);
   const CROP_WIDTH = 1600 - CROP_LEFT - CROP_RIGHT;
   const CROP_HEIGHT = 1876 - CROP_TOP - CROP_BOTTOM;
   const CLIP_RIGHT = isMobileLayout ? 0 : CROP_RIGHT;
-  const MOBILE_LEFT_TRIM = (isMobileLayout || (effectiveFs && isMobileOrTablet)) ? 29 : 0;
-  const MOBILE_RIGHT_TRIM = isMobileLayout ? 84 : 0;
 
   const activeWidth = effectiveFs ? viewport.w : containerWidth;
   const activeHeight = effectiveFs ? viewport.h : (activeWidth * (CROP_HEIGHT / CROP_WIDTH));
@@ -238,13 +237,9 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
         <div
           className={
             effectiveFs
-              ? 'absolute top-0 bottom-0 right-0 overflow-hidden bg-[#070b14]'
-              : 'absolute top-0 bottom-0 overflow-hidden bg-[#070b14] rounded-none isolate'
+              ? 'absolute inset-0 overflow-hidden bg-[#070b14]'
+              : 'absolute inset-0 overflow-hidden bg-[#070b14] rounded-none isolate'
           }
-          style={{
-            left: MOBILE_LEFT_TRIM > 0 ? `${leftOffset + MOBILE_LEFT_TRIM * scale}px` : 0,
-            right: MOBILE_RIGHT_TRIM > 0 ? `${MOBILE_RIGHT_TRIM * scale}px` : 0,
-          }}
         >
           <iframe
             key={iframeSrc}
@@ -260,7 +255,7 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
               maxHeight: 'none',
               transform: `scale(${scale})`,
               transformOrigin: 'top left',
-              left: `${MOBILE_LEFT_TRIM > 0 ? -MOBILE_LEFT_TRIM * scale : leftOffset}px`,
+              left: `${leftOffset}px`,
               top: `${topOffset}px`,
               '--iframe-scale': scale,
               '--iframe-left': `${leftOffset}px`,
@@ -278,14 +273,8 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
         </div>
       </div>
 
-      {/* Fullscreen button below every player (right side) */}
-      <div
-        className="mt-2.5 flex justify-end"
-        style={{
-          paddingLeft: isMobileLayout ? '7.17%' : 0,
-          paddingRight: isMobileLayout ? '9.26%' : 0,
-        }}
-      >
+      {/* Fullscreen button temporarily disabled
+      <div className="mt-2.5 flex justify-end">
         <button
           type="button"
           onClick={toggleFullscreen}
@@ -295,6 +284,7 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
           <span>Fullscreen</span>
         </button>
       </div>
+      */}
     </>
   );
 }
@@ -772,13 +762,10 @@ export default function CinephileDetail() {
       {/* Video Player area (Full-width edge-to-edge on mobile, unified desktop layout scaled down) */}
       {playing && (
         <div className="w-full bg-[#070b14] pb-8 mt-4 sm:mt-6 md:mt-10 lg:mt-10">
-          <div className="max-w-6xl lg:max-w-[1700px] mx-auto px-0 sm:px-4 md:px-8 lg:px-4 relative">
+          <div className="w-[86%] max-w-[520px] lg:w-full lg:max-w-[1700px] mx-auto px-0 lg:px-4 relative">
             {/* Mobile-only Season / Episode selector (since right sidebar is cropped on mobile) */}
             {isTV && (
-              <div
-                className="lg:hidden flex flex-wrap items-center gap-3 mb-3"
-                style={{ paddingLeft: '7.17%', paddingRight: '9.26%' }}
-              >
+              <div className="lg:hidden flex flex-wrap items-center gap-3 mb-3">
                 <div className="flex items-center gap-2">
                   <label className="text-gray-400 text-xs font-semibold">Season</label>
                   <select
