@@ -53,51 +53,22 @@ function EmbeddedPlayer({ streamUrl, streamFormat, fallbackUrl, qualities = [], 
   );
 }
 
-// ── Netfilm / Loklok Iframe Player ─────────────────────────────────────────────
+// ── MovieBoxOnline Iframe Player ───────────────────────────────────────────────
 function NetfilmIframePlayer({ slug, subjectId }) {
-  // Netnaija Player (Active) — use ?type=/movie/detail without detailSe/detailEp/lang=en,
-  // because those params cause netnaija.film's episode sidebar next to the player to stay blank.
-  const idParam = subjectId ? `id=${subjectId}&` : '';
-  const iframeSrc = `https://netnaija.film/videoPlayPage/${slug}?${idParam}type=/movie/detail`;
+  // MovieBoxOnline Player — /play/<slug>?id=<subjectId>&type=/movie/detail
+  const idParam = subjectId ? `id=${encodeURIComponent(subjectId)}&` : '';
+  const iframeSrc = `https://movieboxonline.net/play/${encodeURIComponent(slug)}?${idParam}type=/movie/detail`;
 
-  const [status, setStatus] = useState('checking'); // 'checking' | 'ready' | 'failed'
+  const [iframeLoading, setIframeLoading] = useState(true);
   const [containerWidth, setContainerWidth] = useState(1152);
   const containerRef = useRef(null);
 
   useEffect(() => {
-    let active = true;
-    setStatus('checking');
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => {
-      controller.abort();
-    }, 4500); // 4.5 seconds timeout
-
-    // Ping the domain to see if it is reachable.
-    // Note: mode:'no-cors' always gives an opaque success response even for blocked domains,
-    // so we just use it to check network reachability (abort = genuinely unreachable).
-    fetch('https://netnaija.film/favicon.ico', {
-      mode: 'no-cors',
-      signal: controller.signal
-    })
-      .then(() => {
-        if (active) setStatus('ready');
-      })
-      .catch((err) => {
-        if (active) {
-          console.warn('Embed connection check failed:', err);
-          setStatus('failed');
-        }
-      })
-      .finally(() => {
-        clearTimeout(timeoutId);
-      });
-
-    return () => {
-      active = false;
-      controller.abort();
-      clearTimeout(timeoutId);
-    };
+    setIframeLoading(true);
+    const timer = setTimeout(() => {
+      setIframeLoading(false);
+    }, 2500);
+    return () => clearTimeout(timer);
   }, [iframeSrc]);
 
   // Track parent width for proportional scaling
@@ -130,9 +101,9 @@ function NetfilmIframePlayer({ slug, subjectId }) {
   useEffect(() => {
     const handleFsChange = () => {
       const fsEl = document.fullscreenElement ||
-                   document.webkitFullscreenElement ||
-                   document.mozFullScreenElement ||
-                   document.msFullscreenElement;
+        document.webkitFullscreenElement ||
+        document.mozFullScreenElement ||
+        document.msFullscreenElement;
       setIsFs(!!fsEl);
     };
 
@@ -157,86 +128,68 @@ function NetfilmIframePlayer({ slug, subjectId }) {
     };
   }, []);
 
-  // Proportional responsive math based on desktop configuration (1600x1876 native iframe dimensions)
+  // Proportional responsive math based on movieboxonline.net 1600x1876 layout:
+  // Desktop renders player+sidebar at x=[28..1572] (1544x652).
+  // Mobile/touch devices render a narrower layout inside the iframe at x=[16..1020] (1004x400).
+  const isCompactLayout = isMobileOrTablet || (!isFs && containerWidth < 768);
+  const CROP_LEFT = isCompactLayout ? 12 : 28;
+  const CROP_RIGHT = isCompactLayout ? 548 : 28;
+  const CROP_TOP = 120;
+  const CROP_BOTTOM = isCompactLayout ? 1362 : 1114;
+  const CROP_WIDTH = 1600 - CROP_LEFT - CROP_RIGHT;
+  const CROP_HEIGHT = 1876 - CROP_TOP - CROP_BOTTOM;
+
   const activeWidth = isFs ? windowWidth : containerWidth;
-  const activeHeight = isFs ? window.innerHeight : (activeWidth / 2.318);
+  const activeHeight = isFs ? window.innerHeight : (activeWidth * (CROP_HEIGHT / CROP_WIDTH));
 
-  const scale = (1.04 * activeWidth) / 1600;
-  const leftOffset = -0.02 * activeWidth;
-  
-  // Center vertically when in fullscreen mode, otherwise use baseline offset
+  const scale = activeWidth / CROP_WIDTH;
+  const leftOffset = -CROP_LEFT * scale;
+
+  // Center vertically when in fullscreen mode, otherwise align CROP_TOP to top=0
   const topOffset = isFs
-    ? (activeHeight / 2 - 525.5 * scale)
-    : -145 * (activeWidth / 1152);
-
-  const clipTop = isFs ? Math.round(Math.max(0, (activeHeight - activeWidth / 2.318) / 2)) : 0;
-  const clipBottom = isFs ? Math.round(Math.max(0, ((activeHeight - activeWidth / 2.318) / 2) - 12)) : 0;
+    ? (activeHeight / 2 - (CROP_TOP + CROP_HEIGHT / 2) * scale)
+    : -CROP_TOP * scale;
 
   return (
     <div
       ref={containerRef}
-      className="relative w-full aspect-[16/6.90] md:aspect-[16/6.94] overflow-hidden bg-black z-10 rounded-sm md:rounded-md ring-1 ring-white/10 shadow-2xl"
+      style={{ aspectRatio: `${CROP_WIDTH} / ${CROP_HEIGHT}` }}
+      className="relative w-full overflow-hidden bg-black z-10 rounded-sm md:rounded-md ring-1 ring-white/10 shadow-2xl"
     >
       {/* Cinematic Theater Ambient Backlight Glow */}
       <div className="absolute -inset-10 bg-gradient-to-tr from-red-600/20 via-purple-600/10 to-transparent filter blur-3xl opacity-50 pointer-events-none -z-10 animate-pulse duration-[4000ms]" />
 
-      {status === 'checking' && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#070b14]/90 backdrop-blur-sm z-20 text-white gap-4">
+      {iframeLoading && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#070b14]/90 backdrop-blur-sm z-20 text-white gap-4 pointer-events-none">
           <FaSpinner className="animate-spin text-red-600 text-3xl md:text-4xl" />
           <p className="text-gray-400 text-xs md:text-sm font-medium animate-pulse">Establishing secure connection to streaming server...</p>
         </div>
       )}
 
-      {status === 'failed' && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#070b14]/95 backdrop-blur-md z-20 text-white p-2 sm:p-4 md:p-6 text-center select-none overflow-y-auto">
-          <div className="flex flex-col gap-1.5 sm:gap-2 text-left w-fit max-w-xs sm:max-w-sm md:max-w-md text-[9px] sm:text-[11px] md:text-sm text-gray-300 font-sans">
-            <div className="flex items-start gap-1.5">
-              <span className="flex items-center justify-center w-3 h-3 sm:w-4 sm:h-4 rounded-full bg-red-600/20 text-red-400 text-[7px] sm:text-[9px] font-bold mt-0.5 shrink-0">1</span>
-              <span>Go to browser <strong>Settings</strong></span>
-            </div>
-            <div className="flex items-start gap-1.5">
-              <span className="flex items-center justify-center w-3 h-3 sm:w-4 sm:h-4 rounded-full bg-red-600/20 text-red-400 text-[7px] sm:text-[9px] font-bold mt-0.5 shrink-0">2</span>
-              <span>Go to <strong>Privacy and security</strong> → <strong>Security</strong></span>
-            </div>
-            <div className="flex items-start gap-1.5">
-              <span className="flex items-center justify-center w-3 h-3 sm:w-4 sm:h-4 rounded-full bg-red-600/20 text-red-400 text-[7px] sm:text-[9px] font-bold mt-0.5 shrink-0">3</span>
-              <span>Enable <strong>Use secure DNS</strong> → <strong>Select DNS provider</strong></span>
-            </div>
-            <div className="flex items-start gap-1.5">
-              <span className="flex items-center justify-center w-3 h-3 sm:w-4 sm:h-4 rounded-full bg-red-600/20 text-red-400 text-[7px] sm:text-[9px] font-bold mt-0.5 shrink-0">4</span>
-              <span>Choose <strong>Google (Public DNS)</strong> or <strong>Cloudflare</strong></span>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {status === 'ready' && (
-        <div className="absolute inset-0 overflow-hidden">
-          <iframe
-            src={iframeSrc}
-            referrerPolicy="no-referrer"
-            style={{
-              width: '1600px',
-              height: '1876px',
-              transform: `scale(${scale})`,
-              transformOrigin: 'top left',
-              left: `${leftOffset}px`,
-              top: `${topOffset}px`,
-              '--iframe-scale': scale,
-              '--iframe-left': `${leftOffset}px`,
-              '--iframe-top': `${topOffset}px`,
-              '--clip-top': `${clipTop}px`,
-              '--clip-bottom': `${clipBottom}px`,
-              clipPath: isFs ? `inset(${clipTop}px 0px ${clipBottom}px 0px)` : 'inset(194px 32px 1019px 32px)',
-              WebkitClipPath: isFs ? `inset(${clipTop}px 0px ${clipBottom}px 0px)` : 'inset(194px 32px 1019px 32px)',
-            }}
-            className="absolute border-none z-10"
-            scrolling="no"
-            allowFullScreen={isMobileOrTablet}
-            allow={isMobileOrTablet ? "autoplay; encrypted-media; fullscreen" : "autoplay; encrypted-media"}
-          />
-        </div>
-      )}
+      <div className="absolute inset-0 overflow-hidden">
+        <iframe
+          src={iframeSrc}
+          referrerPolicy="no-referrer"
+          onLoad={() => setIframeLoading(false)}
+          style={{
+            width: '1600px',
+            height: '1876px',
+            transform: `scale(${scale})`,
+            transformOrigin: 'top left',
+            left: `${leftOffset}px`,
+            top: `${topOffset}px`,
+            '--iframe-scale': scale,
+            '--iframe-left': `${leftOffset}px`,
+            '--iframe-top': `${topOffset}px`,
+            clipPath: `inset(${CROP_TOP}px ${CROP_RIGHT}px ${CROP_BOTTOM}px ${CROP_LEFT}px)`,
+            WebkitClipPath: `inset(${CROP_TOP}px ${CROP_RIGHT}px ${CROP_BOTTOM}px ${CROP_LEFT}px)`,
+          }}
+          className="absolute border-none z-10"
+          scrolling="no"
+          allowFullScreen={isMobileOrTablet}
+          allow={isMobileOrTablet ? "autoplay; encrypted-media; fullscreen" : "autoplay; encrypted-media"}
+        />
+      </div>
     </div>
   );
 }
@@ -392,35 +345,21 @@ export default function CinephileDetail() {
 
   // Sync selectedLang with the active dub language when details load
   useEffect(() => {
-    if (filteredDubs.length > 0) {
-      const hasExplicitSid = searchParams.has('sid');
-      if (hasExplicitSid && activeSubjectId) {
-        const activeDub = filteredDubs.find(d => String(d.subjectId) === String(activeSubjectId));
-        if (activeDub && activeDub.langCode && activeDub.langCode !== selectedLang) {
-          setSelectedLang(activeDub.langCode);
-        }
-      } else {
-        // No explicit sid in URL: auto-select user's preferred language if available
-        const prefLang = localStorage.getItem('cinephile_pref_lang') || 'en';
-        const prefDub = filteredDubs.find(d => d.langCode === prefLang);
-        if (prefDub && prefDub.subjectId) {
-          if (String(activeSubjectId) !== String(prefDub.subjectId)) {
-            const params = new URLSearchParams(window.location.search);
-            params.set('sid', prefDub.subjectId);
-            navigate({ search: `?${params.toString()}` }, { replace: true, state: location.state });
-          }
-        }
+    if (filteredDubs.length > 0 && activeSubjectId) {
+      const activeDub = filteredDubs.find(d => String(d.subjectId) === String(activeSubjectId));
+      if (activeDub && activeDub.langCode && activeDub.langCode !== selectedLang) {
+        setSelectedLang(activeDub.langCode);
       }
     }
-  }, [filteredDubs, activeSubjectId, selectedLang, searchParams, navigate]);
+  }, [filteredDubs, activeSubjectId, selectedLang]);
 
-  // Moviebox link builder — uses Aoneroom's original detailPath for Netnaija compatibility
+  // Moviebox link builder — uses Aoneroom's original detailPath for movieboxonline.net
   const getMovieboxLink = useCallback(() => {
     const targetSubjectId = activeSubjectId || detail?.subjectId;
     const netfilmSlug = detail?.detailPath || slug;
     return isTV
-      ? `https://netnaija.film/videoPlayPage/${netfilmSlug}?id=${targetSubjectId}&detailSe=${season}&detailEp=${episode}&lang=en&type=/tv/detail`
-      : `https://netnaija.film/videoPlayPage/${netfilmSlug}?id=${targetSubjectId}&lang=en&type=/movie/detail`;
+      ? `https://movieboxonline.net/play/${netfilmSlug}?id=${targetSubjectId}&detailSe=${season}&detailEp=${episode}&lang=en&type=/tv/detail`
+      : `https://movieboxonline.net/play/${netfilmSlug}?id=${targetSubjectId}&lang=en&type=/movie/detail`;
   }, [slug, detail?.detailPath, activeSubjectId, detail?.subjectId, isTV, season, episode]);
 
   // Derive real season count: prefer seasonsList length, then seasons array length, then API season_count, then 1
@@ -732,9 +671,6 @@ export default function CinephileDetail() {
             <NetfilmIframePlayer
               slug={detail?.detailPath || slug}
               subjectId={activeSubjectId || detail?.subjectId}
-              season={season}
-              episode={episode}
-              isTV={isTV}
             />
           </div>
         </div>

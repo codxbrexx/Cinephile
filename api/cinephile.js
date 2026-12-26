@@ -1265,7 +1265,83 @@ export async function getSignedSearchRequest(q, type) {
   return { url, headers, body };
 }
 
+let _h5GuestToken = null;
+let _h5GuestTokenTime = 0;
+
+async function getH5GuestToken() {
+  if (_h5GuestToken && Date.now() - _h5GuestTokenTime < 12 * 60 * 60 * 1000) {
+    return _h5GuestToken;
+  }
+  const res = await fetch(`${H5_BASE}/wefeed-h5api-bff/home?host=movieboxonline.net`, {
+    headers: {
+      'Accept': 'application/json',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+    },
+    signal: AbortSignal.timeout(5000),
+  });
+  const xUser = res.headers.get('x-user');
+  if (xUser) {
+    const parsed = JSON.parse(xUser);
+    if (parsed?.token) {
+      _h5GuestToken = parsed.token;
+      _h5GuestTokenTime = Date.now();
+      return _h5GuestToken;
+    }
+  }
+  return null;
+}
+
 async function h5Search(q, page = 1, perPage = 20, targetSubjectType = null) {
+  // Strategy 0: MovieBoxOnline H5 subject/search (returns exact detailPath + hasResource)
+  try {
+    const h5Tok = await getH5GuestToken();
+    if (h5Tok) {
+      const h5Res = await fetch(`${H5_BASE}/wefeed-h5api-bff/subject/search`, {
+        method: 'POST',
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${h5Tok}`,
+          'Origin': 'https://movieboxonline.net',
+          'Referer': 'https://movieboxonline.net/',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        },
+        body: JSON.stringify({
+          keyword: q,
+          page,
+          perPage,
+          subjectType: targetSubjectType || 0,
+        }),
+        signal: AbortSignal.timeout(6000),
+      });
+      if (h5Res.ok) {
+        const h5Json = await h5Res.json();
+        const items = h5Json?.data?.items ?? [];
+        if (h5Json.code === 0 && Array.isArray(items) && items.length > 0) {
+          const parsed = items
+            .map(item => ({
+              subjectId: String(item.subjectId || item.id),
+              title: item.title || item.name || q,
+              detailPath: item.detailPath || null,
+              releaseDate: item.releaseDate || null,
+              cover: typeof item.cover === 'string' ? item.cover : (item.cover?.url || null),
+              imdbRatingValue: item.imdbRatingValue || null,
+              hasResource: item.hasResource !== false,
+              subjectType: item.subjectType ?? (targetSubjectType || 1),
+            }))
+            .filter(i => i.subjectId && i.title && i.detailPath && i.hasResource !== false);
+          if (parsed.length > 0) {
+            return targetSubjectType ? parsed.filter(i => i.subjectType === targetSubjectType) : parsed;
+          }
+        }
+      } else if (h5Res.status === 401 || h5Res.status === 400) {
+        _h5GuestToken = null;
+      }
+    }
+  } catch (h5Err) {
+    console.warn('[Cinephile API] H5 subject/search failed:', h5Err.message);
+  }
+
   // Strategy 1: Primary MovieBox Mobile API Search (Fastest & Unblocked via api.inmoviebox.com)
   try {
     const payload = { keyword: q, page, perPage };
@@ -1349,7 +1425,7 @@ async function h5Search(q, page = 1, perPage = 20, targetSubjectType = null) {
 
 
 async function handleSearch(q, type) {
-  const cacheKey = `search:${q}:${type}`;
+  const cacheKey = `search_h5:${q}:${type}`;
   const cachedData = await cacheGet(cacheKey);
   if (cachedData) return cachedData;
 
@@ -1363,8 +1439,9 @@ async function handleSearch(q, type) {
   const mergedItems = [];
 
   for (const item of items) {
-    if (item && item.subjectId && !seenIds.has(item.subjectId)) {
-      seenIds.add(item.subjectId);
+    const dedupKey = item ? `${item.subjectId}:${(item.title || '').toLowerCase().trim()}` : '';
+    if (item && item.subjectId && !seenIds.has(dedupKey)) {
+      seenIds.add(dedupKey);
       mergedItems.push({
         subjectId: item.subjectId,
         title: item.title,
@@ -1909,7 +1986,7 @@ function stripEmojis(str) {
 function processOperatingItem(op) {
   if (op.banner) {
     // Banner section
-    const items = (op.banner.items ?? []).filter(i => i.title && !i.title.includes('Communities')).map(item => ({
+    const items = (op.banner.items ?? []).filter(i => i.title && !i.title.includes('Communities') && i.subject?.hasResource !== false).map(item => ({
       name: item.title,
       poster_url: item.image?.url ?? item.subject?.cover?.url ?? null,
       url: null,
@@ -1920,8 +1997,10 @@ function processOperatingItem(op) {
       year: item.subject?.releaseDate ? String(item.subject.releaseDate).slice(0, 4) : null,
       genres: item.subject?.genre ? (Array.isArray(item.subject.genre) ? item.subject.genre : item.subject.genre.split(',').map(g => g.trim())) : [],
       imdb: item.subject?.imdbRatingValue ?? null,
+      hasResource: item.subject?.hasResource !== false,
     }));
     const filteredItems = items.filter(m => {
+      if (!m.slug || !m.subjectId || String(m.subjectId) === '0' || m.hasResource === false) return false;
       const nameLower = (m.name ?? '').toLowerCase();
       const badgeLower = (m.badge ?? '').toLowerCase();
       const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
@@ -1950,9 +2029,11 @@ function processOperatingItem(op) {
     year: sub.releaseDate ? String(sub.releaseDate).slice(0, 4) : null,
     subjectType: sub.subjectType ?? 1,
     genres: sub.genre ? (Array.isArray(sub.genre) ? sub.genre : sub.genre.split(',').map(g => g.trim())) : [],
+    hasResource: sub.hasResource !== false,
   }));
 
   const filteredMovies = movies.filter(m => {
+    if (!m.slug || !m.subjectId || String(m.subjectId) === '0' || m.hasResource === false) return false;
     const nameLower = (m.name ?? '').toLowerCase();
     const badgeLower = (m.badge ?? '').toLowerCase();
     const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
@@ -1974,12 +2055,12 @@ const serverCache = {
   resources: {},
 };
 async function handleHome() {
-  const cacheKey = 'home';
+  const cacheKey = 'home_movieboxonline';
   const cachedData = await cacheGet(cacheKey);
   if (cachedData && Array.isArray(cachedData.sections) && cachedData.sections.length > 0) {
     return cachedData;
   }
-  const data = await h5Get(H5_HOME_PATH, { host: 'movie' + 'box.ph' });
+  const data = await h5Get(H5_HOME_PATH, { host: 'movieboxonline.net' });
   const ops = data.operatingList ?? [];
   const sections = ops.map(processOperatingItem).filter(Boolean);
   const result = { total_sections: sections.length, sections };
@@ -1987,6 +2068,96 @@ async function handleHome() {
     await cacheSet(cacheKey, result, CACHE_TTL_HOME);
   }
   return result;
+}
+
+const NETNAIJA_CHANNEL_MAP = {
+  2: {
+    channelId: 1,
+    queries: [
+      { sort: 'Hottest', title: 'Trending Movies' },
+      { sort: 'ForYou', title: 'Popular Movies' },
+      { sort: 'Latest', title: 'Latest Releases' },
+      { sort: 'Rating', title: 'Top Rated Movies' },
+    ],
+  },
+  5: {
+    channelId: 2,
+    queries: [
+      { sort: 'Hottest', title: 'Trending TV Shows' },
+      { sort: 'ForYou', title: 'Popular TV Shows' },
+      { sort: 'Latest', title: 'Latest Series' },
+      { sort: 'Rating', title: 'Top Rated TV Shows' },
+    ],
+  },
+  8: {
+    channelId: 1006,
+    queries: [
+      { sort: 'Hottest', title: 'Trending Anime' },
+      { sort: 'ForYou', title: 'Popular Anime' },
+      { sort: 'Latest', title: 'New Releases' },
+      { sort: 'Rating', title: 'Top Rated Anime' },
+    ],
+  },
+};
+
+async function fetchNetnaijaChannelSections(resolved) {
+  const cfg = NETNAIJA_CHANNEL_MAP[resolved];
+  if (!cfg) return null;
+
+  const results = await Promise.allSettled(
+    cfg.queries.map(async ({ sort, title }) => {
+      const res = await fetch(`${H5_BASE}/wefeed-h5api-bff/subject/filter`, {
+        method: 'POST',
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Origin': 'https://movieboxonline.net',
+          'Referer': 'https://movieboxonline.net/',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        },
+        body: JSON.stringify({ page: 1, perPage: 24, channelId: cfg.channelId, sort }),
+        signal: AbortSignal.timeout(7000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      if (json.code !== 0) throw new Error(`Code ${json.code}`);
+      const items = json.data?.items ?? [];
+      const movies = items
+        .map(sub => ({
+          name: sub.title ?? sub.name ?? '',
+          poster_url: sub.cover?.url ?? sub.thumbnail ?? null,
+          url: null,
+          slug: sub.detailPath ?? null,
+          subjectId: sub.subjectId ?? null,
+          badge: sub.corner ?? null,
+          imdb: sub.imdbRatingValue ?? null,
+          year: sub.releaseDate ? String(sub.releaseDate).slice(0, 4) : null,
+          subjectType: sub.subjectType ?? (cfg.channelId === 2 ? 2 : 1),
+          genres: sub.genre
+            ? (Array.isArray(sub.genre) ? sub.genre : sub.genre.split(',').map(g => g.trim()).filter(Boolean))
+            : [],
+          hasResource: sub.hasResource !== false,
+        }))
+        .filter(m => {
+          if (!m.slug || !m.subjectId || String(m.subjectId) === '0' || m.hasResource === false) return false;
+          const nameLower = (m.name ?? '').toLowerCase();
+          const badgeLower = (m.badge ?? '').toLowerCase();
+          return (
+            !nameLower.includes('marathi') && !badgeLower.includes('marathi') &&
+            !nameLower.includes('deool band') && !nameLower.includes('deoolband') &&
+            !nameLower.includes('world cup') && !nameLower.includes('worldcup')
+          );
+        });
+      if (!movies.length) return null;
+      return { section: title, count: movies.length, movies, more_url: null, type: 'SUBJECTS_MOVIE' };
+    })
+  );
+
+  const sections = results
+    .filter(r => r.status === 'fulfilled' && r.value)
+    .map(r => r.value);
+
+  return sections.length > 0 ? { total_sections: sections.length, sections } : null;
 }
 
 // Map human-readable tab names to numeric IDs (discovered by API enumeration)
@@ -2007,10 +2178,23 @@ const TAB_ID_MAP = {
 async function handleTabContent(tabId = '0') {
   // Resolve named tab → numeric ID
   const resolved = TAB_ID_MAP[String(tabId).toLowerCase()] ?? Number(tabId) ?? 0;
-  const cacheKey = `tab:${resolved}`;
+  const cacheKey = `tab_movieboxonline:${resolved}`;
   const cachedData = await cacheGet(cacheKey);
   if (cachedData && Array.isArray(cachedData.sections) && cachedData.sections.length > 0) {
     return cachedData;
+  }
+
+  // Use netnaija.film's direct H5 subject/filter API for Movies (2), TV (5), and Anime (8)
+  if (NETNAIJA_CHANNEL_MAP[resolved]) {
+    try {
+      const netnaijaResult = await fetchNetnaijaChannelSections(resolved);
+      if (netnaijaResult && netnaijaResult.sections.length > 0) {
+        await cacheSet(cacheKey, netnaijaResult, CACHE_TTL_TAB);
+        return netnaijaResult;
+      }
+    } catch (e) {
+      console.warn(`[handleTabContent] Netnaija subject/filter failed for tabId=${resolved}:`, e.message);
+    }
   }
 
   // tab-operating requires Android mobile client headers
@@ -2145,8 +2329,10 @@ async function handleTabContent(tabId = '0') {
         year: b.subject?.releaseDate ? String(b.subject.releaseDate).slice(0, 4) : null,
         genres: b.subject?.genre ?? [],
         subjectType: b.subject?.subjectType ?? 1,
+        hasResource: b.subject?.hasResource !== false,
       }));
       const filteredBannerItems = bannerItems.filter(m => {
+        if (!m.slug || !m.subjectId || String(m.subjectId) === '0' || m.hasResource === false) return false;
         const nameLower = (m.name ?? '').toLowerCase();
         const badgeLower = (m.badge ?? '').toLowerCase();
         const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');
@@ -2172,8 +2358,10 @@ async function handleTabContent(tabId = '0') {
       year: sub.releaseDate ? String(sub.releaseDate).slice(0, 4) : null,
       subjectType: sub.subjectType ?? 1,
       genres: Array.isArray(sub.genre) ? sub.genre : (sub.genre ?? '').split(',').map(g => g.trim()).filter(Boolean),
+      hasResource: sub.hasResource !== false,
     }));
     const filteredMovies = movies.filter(m => {
+      if (!m.slug || !m.subjectId || String(m.subjectId) === '0' || m.hasResource === false) return false;
       const nameLower = (m.name ?? '').toLowerCase();
       const badgeLower = (m.badge ?? '').toLowerCase();
       const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');

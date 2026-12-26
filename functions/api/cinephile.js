@@ -51,8 +51,9 @@ function processOperatingItem(op) {
             : item.subject.genre.split(",").map((g) => g.trim())
           : [],
         imdb: item.subject?.imdbRatingValue ?? null,
+        hasResource: item.subject?.hasResource !== false,
       }))
-      .filter((m) => !isBlockedItem(m.name, m.badge));
+      .filter((m) => m.slug && m.subjectId && String(m.subjectId) !== "0" && m.hasResource !== false && !isBlockedItem(m.name, m.badge));
     return { section: "Banner", count: items.length, movies: items, more_url: null, type: "BANNER" };
   }
 
@@ -79,14 +80,90 @@ function processOperatingItem(op) {
           ? sub.genre
           : sub.genre.split(",").map((g) => g.trim())
         : [],
+      hasResource: sub.hasResource !== false,
     }))
-    .filter((m) => !isBlockedItem(m.name, m.badge));
+    .filter((m) => m.slug && m.subjectId && String(m.subjectId) !== "0" && m.hasResource !== false && !isBlockedItem(m.name, m.badge));
 
   return { section: title, count: movies.length, movies, more_url: null, type: op.type ?? "SUBJECTS_MOVIE" };
 }
 
 async function fetchH5HomeFallback(tabId = null) {
-  const res = await fetch(`${H5_BASE}/wefeed-h5api-bff/home?host=moviebox.ph`, {
+  if (tabId) {
+    const t = String(tabId).toLowerCase();
+    const channelMap = {
+      "movie": 1, "movies": 1, "2": 1,
+      "tv": 2, "tvseries": 2, "series": 2, "5": 2,
+      "animation": 1006, "anime": 1006, "8": 1006,
+    };
+    if (channelMap[t]) {
+      const channelId = channelMap[t];
+      const sortTitles = channelId === 1
+        ? [
+            { sort: "Hottest", title: "Trending Movies" },
+            { sort: "ForYou", title: "Popular Movies" },
+            { sort: "Latest", title: "Latest Releases" },
+            { sort: "Rating", title: "Top Rated Movies" },
+          ]
+        : channelId === 2
+        ? [
+            { sort: "Hottest", title: "Trending TV Shows" },
+            { sort: "ForYou", title: "Popular TV Shows" },
+            { sort: "Latest", title: "Latest Series" },
+            { sort: "Rating", title: "Top Rated TV Shows" },
+          ]
+        : [
+            { sort: "Hottest", title: "Trending Anime" },
+            { sort: "ForYou", title: "Popular Anime" },
+            { sort: "Latest", title: "New Releases" },
+            { sort: "Rating", title: "Top Rated Anime" },
+          ];
+
+      const results = await Promise.allSettled(
+        sortTitles.map(async ({ sort, title }) => {
+          const r = await fetch(`${H5_BASE}/wefeed-h5api-bff/subject/filter`, {
+            method: "POST",
+            headers: {
+              "Accept": "application/json",
+              "Content-Type": "application/json",
+              "Origin": "https://movieboxonline.net",
+              "Referer": "https://movieboxonline.net/",
+            },
+            body: JSON.stringify({ page: 1, perPage: 24, channelId, sort }),
+            signal: AbortSignal.timeout(6000),
+          });
+          if (!r.ok) return null;
+          const j = await r.json();
+          if (j.code !== 0) return null;
+          const movies = (j.data?.items ?? [])
+            .map((sub) => ({
+              name: sub.title ?? sub.name ?? "",
+              poster_url: sub.cover?.url ?? sub.thumbnail ?? null,
+              url: null,
+              slug: sub.detailPath ?? null,
+              subjectId: sub.subjectId ?? null,
+              badge: sub.corner ?? null,
+              imdb: sub.imdbRatingValue ?? null,
+              year: sub.releaseDate ? String(sub.releaseDate).slice(0, 4) : null,
+              subjectType: sub.subjectType ?? (channelId === 2 ? 2 : 1),
+              genres: sub.genre
+                ? Array.isArray(sub.genre)
+                  ? sub.genre
+                  : sub.genre.split(",").map((g) => g.trim())
+                : [],
+              hasResource: sub.hasResource !== false,
+            }))
+            .filter((m) => m.slug && m.subjectId && String(m.subjectId) !== "0" && m.hasResource !== false && !isBlockedItem(m.name, m.badge));
+          return movies.length ? { section: title, count: movies.length, movies, more_url: null, type: "SUBJECTS_MOVIE" } : null;
+        })
+      );
+      const tabSections = results.filter((r) => r.status === "fulfilled" && r.value).map((r) => r.value);
+      if (tabSections.length > 0) {
+        return { total_sections: tabSections.length, sections: tabSections };
+      }
+    }
+  }
+
+  const res = await fetch(`${H5_BASE}/wefeed-h5api-bff/home?host=movieboxonline.net`, {
     headers: {
       "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
       "Accept": "application/json",
@@ -130,7 +207,70 @@ async function fetchH5HomeFallback(tabId = null) {
   return { total_sections: sections.length, sections };
 }
 
+let _cfH5GuestToken = null;
+let _cfH5GuestTokenTime = 0;
+
+async function getCfH5GuestToken() {
+  if (_cfH5GuestToken && Date.now() - _cfH5GuestTokenTime < 12 * 60 * 60 * 1000) {
+    return _cfH5GuestToken;
+  }
+  try {
+    const res = await fetch(`${H5_BASE}/wefeed-h5api-bff/home?host=movieboxonline.net`, {
+      headers: { "Accept": "application/json" },
+      signal: AbortSignal.timeout(4500),
+    });
+    const xUser = res.headers.get("x-user");
+    if (xUser) {
+      const parsed = JSON.parse(xUser);
+      if (parsed?.token) {
+        _cfH5GuestToken = parsed.token;
+        _cfH5GuestTokenTime = Date.now();
+        return _cfH5GuestToken;
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
 async function fetchH5SearchFallback(q, type) {
+  const targetType = type === "tv" ? 2 : type === "movie" ? 1 : null;
+  try {
+    const tok = await getCfH5GuestToken();
+    if (tok) {
+      const h5Res = await fetch(`${H5_BASE}/wefeed-h5api-bff/subject/search`, {
+        method: "POST",
+        headers: {
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${tok}`,
+          "Origin": "https://movieboxonline.net",
+          "Referer": "https://movieboxonline.net/",
+        },
+        body: JSON.stringify({ keyword: q, page: 1, perPage: 20, subjectType: targetType || 0 }),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (h5Res.ok) {
+        const h5Json = await h5Res.json();
+        const h5Items = h5Json?.data?.items ?? [];
+        if (h5Json.code === 0 && h5Items.length > 0) {
+          return h5Items
+            .filter((s) => s.subjectId && s.detailPath && s.hasResource !== false && (!targetType || s.subjectType === targetType))
+            .map((s) => ({
+              subjectId: String(s.subjectId),
+              title: s.title ?? s.name ?? q,
+              slug: s.detailPath,
+              detailPath: s.detailPath,
+              year: s.releaseDate ? String(s.releaseDate).slice(0, 4) : null,
+              cover: typeof s.cover === "string" ? s.cover : s.cover?.url ?? null,
+              imdb: s.imdbRatingValue ?? null,
+              hasResource: s.hasResource !== false,
+              subjectType: s.subjectType ?? targetType ?? 1,
+            }));
+        }
+      }
+    }
+  } catch (_) {}
+
   const res = await fetch(`${H5_BASE}/wefeed-h5api-bff/subject/search-suggest`, {
     method: "POST",
     headers: {
@@ -144,7 +284,6 @@ async function fetchH5SearchFallback(q, type) {
   if (!res.ok) return [];
   const json = await res.json();
   const items = json?.data?.items ?? [];
-  const targetType = type === "tv" ? 2 : type === "movie" ? 1 : null;
   const results = [];
   const seen = new Set();
 

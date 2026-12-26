@@ -141,18 +141,11 @@ function ParentComponent() {
   })();
 
   const handleNavigation = (page) => {
-    if (
-      page === 'movies' ||
-      page === 'cinephile-movies' ||
-      page === 'series' ||
-      page === 'cinephile-tv' ||
-      page === 'anime' ||
-      page === 'cinephile-anime'
-    ) {
-      return;
-    }
     window.scrollTo({ top: 0, behavior: 'auto' });
     if (page === 'home' || page === 'cinephile')             navigate('/');
+    else if (page === 'movies' || page === 'cinephile-movies') navigate('/movies');
+    else if (page === 'series' || page === 'cinephile-tv')     navigate('/series');
+    else if (page === 'anime' || page === 'cinephile-anime')   navigate('/anime');
     else                                                    navigate(`/${page}`);
   };
 

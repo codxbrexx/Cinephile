@@ -21,6 +21,7 @@ const SECTION_TITLE_MAP = {
 
 const filterMovies = (moviesList) => {
   return (moviesList ?? []).filter(m => {
+    if (!m.slug || !m.subjectId || String(m.subjectId) === '0' || m.hasResource === false) return false;
     const nameLower = (m.name ?? '').toLowerCase();
     const badgeLower = (m.badge ?? '').toLowerCase();
     const isMarathi = nameLower.includes('marathi') || badgeLower.includes('marathi');

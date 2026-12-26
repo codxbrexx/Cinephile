@@ -323,6 +323,52 @@ export default function SearchPage() {
       const json = await fetchWithCache(url, 'session', 60 * 60 * 1000).catch(() => null);
       let rawItems = (json && json.ok ? (json.data ?? []) : []);
 
+      // Check if backend items already include real MovieBox detailPath (has hash suffix like -GF8hK7K8c4a)
+      const hasRealDetailPaths = Array.isArray(rawItems) && rawItems.some(
+        it => it.detailPath || (it.slug && /-[a-zA-Z0-9]{6,}$/.test(it.slug))
+      );
+
+      // Direct Browser H5 Search (returns exact detailPath for movieboxonline.net/play/<detailPath>)
+      if (!hasRealDetailPaths && typeof window !== 'undefined') {
+        try {
+          let h5Tok = sessionStorage.getItem('cinephile_h5_guest_token');
+          if (!h5Tok) {
+            const homeRes = await fetch('https://h5-api.aoneroom.com/wefeed-h5api-bff/home?host=movieboxonline.net', {
+              headers: { Accept: 'application/json' },
+              signal: AbortSignal.timeout(4500),
+            });
+            const xUser = homeRes.headers.get('x-user');
+            if (xUser) {
+              const parsed = JSON.parse(xUser);
+              if (parsed?.token) {
+                h5Tok = parsed.token;
+                sessionStorage.setItem('cinephile_h5_guest_token', h5Tok);
+              }
+            }
+          }
+          if (h5Tok) {
+            const st = type === 'tv' ? 2 : type === 'movie' ? 1 : 0;
+            const h5Res = await fetch('https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/search', {
+              method: 'POST',
+              headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${h5Tok}` },
+              body: JSON.stringify({ keyword: queryText, page: 1, perPage: 30, subjectType: st }),
+              signal: AbortSignal.timeout(5000),
+            });
+            if (h5Res.ok) {
+              const h5Json = await h5Res.json();
+              const items = h5Json?.data?.items ?? [];
+              if (h5Json.code === 0 && items.length > 0) {
+                rawItems = items.filter(it => it.detailPath && it.subjectId && it.hasResource !== false);
+              }
+            } else {
+              sessionStorage.removeItem('cinephile_h5_guest_token');
+            }
+          }
+        } catch (h5Err) {
+          console.warn('[SearchPage] Direct H5 search fallback error:', h5Err.message);
+        }
+      }
+
       // Direct CORS Fallback: If backend returned pre-signed edgeSearch parameters (due to VM IP ban),
       // execute direct search from user's unblocked residential browser IP with native CORS
       if ((!rawItems || rawItems.length === 0) && json?.edgeSearch?.url && typeof window !== 'undefined') {
@@ -385,17 +431,19 @@ export default function SearchPage() {
 
         let aoItems = [];
         if (mediaType === 'all') {
-          const [aoMovies, aoTv] = await Promise.all([
+          const [aoAll, aoMovies, aoTv] = await Promise.all([
+            fetchAoneroom('all', q).catch(() => []),
             fetchAoneroom('movie', q).catch(() => []),
             fetchAoneroom('tv', q).catch(() => []),
           ]);
-          aoItems = [...aoMovies, ...aoTv];
+          aoItems = [...aoAll, ...aoMovies, ...aoTv];
           if (langInQuery && baseQ && baseQ !== q) {
-            const [aoMoviesBase, aoTvBase] = await Promise.all([
+            const [aoAllBase, aoMoviesBase, aoTvBase] = await Promise.all([
+              fetchAoneroom('all', baseQ).catch(() => []),
               fetchAoneroom('movie', baseQ).catch(() => []),
               fetchAoneroom('tv', baseQ).catch(() => []),
             ]);
-            aoItems = [...aoItems, ...aoMoviesBase, ...aoTvBase];
+            aoItems = [...aoItems, ...aoAllBase, ...aoMoviesBase, ...aoTvBase];
           }
         } else {
           const [ao, aoBase] = await Promise.all([
@@ -412,8 +460,9 @@ export default function SearchPage() {
         const merged = [];
 
         for (const item of aoItems) {
-          const sidKey = item.subjectId ? `sid_${item.subjectId}` : null;
-          const titleKey = `title_${clean(item.name)}_${item.year || ''}`;
+          const normName = (item.name || '').toLowerCase().trim();
+          const sidKey = item.subjectId ? `sid_${item.subjectId}_${normName}` : null;
+          const titleKey = `title_${clean(item.name)}_${item.year || ''}_${normName}`;
           const key = sidKey || titleKey;
           if (!seen.has(key) && item.name) {
             seen.add(key);

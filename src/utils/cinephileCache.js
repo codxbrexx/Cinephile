@@ -294,7 +294,77 @@ function transformH5OperatingItem(op) {
 async function fetchDirectH5Home(tabId = null) {
   const sig = createTimeoutSignal(6000);
   try {
-    const res = await fetch('https://h5-api.aoneroom.com/wefeed-h5api-bff/home?host=moviebox.ph', {
+    const t = tabId ? String(tabId).toLowerCase() : null;
+    const channelMap = {
+      'movie': 1, 'movies': 1, '2': 1,
+      'tv': 2, 'tvseries': 2, 'series': 2, '5': 2,
+      'animation': 1006, 'anime': 1006, '8': 1006,
+    };
+
+    if (t && channelMap[t]) {
+      const channelId = channelMap[t];
+      const sortTitles = channelId === 1
+        ? [
+            { sort: 'Hottest', title: 'Trending Movies' },
+            { sort: 'ForYou', title: 'Popular Movies' },
+            { sort: 'Latest', title: 'Latest Releases' },
+            { sort: 'Rating', title: 'Top Rated Movies' },
+          ]
+        : channelId === 2
+        ? [
+            { sort: 'Hottest', title: 'Trending TV Shows' },
+            { sort: 'ForYou', title: 'Popular TV Shows' },
+            { sort: 'Latest', title: 'Latest Series' },
+            { sort: 'Rating', title: 'Top Rated TV Shows' },
+          ]
+        : [
+            { sort: 'Hottest', title: 'Trending Anime' },
+            { sort: 'ForYou', title: 'Popular Anime' },
+            { sort: 'Latest', title: 'New Releases' },
+            { sort: 'Rating', title: 'Top Rated Anime' },
+          ];
+
+      const results = await Promise.allSettled(
+        sortTitles.map(async ({ sort, title }) => {
+          const r = await fetch('https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/filter', {
+            method: 'POST',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ page: 1, perPage: 24, channelId, sort }),
+            ...(sig ? { signal: sig } : {}),
+          });
+          if (!r.ok) return null;
+          const j = await r.json();
+          if (j.code !== 0) return null;
+          const movies = (j.data?.items ?? [])
+            .map((sub) => ({
+              name: sub.title ?? sub.name ?? '',
+              poster_url: sub.cover?.url ?? sub.thumbnail ?? null,
+              url: null,
+              slug: sub.detailPath ?? null,
+              subjectId: sub.subjectId ?? null,
+              badge: sub.corner ?? null,
+              imdb: sub.imdbRatingValue ?? null,
+              year: sub.releaseDate ? String(sub.releaseDate).slice(0, 4) : null,
+              subjectType: sub.subjectType ?? (channelId === 2 ? 2 : 1),
+              genres: sub.genre
+                ? Array.isArray(sub.genre)
+                  ? sub.genre
+                  : sub.genre.split(',').map((g) => g.trim())
+                : [],
+              hasResource: sub.hasResource !== false,
+            }))
+            .filter((m) => m.slug && m.subjectId && String(m.subjectId) !== '0' && m.hasResource !== false && !isBlockedH5Item(m.name, m.badge));
+          return movies.length ? { section: title, count: movies.length, movies, more_url: null, type: 'SUBJECTS_MOVIE' } : null;
+        })
+      );
+      clearTimeoutSignal(sig);
+      const tabSections = results.filter((r) => r.status === 'fulfilled' && r.value).map((r) => r.value);
+      if (tabSections.length > 0) {
+        return { ok: true, data: { total_sections: tabSections.length, sections: tabSections }, directFallback: true };
+      }
+    }
+
+    const res = await fetch('https://h5-api.aoneroom.com/wefeed-h5api-bff/home?host=movieboxonline.net', {
       headers: { Accept: 'application/json' },
       ...(sig ? { signal: sig } : {}),
     });
