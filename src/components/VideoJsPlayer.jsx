@@ -1248,7 +1248,7 @@ export default function VideoJsPlayer({
     if (clickTimeoutRef.current) {
       clearTimeout(clickTimeoutRef.current);
       clickTimeoutRef.current = null;
-      toggleFullscreen();
+      // Built-in fullscreen disabled
     } else {
       clickTimeoutRef.current = setTimeout(() => {
         clickTimeoutRef.current = null;
@@ -1295,8 +1295,7 @@ export default function VideoJsPlayer({
           skip(10);
           break;
         case 'f':
-          e.preventDefault();
-          toggleFullscreen();
+          // Built-in fullscreen disabled
           break;
         default:
           break;
@@ -1903,18 +1902,7 @@ export default function VideoJsPlayer({
                 )}
               </div>
 
-              {/* Fullscreen Toggle */}
-              <button
-                onClick={toggleFullscreen}
-                className="text-white hover:text-red-500 transition-colors p-1"
-                title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-              >
-                {isFullscreen ? (
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M4 14h6v6m10-6h-6v6M4 10h6V4m10 6h-6V4"/></svg>
-                ) : (
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
-                )}
-              </button>
+              {/* Fullscreen Toggle disabled inside player */}
             </div>
           </div>
         </div>

@@ -370,25 +370,29 @@ video:-webkit-full-screen {
   height: 100vh !important;
 }
 
-/* ── Fullscreen: Preserve iframe crop and scaling ──
-   Overrides browser user-agent styles when the iframe is requested
-   to enter fullscreen mode natively, restoring our custom scaling variables
-   and positions to keep the player cropped exactly. */
+/* ── Fullscreen: Native player fullscreen reset ──
+   When the player inside the iframe triggers native fullscreen, the browser
+   matches iframe:fullscreen in the parent document. Reset our inline crop and
+   scale so the native player fills the entire display cleanly. */
 iframe:fullscreen,
 iframe:-webkit-full-screen,
 iframe:-moz-full-screen,
 iframe:-ms-fullscreen {
   position: fixed !important;
-  width: 1600px !important;
-  height: 1876px !important;
-  transform: scale(var(--iframe-scale)) !important;
-  transform-origin: top left !important;
-  left: var(--iframe-left) !important;
-  top: var(--iframe-top) !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  min-width: 100vw !important;
+  max-width: 100vw !important;
+  height: 100vh !important;
+  min-height: 100vh !important;
+  max-height: 100vh !important;
+  transform: none !important;
+  left: 0 !important;
+  top: 0 !important;
   background: #000 !important;
   margin: 0 !important;
   padding: 0 !important;
   border: none !important;
-  clip-path: inset(var(--clip-top) 0px var(--clip-bottom) 0px) !important;
-  -webkit-clip-path: inset(var(--clip-top) 0px var(--clip-bottom) 0px) !important;
+  clip-path: none !important;
+  -webkit-clip-path: none !important;
 }

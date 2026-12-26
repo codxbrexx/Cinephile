@@ -2,7 +2,7 @@ import React, { useState, useCallback, useEffect, useRef, lazy, Suspense } from 
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { FaPlay, FaStar, FaChevronLeft, FaSpinner } from 'react-icons/fa';
 import { BiCalendar, BiTime, BiGlobe } from 'react-icons/bi';
-import { MdHighQuality } from 'react-icons/md';
+import { MdHighQuality, MdFullscreen, MdFullscreenExit } from 'react-icons/md';
 import { useCinephileDetail } from '../../../hooks/useCinephileDetail';
 import { useCinephileStream } from '../../../hooks/useCinephileStream';
 import { fetchWithCache, getApiBase } from '../../../utils/cinephileCache';
@@ -54,22 +54,10 @@ function EmbeddedPlayer({ streamUrl, streamFormat, fallbackUrl, qualities = [], 
 }
 
 // ── MovieBoxOnline Iframe Player ───────────────────────────────────────────────
-function NetfilmIframePlayer({ slug, subjectId }) {
-  // MovieBoxOnline Player — /play/<slug>?id=<subjectId>&type=/movie/detail
-  const idParam = subjectId ? `id=${encodeURIComponent(subjectId)}&` : '';
-  const iframeSrc = `https://movieboxonline.net/play/${encodeURIComponent(slug)}?${idParam}type=/movie/detail`;
-
+function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = false }) {
   const [iframeLoading, setIframeLoading] = useState(true);
   const [containerWidth, setContainerWidth] = useState(1152);
   const containerRef = useRef(null);
-
-  useEffect(() => {
-    setIframeLoading(true);
-    const timer = setTimeout(() => {
-      setIframeLoading(false);
-    }, 2500);
-    return () => clearTimeout(timer);
-  }, [iframeSrc]);
 
   // Track parent width for proportional scaling
   useEffect(() => {
@@ -96,101 +84,218 @@ function NetfilmIframePlayer({ slug, subjectId }) {
   }, []);
 
   const [isFs, setIsFs] = useState(false);
-  const [windowWidth, setWindowWidth] = useState(window.innerWidth);
+  const [viewport, setViewport] = useState(() => ({
+    w: window.innerWidth,
+    h: window.innerHeight,
+  }));
 
   useEffect(() => {
+    const syncViewport = () => {
+      setViewport({ w: window.innerWidth, h: window.innerHeight });
+    };
+
     const handleFsChange = () => {
       const fsEl = document.fullscreenElement ||
         document.webkitFullscreenElement ||
         document.mozFullScreenElement ||
         document.msFullscreenElement;
       setIsFs(!!fsEl);
-    };
-
-    const handleResize = () => {
-      setWindowWidth(window.innerWidth);
+      syncViewport();
+      // Unlock orientation when exiting native fullscreen
+      if (!fsEl) {
+        try { window.screen?.orientation?.unlock?.(); } catch (_) {}
+      }
     };
 
     document.addEventListener('fullscreenchange', handleFsChange);
     document.addEventListener('webkitfullscreenchange', handleFsChange);
     document.addEventListener('mozfullscreenchange', handleFsChange);
     document.addEventListener('MSFullscreenChange', handleFsChange);
-    window.addEventListener('resize', handleResize);
-    window.addEventListener('orientationchange', handleResize);
+    window.addEventListener('resize', syncViewport);
+    window.addEventListener('orientationchange', syncViewport);
 
     return () => {
       document.removeEventListener('fullscreenchange', handleFsChange);
       document.removeEventListener('webkitfullscreenchange', handleFsChange);
       document.removeEventListener('mozfullscreenchange', handleFsChange);
       document.removeEventListener('MSFullscreenChange', handleFsChange);
-      window.removeEventListener('resize', handleResize);
-      window.removeEventListener('orientationchange', handleResize);
+      window.removeEventListener('resize', syncViewport);
+      window.removeEventListener('orientationchange', syncViewport);
     };
   }, []);
 
-  // Proportional responsive math based on movieboxonline.net 1600x1876 layout:
-  // Desktop renders player+sidebar at x=[28..1572] (1544x652).
-  // Mobile/touch devices render a narrower layout inside the iframe at x=[16..1020] (1004x400).
-  const isCompactLayout = isMobileOrTablet || (!isFs && containerWidth < 768);
-  const CROP_LEFT = isCompactLayout ? 12 : 28;
-  const CROP_RIGHT = isCompactLayout ? 548 : 28;
-  const CROP_TOP = 120;
-  const CROP_BOTTOM = isCompactLayout ? 1362 : 1114;
+  const [cssFs, setCssFs] = useState(false);
+  const effectiveFs = isFs || cssFs;
+
+  const toggleFullscreen = useCallback(async () => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    if (effectiveFs) {
+      setCssFs(false);
+      try { window.screen?.orientation?.unlock?.(); } catch (_) {}
+      const exitFs = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen || document.msExitFullscreen;
+      if (exitFs && (document.fullscreenElement || document.webkitFullscreenElement)) {
+        try { await exitFs.call(document); } catch (_) {}
+      }
+      return;
+    }
+
+    const reqFs = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen || el.msRequestFullscreen;
+    if (reqFs) {
+      try {
+        await reqFs.call(el);
+        try { await window.screen?.orientation?.lock?.('landscape'); } catch (_) {}
+        return;
+      } catch (_) {}
+    }
+    // Fallback CSS fullscreen (e.g. iOS Safari)
+    setCssFs(true);
+  }, [effectiveFs]);
+
+  // Detect mobile layout (Normal Phone Mode vs Desktop / Desktop Site Mode).
+  // When user turns ON "Desktop site" on phone, navigator.userAgent becomes desktop
+  // and containerWidth becomes >= 900px, so it automatically uses the Desktop 1544x642 crop.
+  const isMobileLayout = !effectiveFs && (isMobileOrTablet || containerWidth < 900);
+
+  const idParam = subjectId ? `id=${encodeURIComponent(subjectId)}&` : '';
+  const tvParams = (isMobileLayout && isTV)
+    ? `detailSe=${season}&detailEp=${episode}&type=/tv/detail`
+    : 'type=/movie/detail';
+  const iframeSrc = `https://movieboxonline.net/play/${encodeURIComponent(slug)}?${idParam}${tvParams}`;
+
+  useEffect(() => {
+    setIframeLoading(true);
+    const timer = setTimeout(() => {
+      setIframeLoading(false);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [iframeSrc]);
+
+  // Desktop layout (1600x1876 iframe):
+  // - Normal mode: player + right sidebar at x=[28..1572] (1544px), y=[120..762] (642px)
+  // - Fullscreen mode: ONLY the 16:9 video player at x=[28..1186] (1158px), y=[120..772] (652px)
+  // Normal Mobile layout:
+  // - Normal mode: ONLY the video player (907x417), clipped via overflow-hidden
+  //   (shifted further right from 12..744 without changing width/scale).
+  // - Fullscreen mode: ONLY the video player (907x417)
+  const CROP_LEFT = (isMobileLayout || (effectiveFs && isMobileOrTablet)) ? -36 : 28;
+  const CROP_RIGHT = effectiveFs ? (isMobileOrTablet ? 729 : 414) : (isMobileLayout ? 729 : 28);
+  const CROP_TOP = (isMobileLayout || (effectiveFs && isMobileOrTablet)) ? 123 : 120;
+  const CROP_BOTTOM = effectiveFs ? (isMobileOrTablet ? 1336 : 1104) : (isMobileLayout ? 1336 : 1114);
   const CROP_WIDTH = 1600 - CROP_LEFT - CROP_RIGHT;
   const CROP_HEIGHT = 1876 - CROP_TOP - CROP_BOTTOM;
+  const CLIP_RIGHT = isMobileLayout ? 0 : CROP_RIGHT;
+  const MOBILE_LEFT_TRIM = (isMobileLayout || (effectiveFs && isMobileOrTablet)) ? 29 : 0;
+  const MOBILE_RIGHT_TRIM = isMobileLayout ? 84 : 0;
 
-  const activeWidth = isFs ? windowWidth : containerWidth;
-  const activeHeight = isFs ? window.innerHeight : (activeWidth * (CROP_HEIGHT / CROP_WIDTH));
+  const activeWidth = effectiveFs ? viewport.w : containerWidth;
+  const activeHeight = effectiveFs ? viewport.h : (activeWidth * (CROP_HEIGHT / CROP_WIDTH));
 
-  const scale = activeWidth / CROP_WIDTH;
-  const leftOffset = -CROP_LEFT * scale;
+  // In fullscreen, fit inside both width and height so nothing overflows vertically
+  const scale = effectiveFs
+    ? Math.min(activeWidth / CROP_WIDTH, activeHeight / CROP_HEIGHT)
+    : activeWidth / CROP_WIDTH;
+  const leftOffset = effectiveFs
+    ? (activeWidth / 2 - (CROP_LEFT + CROP_WIDTH / 2) * scale)
+    : -CROP_LEFT * scale;
 
   // Center vertically when in fullscreen mode, otherwise align CROP_TOP to top=0
-  const topOffset = isFs
+  const topOffset = effectiveFs
     ? (activeHeight / 2 - (CROP_TOP + CROP_HEIGHT / 2) * scale)
     : -CROP_TOP * scale;
 
   return (
-    <div
-      ref={containerRef}
-      style={{ aspectRatio: `${CROP_WIDTH} / ${CROP_HEIGHT}` }}
-      className="relative w-full overflow-hidden bg-black z-10 rounded-sm md:rounded-md ring-1 ring-white/10 shadow-2xl"
-    >
-      {/* Cinematic Theater Ambient Backlight Glow */}
-      <div className="absolute -inset-10 bg-gradient-to-tr from-red-600/20 via-purple-600/10 to-transparent filter blur-3xl opacity-50 pointer-events-none -z-10 animate-pulse duration-[4000ms]" />
+    <>
+      <div
+        ref={containerRef}
+        style={cssFs ? undefined : { aspectRatio: `${CROP_WIDTH} / ${CROP_HEIGHT}` }}
+        className={
+          cssFs
+            ? 'fixed inset-0 z-[99999] bg-[#070b14] overflow-hidden'
+            : 'relative w-full overflow-hidden bg-[#070b14] z-10'
+        }
+      >
+        {iframeLoading && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#070b14]/90 backdrop-blur-sm z-20 text-white gap-4 pointer-events-none">
+            <FaSpinner className="animate-spin text-red-600 text-3xl md:text-4xl" />
+            <p className="text-gray-400 text-xs md:text-sm font-medium animate-pulse">Establishing secure connection to streaming server...</p>
+          </div>
+        )}
 
-      {iframeLoading && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#070b14]/90 backdrop-blur-sm z-20 text-white gap-4 pointer-events-none">
-          <FaSpinner className="animate-spin text-red-600 text-3xl md:text-4xl" />
-          <p className="text-gray-400 text-xs md:text-sm font-medium animate-pulse">Establishing secure connection to streaming server...</p>
-        </div>
-      )}
+        {cssFs && (
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            className="absolute top-3 right-3 z-30 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-black/70 hover:bg-black/90 border border-white/20 text-white text-xs font-semibold backdrop-blur-sm transition-all cursor-pointer"
+            aria-label="Exit Fullscreen"
+          >
+            <MdFullscreenExit className="text-base" />
+            <span>Exit</span>
+          </button>
+        )}
 
-      <div className="absolute inset-0 overflow-hidden">
-        <iframe
-          src={iframeSrc}
-          referrerPolicy="no-referrer"
-          onLoad={() => setIframeLoading(false)}
+        <div
+          className={
+            effectiveFs
+              ? 'absolute top-0 bottom-0 right-0 overflow-hidden bg-[#070b14]'
+              : 'absolute top-0 bottom-0 overflow-hidden bg-[#070b14] rounded-none isolate'
+          }
           style={{
-            width: '1600px',
-            height: '1876px',
-            transform: `scale(${scale})`,
-            transformOrigin: 'top left',
-            left: `${leftOffset}px`,
-            top: `${topOffset}px`,
-            '--iframe-scale': scale,
-            '--iframe-left': `${leftOffset}px`,
-            '--iframe-top': `${topOffset}px`,
-            clipPath: `inset(${CROP_TOP}px ${CROP_RIGHT}px ${CROP_BOTTOM}px ${CROP_LEFT}px)`,
-            WebkitClipPath: `inset(${CROP_TOP}px ${CROP_RIGHT}px ${CROP_BOTTOM}px ${CROP_LEFT}px)`,
+            left: MOBILE_LEFT_TRIM > 0 ? `${leftOffset + MOBILE_LEFT_TRIM * scale}px` : 0,
+            right: MOBILE_RIGHT_TRIM > 0 ? `${MOBILE_RIGHT_TRIM * scale}px` : 0,
           }}
-          className="absolute border-none z-10"
-          scrolling="no"
-          allowFullScreen={isMobileOrTablet}
-          allow={isMobileOrTablet ? "autoplay; encrypted-media; fullscreen" : "autoplay; encrypted-media"}
-        />
+        >
+          <iframe
+            key={iframeSrc}
+            src={iframeSrc}
+            referrerPolicy="no-referrer"
+            onLoad={() => setIframeLoading(false)}
+            style={{
+              width: '1600px',
+              minWidth: '1600px',
+              maxWidth: 'none',
+              height: '1876px',
+              minHeight: '1876px',
+              maxHeight: 'none',
+              transform: `scale(${scale})`,
+              transformOrigin: 'top left',
+              left: `${MOBILE_LEFT_TRIM > 0 ? -MOBILE_LEFT_TRIM * scale : leftOffset}px`,
+              top: `${topOffset}px`,
+              '--iframe-scale': scale,
+              '--iframe-left': `${leftOffset}px`,
+              '--iframe-top': `${topOffset}px`,
+              clipPath: isMobileLayout ? 'none' : `inset(${CROP_TOP}px ${CLIP_RIGHT}px ${CROP_BOTTOM}px ${Math.max(0, CROP_LEFT)}px)`,
+              WebkitClipPath: isMobileLayout ? 'none' : `inset(${CROP_TOP}px ${CLIP_RIGHT}px ${CROP_BOTTOM}px ${Math.max(0, CROP_LEFT)}px)`,
+            }}
+            className="absolute border-none z-10"
+            scrolling="no"
+            allow="autoplay; encrypted-media; fullscreen 'none'"
+          />
+          {!effectiveFs && (
+            <div className="pointer-events-none absolute inset-0 rounded-none ring-1 ring-inset ring-white/10 z-20" />
+          )}
+        </div>
       </div>
-    </div>
+
+      {/* Fullscreen button below every player (right side) */}
+      <div
+        className="mt-2.5 flex justify-end"
+        style={{
+          paddingLeft: isMobileLayout ? '7.17%' : 0,
+          paddingRight: isMobileLayout ? '9.26%' : 0,
+        }}
+      >
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0d111a] hover:bg-[#151b29] border border-white/15 hover:border-white/25 text-white text-[11px] sm:text-xs font-semibold transition-all shadow-md cursor-pointer"
+        >
+          <MdFullscreen className="text-base" />
+          <span>Fullscreen</span>
+        </button>
+      </div>
+    </>
   );
 }
 
@@ -664,13 +769,56 @@ export default function CinephileDetail() {
         </div>
       </div>
 
-      {/* Video Player area (Centered Premium Card Layout) */}
+      {/* Video Player area (Full-width edge-to-edge on mobile, unified desktop layout scaled down) */}
       {playing && (
-        <div className="w-full bg-[#070b14] pb-8 mt-8 md:mt-12 lg:mt-10">
-          <div className="max-w-6xl lg:max-w-[1700px] mx-auto px-4 md:px-8 lg:px-4 relative">
+        <div className="w-full bg-[#070b14] pb-8 mt-4 sm:mt-6 md:mt-10 lg:mt-10">
+          <div className="max-w-6xl lg:max-w-[1700px] mx-auto px-0 sm:px-4 md:px-8 lg:px-4 relative">
+            {/* Mobile-only Season / Episode selector (since right sidebar is cropped on mobile) */}
+            {isTV && (
+              <div
+                className="lg:hidden flex flex-wrap items-center gap-3 mb-3"
+                style={{ paddingLeft: '7.17%', paddingRight: '9.26%' }}
+              >
+                <div className="flex items-center gap-2">
+                  <label className="text-gray-400 text-xs font-semibold">Season</label>
+                  <select
+                    value={season}
+                    onChange={e => { setSeason(Number(e.target.value)); setEpisode(1); }}
+                    className="bg-[#151926] border border-white/15 text-white text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:border-red-500 font-medium"
+                  >
+                    {Array.from({ length: seasonCount || 1 }, (_, i) => i + 1).map(s => (
+                      <option key={s} value={s}>Season {s}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <label className="text-gray-400 text-xs font-semibold">Episode</label>
+                  {loadingEpisodes || loadingSeasons ? (
+                    <div className="h-7 w-24 rounded-lg bg-white/5 animate-pulse flex items-center justify-center text-[10px] text-gray-500 font-bold">
+                      Loading...
+                    </div>
+                  ) : (
+                    <select
+                      value={episode}
+                      onChange={e => { setEpisode(Number(e.target.value)); }}
+                      className="bg-[#151926] border border-white/15 text-white text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:border-red-500 font-medium"
+                    >
+                      {Array.from({ length: maxEpisodes }, (_, i) => i + 1).map(ep => (
+                        <option key={ep} value={ep}>Episode {ep}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              </div>
+            )}
+
             <NetfilmIframePlayer
               slug={detail?.detailPath || slug}
               subjectId={activeSubjectId || detail?.subjectId}
+              season={season}
+              episode={episode}
+              isTV={isTV}
             />
           </div>
         </div>
