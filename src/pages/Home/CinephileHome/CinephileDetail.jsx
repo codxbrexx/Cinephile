@@ -2,7 +2,7 @@ import React, { useState, useCallback, useEffect, useRef, lazy, Suspense } from 
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { FaPlay, FaStar, FaChevronLeft, FaSpinner } from 'react-icons/fa';
 import { BiCalendar, BiTime, BiGlobe } from 'react-icons/bi';
-import { MdHighQuality, MdFullscreen, MdFullscreenExit } from 'react-icons/md';
+import { MdHighQuality } from 'react-icons/md';
 import { useCinephileDetail } from '../../../hooks/useCinephileDetail';
 import { useCinephileStream } from '../../../hooks/useCinephileStream';
 import { fetchWithCache, getApiBase } from '../../../utils/cinephileCache';
@@ -56,7 +56,7 @@ function EmbeddedPlayer({ streamUrl, streamFormat, fallbackUrl, qualities = [], 
 // ── MovieBoxOnline Iframe Player ───────────────────────────────────────────────
 function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = false }) {
   const [iframeLoading, setIframeLoading] = useState(true);
-  const [containerWidth, setContainerWidth] = useState(1152);
+  const [containerWidth, setContainerWidth] = useState(1028);
   const containerRef = useRef(null);
 
   // Track actual container width for proportional scaling (prevents empty right strips)
@@ -68,6 +68,16 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
       for (let entry of entries) {
         if (entry.contentRect.width > 0) {
           setContainerWidth(entry.contentRect.width);
+          const fsEl = document.fullscreenElement ||
+            document.webkitFullscreenElement ||
+            document.mozFullScreenElement ||
+            document.msFullscreenElement;
+          if ((fsEl === el || cssFsRef.current) && entry.contentRect.height > 0) {
+            setViewport({
+              w: entry.contentRect.width,
+              h: entry.contentRect.height,
+            });
+          }
         }
       }
     });
@@ -95,6 +105,20 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
 
   useEffect(() => {
     const syncViewport = () => {
+      const fsEl = document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.mozFullScreenElement ||
+        document.msFullscreenElement;
+      if (containerRef.current && (fsEl === containerRef.current || cssFsRef.current)) {
+        const rect = containerRef.current.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          setViewport({
+            w: rect.width,
+            h: rect.height,
+          });
+          return;
+        }
+      }
       setViewport({
         w: Math.min(window.innerWidth, document.documentElement.clientWidth || window.innerWidth),
         h: window.innerHeight,
@@ -108,9 +132,10 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
         document.msFullscreenElement;
       setIsFs(!!fsEl);
       syncViewport();
+      requestAnimationFrame(syncViewport);
       // Unlock orientation when exiting native fullscreen
       if (!fsEl) {
-        try { window.screen?.orientation?.unlock?.(); } catch (_) { }
+        try { window.screen?.orientation?.unlock?.(); } catch { /* ignore */ }
       }
     };
 
@@ -132,18 +157,71 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
   }, []);
 
   const [cssFs, setCssFs] = useState(false);
+  const [orientationLockFailed, setOrientationLockFailed] = useState(false);
   const effectiveFs = isFs || cssFs;
+  const cssFsRef = useRef(false);
+  cssFsRef.current = cssFs;
+
+  useEffect(() => {
+    if (!effectiveFs || viewport.w >= viewport.h) {
+      setOrientationLockFailed(false);
+      return;
+    }
+    if (!isMobileOrTablet || orientationLockFailed) return;
+    // Fallback if native orientation.lock('landscape') resolves without rotating within 450ms
+    const timer = setTimeout(() => {
+      setOrientationLockFailed(true);
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [effectiveFs, isMobileOrTablet, orientationLockFailed, viewport.w, viewport.h]);
+
+  useEffect(() => {
+    if (!cssFs) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setCssFs(false);
+        setOrientationLockFailed(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [cssFs]);
 
   const toggleFullscreen = useCallback(async () => {
-    // Fullscreen disabled across all devices
+    const el = containerRef.current;
+    if (!el) return;
+
     if (effectiveFs) {
       setCssFs(false);
-      try { window.screen?.orientation?.unlock?.(); } catch (_) { }
+      setOrientationLockFailed(false);
+      try { window.screen?.orientation?.unlock?.(); } catch { /* ignore */ }
       const exitFs = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen || document.msExitFullscreen;
-      if (exitFs && (document.fullscreenElement || document.webkitFullscreenElement)) {
-        try { await exitFs.call(document); } catch (_) { }
+      if (exitFs && (document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement)) {
+        try { await exitFs.call(document); } catch { /* ignore */ }
       }
+      return;
     }
+
+    const reqFs = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen || el.msRequestFullscreen;
+    if (reqFs) {
+      try {
+        await reqFs.call(el);
+        if (window.screen?.orientation?.lock) {
+          try {
+            await window.screen.orientation.lock('landscape');
+          } catch {
+            setOrientationLockFailed(true);
+          }
+        } else {
+          setOrientationLockFailed(true);
+        }
+        return;
+      } catch { /* fallback to CSS fullscreen */ }
+    }
+
+    // Fallback CSS fullscreen if native Fullscreen API is unavailable or blocked
+    setOrientationLockFailed(true);
+    setCssFs(true);
   }, [effectiveFs]);
 
   // Detect mobile layout (Normal Phone Mode vs Desktop / Desktop Site Mode).
@@ -177,8 +255,13 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
   const CROP_HEIGHT = 1876 - CROP_TOP - CROP_BOTTOM;
   const CLIP_RIGHT = CROP_RIGHT;
 
-  const activeWidth = effectiveFs ? viewport.w : Math.max(200, containerWidth);
-  const activeHeight = effectiveFs ? viewport.h : (activeWidth * (CROP_HEIGHT / CROP_WIDTH));
+  const shouldRotateLandscape = effectiveFs && isMobileOrTablet && orientationLockFailed && viewport.h > viewport.w;
+  const activeWidth = shouldRotateLandscape
+    ? viewport.h
+    : (effectiveFs ? viewport.w : Math.max(200, containerWidth));
+  const activeHeight = shouldRotateLandscape
+    ? viewport.w
+    : (effectiveFs ? viewport.h : (activeWidth * (CROP_HEIGHT / CROP_WIDTH)));
 
   // In fullscreen, fit inside both width and height so nothing overflows vertically
   const scale = effectiveFs
@@ -193,15 +276,43 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
     ? (activeHeight / 2 - (CROP_TOP + CROP_HEIGHT / 2) * scale)
     : -CROP_TOP * scale;
 
+  // Exact cropped video frame rectangle inside containerRef (identical algebra for inline & fullscreen)
+  const videoLeft = leftOffset + CROP_LEFT * scale;
+  const videoTop = topOffset + CROP_TOP * scale;
+  const videoWidth = CROP_WIDTH * scale;
+  const videoHeight = CROP_HEIGHT * scale;
+
+  // Transparent hitbox over the iframe player's bottom-right `[ ]` fullscreen icon (in 1158x646 space)
+  const FS_OVERLAY_RIGHT = 22;
+  const FS_OVERLAY_BOTTOM = 6;
+  const FS_OVERLAY_WIDTH = 22;
+  const FS_OVERLAY_HEIGHT = 22;
+
+  const isCompactTouch = isMobileOrTablet || activeWidth < 768;
+  const fsOverlayWidth = isCompactTouch
+    ? Math.max(22, FS_OVERLAY_WIDTH * scale)
+    : FS_OVERLAY_WIDTH * scale;
+  const fsOverlayHeight = isCompactTouch
+    ? Math.max(15, FS_OVERLAY_HEIGHT * scale)
+    : FS_OVERLAY_HEIGHT * scale;
+  const fsOverlayRight = isCompactTouch
+    ? Math.max(0, (FS_OVERLAY_RIGHT + FS_OVERLAY_WIDTH / 2) * scale - fsOverlayWidth / 2)
+    : FS_OVERLAY_RIGHT * scale;
+  const fsOverlayBottom = isCompactTouch
+    ? Math.max(0, (FS_OVERLAY_BOTTOM + FS_OVERLAY_HEIGHT / 2) * scale - fsOverlayHeight / 2)
+    : FS_OVERLAY_BOTTOM * scale;
+
   return (
     <>
       <div
         ref={containerRef}
-        style={cssFs ? undefined : { aspectRatio: `${CROP_WIDTH} / ${CROP_HEIGHT}` }}
+        style={effectiveFs ? undefined : { aspectRatio: `${CROP_WIDTH} / ${CROP_HEIGHT}` }}
         className={
           cssFs
-            ? 'fixed inset-0 z-[99999] bg-[#070b14] overflow-hidden'
-            : 'relative w-full overflow-hidden bg-[#070b14] z-10'
+            ? 'fixed inset-0 z-[99999] bg-black overflow-hidden'
+            : isFs
+              ? 'relative w-screen h-screen bg-black overflow-hidden z-10'
+              : 'relative w-full overflow-hidden bg-[#070b14] rounded-none md:rounded-xl md:shadow-2xl z-10'
         }
       >
         {iframeLoading && (
@@ -211,23 +322,25 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
           </div>
         )}
 
-        {cssFs && (
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            className="absolute top-3 right-3 z-30 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-black/70 hover:bg-black/90 border border-white/20 text-white text-xs font-semibold backdrop-blur-sm transition-all cursor-pointer"
-            aria-label="Exit Fullscreen"
-          >
-            <MdFullscreenExit className="text-base" />
-            <span>Exit</span>
-          </button>
-        )}
-
         <div
+          style={
+            shouldRotateLandscape
+              ? {
+                  width: `${viewport.h}px`,
+                  height: `${viewport.w}px`,
+                  left: '50%',
+                  top: '50%',
+                  transform: 'translate(-50%, -50%) rotate(90deg)',
+                  transformOrigin: 'center center',
+                }
+              : undefined
+          }
           className={
-            effectiveFs
-              ? 'absolute inset-0 overflow-hidden bg-[#070b14]'
-              : 'absolute inset-0 overflow-hidden bg-[#070b14] rounded-none isolate'
+            shouldRotateLandscape
+              ? 'absolute overflow-hidden bg-black'
+              : effectiveFs
+                ? 'absolute inset-0 overflow-hidden bg-black'
+                : 'absolute inset-0 overflow-hidden bg-[#070b14] rounded-none md:rounded-xl isolate'
           }
         >
           <iframe
@@ -257,23 +370,38 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
             allow="autoplay; encrypted-media; fullscreen 'none'"
           />
           {!effectiveFs && (
-            <div className="pointer-events-none absolute inset-0 rounded-none ring-1 ring-inset ring-white/10 z-20" />
+            <div className="pointer-events-none absolute inset-0 rounded-none md:rounded-xl ring-1 ring-inset ring-white/10 z-20" />
+          )}
+
+          {!iframeLoading && (
+            <div
+              className="pointer-events-none absolute z-30"
+              style={{
+                left: `${videoLeft}px`,
+                top: `${videoTop}px`,
+                width: `${videoWidth}px`,
+                height: `${videoHeight}px`,
+              }}
+            >
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                title={effectiveFs ? 'Exit Fullscreen' : 'Fullscreen'}
+                aria-label={effectiveFs ? 'Exit Fullscreen' : 'Fullscreen'}
+                style={{
+                  right: `${fsOverlayRight}px`,
+                  bottom: `${fsOverlayBottom}px`,
+                  width: `${fsOverlayWidth}px`,
+                  height: `${fsOverlayHeight}px`,
+                  borderRadius: `${4 * scale}px`,
+                  WebkitTapHighlightColor: 'transparent',
+                }}
+                className="pointer-events-auto absolute bg-transparent md:hover:bg-white/15 active:bg-white/20 outline-none focus:outline-none touch-manipulation select-none transition-colors cursor-pointer"
+              />
+            </div>
           )}
         </div>
       </div>
-
-      {/* Fullscreen button temporarily disabled
-      <div className="mt-2.5 flex justify-end">
-        <button
-          type="button"
-          onClick={toggleFullscreen}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0d111a] hover:bg-[#151b29] border border-white/15 hover:border-white/25 text-white text-[11px] sm:text-xs font-semibold transition-all shadow-md cursor-pointer"
-        >
-          <MdFullscreen className="text-base" />
-          <span>Fullscreen</span>
-        </button>
-      </div>
-      */}
     </>
   );
 }
@@ -750,12 +878,12 @@ export default function CinephileDetail() {
       </div>
       <div className="pointer-events-none relative z-20 -mt-2 h-3 bg-[#070b14]" />
 
-      {/* Video Player area (Full-width edge-to-edge on mobile, unified desktop layout scaled down) */}
+      {/* Video Player area (Full-width edge-to-edge on mobile, compact centered player on desktop) */}
       {playing && (
-        <div className="w-full bg-[#070b14] pb-8 mt-4 sm:mt-6 md:mt-10 lg:mt-10">
-          <div className="w-full lg:max-w-[1120px] xl:max-w-[1200px] mx-auto px-0 lg:px-4 relative bg-[#070b14]">
+        <div className="w-full bg-[#070b14] pb-8 mt-4 sm:mt-6 md:mt-8 lg:mt-8">
+          <div className="w-full md:max-w-[800px] lg:max-w-[960px] xl:max-w-[1060px] mx-auto px-0 md:px-4 relative bg-[#070b14]">
             {isTV && (
-              <div className="flex flex-wrap items-center gap-3 mb-3 px-3 sm:px-4 lg:px-0">
+              <div className="flex flex-wrap items-center gap-3 mb-3 px-3 sm:px-4 md:px-0">
                 <div className="flex items-center gap-2">
                   <label className="text-gray-400 text-xs font-semibold">Season</label>
                   <select
