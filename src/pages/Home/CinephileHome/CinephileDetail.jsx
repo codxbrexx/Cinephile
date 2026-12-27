@@ -59,15 +59,19 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
   const [containerWidth, setContainerWidth] = useState(1152);
   const containerRef = useRef(null);
 
-  // Track parent width for proportional scaling
+  // Track actual container width for proportional scaling (prevents empty right strips)
   useEffect(() => {
-    if (!containerRef.current) return;
+    const el = containerRef.current;
+    if (!el) return;
+    setContainerWidth(el.getBoundingClientRect().width || el.clientWidth || window.innerWidth);
     const observer = new ResizeObserver((entries) => {
       for (let entry of entries) {
-        setContainerWidth(entry.contentRect.width);
+        if (entry.contentRect.width > 0) {
+          setContainerWidth(entry.contentRect.width);
+        }
       }
     });
-    observer.observe(containerRef.current);
+    observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
@@ -85,13 +89,16 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
 
   const [isFs, setIsFs] = useState(false);
   const [viewport, setViewport] = useState(() => ({
-    w: window.innerWidth,
+    w: Math.min(window.innerWidth, document.documentElement.clientWidth || window.innerWidth),
     h: window.innerHeight,
   }));
 
   useEffect(() => {
     const syncViewport = () => {
-      setViewport({ w: window.innerWidth, h: window.innerHeight });
+      setViewport({
+        w: Math.min(window.innerWidth, document.documentElement.clientWidth || window.innerWidth),
+        h: window.innerHeight,
+      });
     };
 
     const handleFsChange = () => {
@@ -128,9 +135,7 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
   const effectiveFs = isFs || cssFs;
 
   const toggleFullscreen = useCallback(async () => {
-    const el = containerRef.current;
-    if (!el) return;
-
+    // Fullscreen disabled across all devices
     if (effectiveFs) {
       setCssFs(false);
       try { window.screen?.orientation?.unlock?.(); } catch (_) { }
@@ -138,19 +143,7 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
       if (exitFs && (document.fullscreenElement || document.webkitFullscreenElement)) {
         try { await exitFs.call(document); } catch (_) { }
       }
-      return;
     }
-
-    const reqFs = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen || el.msRequestFullscreen;
-    if (reqFs) {
-      try {
-        await reqFs.call(el);
-        try { await window.screen?.orientation?.lock?.('landscape'); } catch (_) { }
-        return;
-      } catch (_) { }
-    }
-    // Fallback CSS fullscreen (e.g. iOS Safari)
-    setCssFs(true);
   }, [effectiveFs]);
 
   // Detect mobile layout (Normal Phone Mode vs Desktop / Desktop Site Mode).
@@ -159,7 +152,7 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
   const isMobileLayout = !effectiveFs && (isMobileOrTablet || containerWidth < 900);
 
   const idParam = subjectId ? `id=${encodeURIComponent(subjectId)}&` : '';
-  const tvParams = (isMobileLayout && isTV)
+  const tvParams = isTV
     ? `detailSe=${season}&detailEp=${episode}&type=/tv/detail`
     : 'type=/movie/detail';
   const iframeSrc = `https://movieboxonline.net/play/${encodeURIComponent(slug)}?${idParam}${tvParams}`;
@@ -172,23 +165,19 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
     return () => clearTimeout(timer);
   }, [iframeSrc]);
 
-  // Desktop layout (1600x1876 iframe):
-  // - Normal mode: player + right sidebar at x=[28..1572] (1544px), y=[120..762] (642px)
-  // - Fullscreen mode: ONLY the 16:9 video player at x=[28..1186] (1158px), y=[120..772] (652px)
-  // Mobile / Tablet layout:
-  // - Full video + controls area at x=[29..787] (758px), y=[195..648] (453px)
-  // - Slightly taller than 16:9 so bottom seekbar/controls and TV top framing fit
-  //   cleanly without clipping in both normal and fullscreen modes.
-  const useMobileCrop = isMobileLayout || (effectiveFs && isMobileOrTablet);
-  const CROP_LEFT = useMobileCrop ? 29 : 28;
-  const CROP_RIGHT = useMobileCrop ? 813 : (effectiveFs ? 414 : 28);
-  const CROP_TOP = useMobileCrop ? 195 : 120;
-  const CROP_BOTTOM = useMobileCrop ? 1228 : (effectiveFs ? 1104 : 1114);
+  // Unified pure 16:9 video-only crop across ALL devices (PC, Laptop, Tablet, Mobile).
+  // Removes top title bar, bottom description/metadata row, and right sidebar so only
+  // the clean video player and its built-in controls are visible:
+  // x=[28..1186] (1158px), y=[120..760] (640px)
+  const CROP_LEFT = 28;
+  const CROP_RIGHT = 414;
+  const CROP_TOP = 120;
+  const CROP_BOTTOM = 1116;
   const CROP_WIDTH = 1600 - CROP_LEFT - CROP_RIGHT;
   const CROP_HEIGHT = 1876 - CROP_TOP - CROP_BOTTOM;
-  const CLIP_RIGHT = isMobileLayout ? 0 : CROP_RIGHT;
+  const CLIP_RIGHT = CROP_RIGHT;
 
-  const activeWidth = effectiveFs ? viewport.w : containerWidth;
+  const activeWidth = effectiveFs ? viewport.w : Math.max(200, containerWidth);
   const activeHeight = effectiveFs ? viewport.h : (activeWidth * (CROP_HEIGHT / CROP_WIDTH));
 
   // In fullscreen, fit inside both width and height so nothing overflows vertically
@@ -260,8 +249,8 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
               '--iframe-scale': scale,
               '--iframe-left': `${leftOffset}px`,
               '--iframe-top': `${topOffset}px`,
-              clipPath: isMobileLayout ? 'none' : `inset(${CROP_TOP}px ${CLIP_RIGHT}px ${CROP_BOTTOM}px ${Math.max(0, CROP_LEFT)}px)`,
-              WebkitClipPath: isMobileLayout ? 'none' : `inset(${CROP_TOP}px ${CLIP_RIGHT}px ${CROP_BOTTOM}px ${Math.max(0, CROP_LEFT)}px)`,
+              clipPath: `inset(${CROP_TOP}px ${CLIP_RIGHT}px ${CROP_BOTTOM}px ${Math.max(0, CROP_LEFT)}px)`,
+              WebkitClipPath: `inset(${CROP_TOP}px ${CLIP_RIGHT}px ${CROP_BOTTOM}px ${Math.max(0, CROP_LEFT)}px)`,
             }}
             className="absolute border-none z-10"
             scrolling="no"
@@ -701,11 +690,11 @@ export default function CinephileDetail() {
   const durationMin = detail.duration ? Math.floor(detail.duration / 60) : null;
 
   return (
-    <div className="min-h-screen bg-[#070b14]">
+    <div className="min-h-screen bg-[#070b14] overflow-x-hidden">
       <SEO title={`${title} — Watch on Cinephile`} description={detail.description || `Watch ${title} on Cinephile.`} />
 
       {/* Backdrop hero */}
-      <div className="relative w-full overflow-hidden" style={{ height: 'clamp(280px, 45vw, 500px)' }}>
+      <div className="relative w-full overflow-hidden bg-[#070b14]" style={{ height: 'clamp(280px, 45vw, 500px)' }}>
         {detail.poster_url && (
           <>
             <img
@@ -713,13 +702,14 @@ export default function CinephileDetail() {
               alt=""
               aria-hidden
               fetchpriority="high"
-              className="absolute inset-0 w-full h-full object-cover"
-              style={{ objectPosition: 'center 20%' }}
+              className="absolute inset-x-0 top-0 w-full object-cover"
+              style={{ height: 'calc(100% - 4px)', objectPosition: 'center 20%' }}
             />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#070b14] via-[#070b14]/70 to-transparent" />
+            <div className="pointer-events-none absolute inset-x-0 top-0 bottom-1 bg-gradient-to-r from-[#070b14] via-[#070b14]/70 to-transparent" />
           </>
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#070b14] via-transparent to-black/20" />
+        <div className="pointer-events-none absolute inset-x-0 top-0 bottom-1 bg-gradient-to-t from-[#070b14] via-transparent to-black/20" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-3 bg-[#070b14]" />
 
         {/* Hero content on left */}
         <div className="absolute bottom-8 left-4 md:left-8 max-w-lg z-10">
@@ -758,14 +748,14 @@ export default function CinephileDetail() {
           )}
         </div>
       </div>
+      <div className="pointer-events-none relative z-20 -mt-2 h-3 bg-[#070b14]" />
 
       {/* Video Player area (Full-width edge-to-edge on mobile, unified desktop layout scaled down) */}
       {playing && (
         <div className="w-full bg-[#070b14] pb-8 mt-4 sm:mt-6 md:mt-10 lg:mt-10">
-          <div className="w-[86%] max-w-[520px] lg:w-full lg:max-w-[1700px] mx-auto px-0 lg:px-4 relative">
-            {/* Mobile-only Season / Episode selector (since right sidebar is cropped on mobile) */}
+          <div className="w-full lg:max-w-[1120px] xl:max-w-[1200px] mx-auto px-0 lg:px-4 relative bg-[#070b14]">
             {isTV && (
-              <div className="lg:hidden flex flex-wrap items-center gap-3 mb-3">
+              <div className="flex flex-wrap items-center gap-3 mb-3 px-3 sm:px-4 lg:px-0">
                 <div className="flex items-center gap-2">
                   <label className="text-gray-400 text-xs font-semibold">Season</label>
                   <select

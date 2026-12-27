@@ -26,7 +26,8 @@
 
 
 html, body {
-  background-color: black;
+  background-color: #070b14;
+  overflow-x: clip;
   user-select: none;
   -webkit-user-select: none;
   -moz-user-select: none;

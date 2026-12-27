@@ -1193,35 +1193,8 @@ export default function VideoJsPlayer({
   };
 
   const toggleFullscreen = () => {
-    const container = containerRef.current;
-    const video = videoRef.current;
-    if (!container) return;
-
-    if (!document.fullscreenElement) {
-      // On mobile with 'cover' (Fill/crop) mode:
-      // Request fullscreen on the container (which has overflow:hidden + the video with object-cover).
-      // This ensures the crop is preserved in fullscreen just like in the player.
-      const fsTarget = container;
-      const fsRequest =
-        fsTarget.requestFullscreen ??
-        fsTarget.webkitRequestFullscreen ??
-        fsTarget.mozRequestFullScreen ??
-        fsTarget.msRequestFullscreen;
-
-      if (fsRequest) {
-        fsRequest.call(fsTarget).then(() => {
-          setIsFullscreen(true);
-          container.focus();
-        }).catch((err) => {
-          console.error('Error entering fullscreen:', err);
-          // Fallback: try video element directly
-          if (video) {
-            const vReq = video.requestFullscreen ?? video.webkitRequestFullscreen ?? video.webkitEnterFullscreen;
-            if (vReq) vReq.call(video).catch(() => {});
-          }
-        });
-      }
-    } else {
+    // Fullscreen disabled across all devices
+    if (document.fullscreenElement) {
       const exitFs =
         document.exitFullscreen ??
         document.webkitExitFullscreen ??
