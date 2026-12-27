@@ -54,7 +54,7 @@ function EmbeddedPlayer({ streamUrl, streamFormat, fallbackUrl, qualities = [], 
 }
 
 // ── MovieBoxOnline Iframe Player ───────────────────────────────────────────────
-function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = false }) {
+function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = false, isPhone = false }) {
   const [iframeLoading, setIframeLoading] = useState(true);
   const [containerWidth, setContainerWidth] = useState(1028);
   const containerRef = useRef(null);
@@ -67,16 +67,19 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
     const observer = new ResizeObserver((entries) => {
       for (let entry of entries) {
         if (entry.contentRect.width > 0) {
-          setContainerWidth(entry.contentRect.width);
           const fsEl = document.fullscreenElement ||
             document.webkitFullscreenElement ||
             document.mozFullScreenElement ||
             document.msFullscreenElement;
-          if ((fsEl === el || cssFsRef.current) && entry.contentRect.height > 0) {
-            setViewport({
-              w: entry.contentRect.width,
-              h: entry.contentRect.height,
-            });
+          if (fsEl === el || cssFsRef.current) {
+            if (entry.contentRect.height > 0) {
+              setViewport({
+                w: entry.contentRect.width,
+                h: entry.contentRect.height,
+              });
+            }
+          } else {
+            setContainerWidth(entry.contentRect.width);
           }
         }
       }
@@ -131,12 +134,12 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
         document.mozFullScreenElement ||
         document.msFullscreenElement;
       setIsFs(!!fsEl);
-      syncViewport();
-      requestAnimationFrame(syncViewport);
-      // Unlock orientation when exiting native fullscreen
       if (!fsEl) {
+        setOrientationLockFailed(false);
         try { window.screen?.orientation?.unlock?.(); } catch { /* ignore */ }
       }
+      syncViewport();
+      requestAnimationFrame(syncViewport);
     };
 
     document.addEventListener('fullscreenchange', handleFsChange);
@@ -192,13 +195,19 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
     if (!el) return;
 
     if (effectiveFs) {
+      const fsEl = document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.mozFullScreenElement ||
+        document.msFullscreenElement;
+      if (fsEl) {
+        const exitFs = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen || document.msExitFullscreen;
+        if (exitFs) {
+          try { await exitFs.call(document); } catch { /* ignore */ }
+        }
+      }
       setCssFs(false);
       setOrientationLockFailed(false);
       try { window.screen?.orientation?.unlock?.(); } catch { /* ignore */ }
-      const exitFs = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen || document.msExitFullscreen;
-      if (exitFs && (document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement)) {
-        try { await exitFs.call(document); } catch { /* ignore */ }
-      }
       return;
     }
 
@@ -290,10 +299,10 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
 
   const isCompactTouch = isMobileOrTablet || activeWidth < 768;
   const fsOverlayWidth = isCompactTouch
-    ? Math.max(22, FS_OVERLAY_WIDTH * scale)
+    ? Math.max(effectiveFs ? 30 : 22, FS_OVERLAY_WIDTH * scale)
     : FS_OVERLAY_WIDTH * scale;
   const fsOverlayHeight = isCompactTouch
-    ? Math.max(15, FS_OVERLAY_HEIGHT * scale)
+    ? Math.max(effectiveFs ? 22 : 15, FS_OVERLAY_HEIGHT * scale)
     : FS_OVERLAY_HEIGHT * scale;
   const fsOverlayRight = isCompactTouch
     ? Math.max(0, (FS_OVERLAY_RIGHT + FS_OVERLAY_WIDTH / 2) * scale - fsOverlayWidth / 2)
@@ -312,7 +321,7 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
             ? 'fixed inset-0 z-[99999] bg-black overflow-hidden'
             : isFs
               ? 'relative w-screen h-screen bg-black overflow-hidden z-10'
-              : 'relative w-full overflow-hidden bg-[#070b14] rounded-none md:rounded-xl md:shadow-2xl z-10'
+              : `relative w-full overflow-hidden bg-[#070b14] ${isPhone ? 'rounded-none' : 'rounded-none md:rounded-xl md:shadow-2xl'} z-10`
         }
       >
         {iframeLoading && (
@@ -340,7 +349,7 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
               ? 'absolute overflow-hidden bg-black'
               : effectiveFs
                 ? 'absolute inset-0 overflow-hidden bg-black'
-                : 'absolute inset-0 overflow-hidden bg-[#070b14] rounded-none md:rounded-xl isolate'
+                : `absolute inset-0 overflow-hidden bg-[#070b14] ${isPhone ? 'rounded-none' : 'rounded-none md:rounded-xl'} isolate`
           }
         >
           <iframe
@@ -370,7 +379,7 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
             allow="autoplay; encrypted-media; fullscreen 'none'"
           />
           {!effectiveFs && (
-            <div className="pointer-events-none absolute inset-0 rounded-none md:rounded-xl ring-1 ring-inset ring-white/10 z-20" />
+            <div className={`pointer-events-none absolute inset-0 ${isPhone ? 'rounded-none' : 'rounded-none md:rounded-xl'} ring-1 ring-inset ring-white/10 z-20`} />
           )}
 
           {!iframeLoading && (
@@ -385,7 +394,11 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
             >
               <button
                 type="button"
-                onClick={toggleFullscreen}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  e.currentTarget.blur();
+                  toggleFullscreen();
+                }}
                 title={effectiveFs ? 'Exit Fullscreen' : 'Fullscreen'}
                 aria-label={effectiveFs ? 'Exit Fullscreen' : 'Fullscreen'}
                 style={{
@@ -816,6 +829,9 @@ export default function CinephileDetail() {
   const ratingNum = detail.imdb ? Number(detail.imdb).toFixed(1) : null;
   const genres = detail.genres ?? [];
   const durationMin = detail.duration ? Math.floor(detail.duration / 60) : null;
+  const isPhoneDevice = typeof window !== 'undefined' &&
+    /android|webos|iphone|ipod|blackberry|iemobile|opera mini|mobile/i.test(navigator.userAgent || '') &&
+    Math.min(window.screen?.width || 999, window.screen?.height || 999) < 768;
 
   return (
     <div className="min-h-screen bg-[#070b14] overflow-x-hidden">
@@ -881,9 +897,13 @@ export default function CinephileDetail() {
       {/* Video Player area (Full-width edge-to-edge on mobile, compact centered player on desktop) */}
       {playing && (
         <div className="w-full bg-[#070b14] pb-8 mt-4 sm:mt-6 md:mt-8 lg:mt-8">
-          <div className="w-full md:max-w-[800px] lg:max-w-[960px] xl:max-w-[1060px] mx-auto px-0 md:px-4 relative bg-[#070b14]">
+          <div className={
+            isPhoneDevice
+              ? 'w-full mx-auto px-0 relative bg-[#070b14]'
+              : 'w-full md:max-w-[800px] lg:max-w-[960px] xl:max-w-[1060px] mx-auto px-0 md:px-4 relative bg-[#070b14]'
+          }>
             {isTV && (
-              <div className="flex flex-wrap items-center gap-3 mb-3 px-3 sm:px-4 md:px-0">
+              <div className={`flex flex-wrap items-center gap-3 mb-3 px-3 sm:px-4 ${isPhoneDevice ? '' : 'md:px-0'}`}>
                 <div className="flex items-center gap-2">
                   <label className="text-gray-400 text-xs font-semibold">Season</label>
                   <select
@@ -924,6 +944,7 @@ export default function CinephileDetail() {
               season={season}
               episode={episode}
               isTV={isTV}
+              isPhone={isPhoneDevice}
             />
           </div>
         </div>
