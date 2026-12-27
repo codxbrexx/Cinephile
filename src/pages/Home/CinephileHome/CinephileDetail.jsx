@@ -292,23 +292,27 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
   const videoHeight = CROP_HEIGHT * scale;
 
   // Transparent hitbox over the iframe player's bottom-right `[ ]` fullscreen icon (in 1158x646 space)
+  // Desktop (`!isCompactTouch`): `[ ]` sits around right 24..41 (center ~33), bottom 8.5..25.7 (center ~17)
+  // Mobile (`isCompactTouch`): `[ ]` sits around right 12.1..29.1 (center ~20.6), bottom 6.6..22.0 (center ~14.3)
   const FS_OVERLAY_RIGHT = 22;
   const FS_OVERLAY_BOTTOM = 6;
   const FS_OVERLAY_WIDTH = 22;
   const FS_OVERLAY_HEIGHT = 22;
 
   const isCompactTouch = isMobileOrTablet || activeWidth < 768;
+  const fsCenterRight = isCompactTouch ? 20.6 : (FS_OVERLAY_RIGHT + FS_OVERLAY_WIDTH / 2);
+  const fsCenterBottom = isCompactTouch ? 14.3 : (FS_OVERLAY_BOTTOM + FS_OVERLAY_HEIGHT / 2);
   const fsOverlayWidth = isCompactTouch
-    ? Math.max(effectiveFs ? 30 : 22, FS_OVERLAY_WIDTH * scale)
+    ? Math.max(effectiveFs ? 24 : 15, FS_OVERLAY_WIDTH * scale)
     : FS_OVERLAY_WIDTH * scale;
   const fsOverlayHeight = isCompactTouch
-    ? Math.max(effectiveFs ? 22 : 15, FS_OVERLAY_HEIGHT * scale)
+    ? Math.max(effectiveFs ? 22 : 14, FS_OVERLAY_HEIGHT * scale)
     : FS_OVERLAY_HEIGHT * scale;
   const fsOverlayRight = isCompactTouch
-    ? Math.max(0, (FS_OVERLAY_RIGHT + FS_OVERLAY_WIDTH / 2) * scale - fsOverlayWidth / 2)
+    ? Math.max(0, fsCenterRight * scale - fsOverlayWidth / 2)
     : FS_OVERLAY_RIGHT * scale;
   const fsOverlayBottom = isCompactTouch
-    ? Math.max(0, (FS_OVERLAY_BOTTOM + FS_OVERLAY_HEIGHT / 2) * scale - fsOverlayHeight / 2)
+    ? Math.max(0, fsCenterBottom * scale - fsOverlayHeight / 2)
     : FS_OVERLAY_BOTTOM * scale;
 
   return (
@@ -394,6 +398,8 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
             >
               <button
                 type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
                   e.currentTarget.blur();
