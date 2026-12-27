@@ -168,11 +168,11 @@ function NetfilmIframePlayer({ slug, subjectId, season = 1, episode = 1, isTV = 
   // Unified pure 16:9 video-only crop across ALL devices (PC, Laptop, Tablet, Mobile).
   // Removes top title bar, bottom description/metadata row, and right sidebar so only
   // the clean video player and its built-in controls are visible:
-  // x=[28..1186] (1158px), y=[120..760] (640px)
+  // x=[28..1186] (1158px), y=[120..764] (644px)
   const CROP_LEFT = 28;
   const CROP_RIGHT = 414;
   const CROP_TOP = 120;
-  const CROP_BOTTOM = 1116;
+  const CROP_BOTTOM = 1112;
   const CROP_WIDTH = 1600 - CROP_LEFT - CROP_RIGHT;
   const CROP_HEIGHT = 1876 - CROP_TOP - CROP_BOTTOM;
   const CLIP_RIGHT = CROP_RIGHT;
